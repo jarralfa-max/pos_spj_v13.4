@@ -1,6 +1,7 @@
 """SDLC-ARQ-IDEM-001 — un pago repetido con el mismo `operation_id` es UN pago.
 
-MEDIDO ANTES DEL CAMBIO (2026-11-04, rama base 1c4786a7): el presentador del POS
+MEDIDO ANTES DEL CAMBIO (2026-11-04, rama base 1c4786a7; estas dos pruebas
+nacieron con `xfail` estricto en el commit de regresión): el presentador del POS
 generaba un `operation_id` nuevo por llamada y `RecordSalePaymentUseCase` no lo
 consultaba; dos envíos del mismo pago (doble clic, reintento tras lentitud)
 dejaban dos filas en `sale_payments`, y el cobro llevaba ambas a Caja y a
@@ -59,8 +60,6 @@ def _pagos(conn, sale_id):
         (sale_id,))]
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="SDLC-ARQ-IDEM-001: hoy el mismo operation_id registra dos pagos")
 def test_el_mismo_operation_id_registra_un_solo_pago(conn, mostrador):
     presenter, pollo, cajero = mostrador
     sid = _en_cobro(presenter, pollo)
@@ -75,8 +74,6 @@ def test_el_mismo_operation_id_registra_un_solo_pago(conn, mostrador):
     assert _pagos(conn, sid) == [("CARD", Decimal("100"))]
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="SDLC-ARQ-IDEM-001: hoy el pago repetido llega a Caja y Finanzas")
 def test_pago_repetido_y_cobro_dejan_un_movimiento_de_caja_y_un_asiento(conn, mostrador):
     presenter, pollo, cajero = mostrador
     sid = _en_cobro(presenter, pollo)          # 2 × $100
