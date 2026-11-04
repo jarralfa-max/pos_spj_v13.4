@@ -144,13 +144,14 @@ class SaleRepository(SalesRepositoryBase):
                 self._execute(
                     """
                     INSERT INTO sale_payments (
-                        id, sale_id, method, amount, reference, captured_by_user_id, captured_at
-                    ) VALUES (?,?,?,?,?,?,?)
+                        id, sale_id, method, amount, reference, captured_by_user_id, captured_at,
+                        operation_id
+                    ) VALUES (?,?,?,?,?,?,?,?)
                     """,
                     (
                         payment.id, payment.sale_id, enum_value(payment.method),
                         dec_str(payment.amount), payment.reference,
-                        payment.captured_by_user_id, payment.captured_at,
+                        payment.captured_by_user_id, payment.captured_at, payment.operation_id,
                     ),
                 )
             except sqlite3.IntegrityError as exc:
@@ -164,10 +165,11 @@ class SaleRepository(SalesRepositoryBase):
             self._execute(
                 "INSERT OR IGNORE INTO sale_payment_voids (id, sale_id, payment_id, method,"
                 " amount, reference, captured_by_user_id, captured_at, reason,"
-                " voided_by_user_id, voided_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                " voided_by_user_id, voided_at, operation_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                 (void.id, void.sale_id, void.payment_id, enum_value(void.method),
                  dec_str(void.amount), void.reference, void.captured_by_user_id,
-                 void.captured_at, void.reason, void.voided_by_user_id, void.voided_at))
+                 void.captured_at, void.reason, void.voided_by_user_id, void.voided_at,
+                 void.operation_id))
         self._execute("DELETE FROM sale_coupons WHERE sale_id=?", (sale.id,))
         for cupon in sale.coupons:
             self._execute(
@@ -219,6 +221,24 @@ class SaleRepository(SalesRepositoryBase):
         if row is None:
             return None
         return self._hydrate(row)
+
+    def find_payment_by_operation_id(self, operation_id: str) -> dict | None:
+        """El pago (vivo o anulado) que ya registró este intento, o None
+        (SDLC-ARQ-IDEM-001). ``{sale_id, payment_id, method, amount, voided}``."""
+        row = self._query_one(
+            "SELECT sale_id, id AS payment_id, method, amount FROM sale_payments"
+            " WHERE operation_id=?", (operation_id,))
+        voided = False
+        if row is None:
+            row = self._query_one(
+                "SELECT sale_id, payment_id, method, amount FROM sale_payment_voids"
+                " WHERE operation_id=?", (operation_id,))
+            voided = row is not None
+        if row is None:
+            return None
+        return {"sale_id": row["sale_id"], "payment_id": row["payment_id"],
+                "method": PaymentMethod(row["method"]), "amount": to_decimal(row["amount"]),
+                "voided": voided}
 
     def operation_exists(self, operation_id: str) -> bool:
         return self._scalar(
@@ -323,7 +343,8 @@ class SaleRepository(SalesRepositoryBase):
             method=PaymentMethod(v["method"]), amount=to_decimal(v["amount"]),
             reference=v["reference"], captured_by_user_id=v["captured_by_user_id"],
             captured_at=v["captured_at"], reason=v["reason"],
-            voided_by_user_id=v["voided_by_user_id"], voided_at=v["voided_at"])
+            voided_by_user_id=v["voided_by_user_id"], voided_at=v["voided_at"],
+            operation_id=v.get("operation_id"))
             for v in self._voids(row["id"])]
         return_rows = self._query(
             "SELECT * FROM sale_returns WHERE sale_id=? ORDER BY created_at", (row["id"],))
@@ -389,6 +410,7 @@ class SaleRepository(SalesRepositoryBase):
             id=row["id"], sale_id=row["sale_id"], method=PaymentMethod(row["method"]),
             amount=to_decimal(row["amount"]), reference=row["reference"],
             captured_by_user_id=row["captured_by_user_id"], captured_at=row["captured_at"],
+            operation_id=row.get("operation_id"),
         )
 
     @staticmethod
