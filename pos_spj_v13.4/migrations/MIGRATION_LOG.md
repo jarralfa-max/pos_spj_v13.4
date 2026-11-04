@@ -5446,6 +5446,21 @@ Solo agrega; no renombra ni borra nada, y es idempotente.
 - Sólo agrega: el rol principal sigue en `usuarios.rol`, y ningún usuario cambia de permisos.
 - Detalle: `docs/architecture/enterprise_org/02_phase2_contextual_permissions.md`.
 
+### 356 — un intento de pago, un pago (2026-11-04, SDLC-ARQ-IDEM-001)
+
+- Problema: el POS generaba un `operation_id` nuevo por clic y `sale_payments` no lo guardaba;
+  un doble clic o un reintento registraba el pago dos veces y el cobro lo llevaba dos veces a
+  Caja y a Finanzas.
+- `sale_payments.operation_id` y `sale_payment_voids.operation_id` (el del pago anulado), ambos
+  nulos; índices únicos parciales `ux_sale_payments_operation_id` y
+  `ux_sale_payment_voids_operation_id` (`WHERE operation_id IS NOT NULL`).
+- Vía `create_sales_schema` (patrón 288/341), que ahora agrega columnas faltantes a tablas ya
+  existentes. Idempotente; sin Ventas canónicas no hace nada.
+- Datos: los pagos anteriores quedan con `NULL`; nada se reescribe ni se borra.
+- Reversa: quitar ambos índices y la columna en las dos tablas (SQLite >= 3.35) junto con revertir
+  el código del ítem.
+- Detalle: `docs/sdlc/items/SDLC-ARQ-IDEM-001/spec.md`.
+
 ### 358 — versión del turno de caja (2026-11-05, SDLC-ARQ-SHIFT-004)
 
 - `cash_shifts.version` (INTEGER, default 1): cada transición compara estado y versión y la

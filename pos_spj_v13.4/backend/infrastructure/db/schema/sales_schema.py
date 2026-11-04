@@ -121,7 +121,8 @@ _DDL = (
         amount TEXT NOT NULL,
         reference TEXT,
         captured_by_user_id TEXT NOT NULL,
-        captured_at TEXT NOT NULL
+        captured_at TEXT NOT NULL,
+        operation_id TEXT    -- SDLC-ARQ-IDEM-001: clave del intento; NULL en históricos
     )
     """,
     # ── Foto del ticket (2026-10-16, comparativa de tickets): la reimpresión sale
@@ -152,7 +153,8 @@ _DDL = (
         captured_at TEXT NOT NULL,
         reason TEXT NOT NULL,
         voided_by_user_id TEXT NOT NULL,
-        voided_at TEXT NOT NULL
+        voided_at TEXT NOT NULL,
+        operation_id TEXT    -- el del pago anulado (SDLC-ARQ-IDEM-001)
     )
     """,
     # ── SaleCoupon (2026-10-03): cupones que Fidelidad aprobó para la venta ──
@@ -228,6 +230,12 @@ _INDEXES = (
     "CREATE INDEX IF NOT EXISTS idx_sale_lines_sale_id ON sale_lines(sale_id)",
     "CREATE INDEX IF NOT EXISTS idx_sale_lines_product_id ON sale_lines(product_id)",
     "CREATE INDEX IF NOT EXISTS idx_sale_payments_sale_id ON sale_payments(sale_id)",
+    # Un intento de pago, un pago (SDLC-ARQ-IDEM-001; migración 356). Parcial:
+    # los pagos anteriores a la 356 no tienen clave.
+    "CREATE UNIQUE INDEX IF NOT EXISTS ux_sale_payments_operation_id"
+    " ON sale_payments(operation_id) WHERE operation_id IS NOT NULL",
+    "CREATE UNIQUE INDEX IF NOT EXISTS ux_sale_payment_voids_operation_id"
+    " ON sale_payment_voids(operation_id) WHERE operation_id IS NOT NULL",
     "CREATE INDEX IF NOT EXISTS idx_sale_returns_sale_id ON sale_returns(sale_id)",
     "CREATE INDEX IF NOT EXISTS idx_sale_returns_line_id ON sale_returns(line_id)",
     "CREATE INDEX IF NOT EXISTS idx_sale_invoice_requests_sale_id"
@@ -262,10 +270,27 @@ def create_payment_reference_index(conn, *, captured_after: str | None = None) -
         f" ON sale_payments(method, UPPER(TRIM(reference))) WHERE {where}")
 
 
+#: Columnas agregadas después del esquema base. `CREATE TABLE IF NOT EXISTS`
+#: no toca una tabla que ya existe; sin este paso las bases anteriores se
+#: quedarían sin ellas (mismo mecanismo que `pricing_schema`/`hr_schema`).
+_UPGRADE_COLUMNS: tuple[tuple[str, str, str], ...] = (
+    ("sale_payments", "operation_id", "TEXT"),
+    ("sale_payment_voids", "operation_id", "TEXT"),
+)
+
+
+def _upgrade_columns(conn) -> None:
+    for table, column, ddl in _UPGRADE_COLUMNS:
+        existing = {str(row[1]) for row in conn.execute(f"PRAGMA table_info({table})")}
+        if existing and column not in existing:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+
+
 def create_sales_schema(conn) -> None:
     """Create the canonical Sales/POS schema (idempotent). DDL lives only here."""
     for statement in _DDL:
         conn.execute(statement)
+    _upgrade_columns(conn)
     for index in _INDEXES:
         conn.execute(index)
 
