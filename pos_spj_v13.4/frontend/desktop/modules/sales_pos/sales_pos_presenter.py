@@ -74,6 +74,12 @@ class SalesPosPresenter:
     def command_handler(self, key: str) -> Callable[..., object] | None:
         return self._command_handlers.get(key)
 
+    def new_operation_id(self) -> str:
+        """La clave de UNA intención del cajero (SDLC-ARQ-IDEM-001). Quien la
+        pide la conserva y la reenvía en cada reintento de esa intención, para
+        que el backend reconozca la repetición en vez de aplicarla dos veces."""
+        return _new_op()
+
     def _run(self, key: str, **kwargs) -> SaleResult:
         handler = self.command_handler(key)
         if handler is None:
@@ -117,22 +123,24 @@ class SalesPosPresenter:
             return None
         return service.get(sale_id, requester_user_id=self.current_user_id())
 
-    def open_sale(self, *, recover: bool = False,
-                  workstation_id: str | None = None) -> SaleResult:
+    def open_sale(self, *, recover: bool = False, workstation_id: str | None = None,
+                  operation_id: str | None = None) -> SaleResult:
         """La venta con la que trabaja la caja: la en curso (``recover``) o un
-        borrador reutilizado; sólo si no hay, una nueva (auditoría V03)."""
+        borrador reutilizado; sólo si no hay, una nueva (auditoría V03).
+        ``operation_id``: el de la intención, si quien llama reintenta."""
         if self.command_handler("open_sale") is None:
-            return self.start_sale(workstation_id=workstation_id)
+            return self.start_sale(workstation_id=workstation_id, operation_id=operation_id)
         return self._run(
             "open_sale", branch_id=self.current_branch_id(),
-            cashier_user_id=self.current_user_id(), operation_id=_new_op(),
+            cashier_user_id=self.current_user_id(), operation_id=operation_id or _new_op(),
             actor_user_id=self.current_user_id(), recover=recover,
             workstation_id=workstation_id)
 
-    def start_sale(self, *, workstation_id: str | None = None) -> SaleResult:
+    def start_sale(self, *, workstation_id: str | None = None,
+                   operation_id: str | None = None) -> SaleResult:
         return self._run(
             "start_sale", branch_id=self.current_branch_id(),
-            cashier_user_id=self.current_user_id(), operation_id=_new_op(),
+            cashier_user_id=self.current_user_id(), operation_id=operation_id or _new_op(),
             actor_user_id=self.current_user_id(), workstation_id=workstation_id)
 
     def add_line(self, *, sale_id: str, product_id: str, quantity: Decimal,
@@ -406,15 +414,20 @@ class SalesPosPresenter:
                                         reason="Retirar descuento manual de línea")
 
     def record_payment(self, *, sale_id: str, method: str, amount: Decimal,
-                       reference: str | None = None) -> SaleResult:
+                       reference: str | None = None,
+                       operation_id: str | None = None) -> SaleResult:
+        """``operation_id``: la clave de ESTA línea de pago (ver
+        `new_operation_id`). Reenviarla en un reintento devuelve el pago ya
+        registrado en vez de cobrarlo dos veces (SDLC-ARQ-IDEM-001)."""
         return self._run(
             "record_payment", sale_id=sale_id, method=method, amount=amount,
-            actor_user_id=self.current_user_id(), operation_id=_new_op(), reference=reference)
+            actor_user_id=self.current_user_id(), operation_id=operation_id or _new_op(),
+            reference=reference)
 
-    def begin_checkout(self, *, sale_id: str) -> SaleResult:
+    def begin_checkout(self, *, sale_id: str, operation_id: str | None = None) -> SaleResult:
         return self._run(
             "begin_checkout", sale_id=sale_id, actor_user_id=self.current_user_id(),
-            operation_id=_new_op())
+            operation_id=operation_id or _new_op())
 
     def checkout_sale(self, *, sale_id: str, authorizer_user_id: str | None = None,
                       reason: str | None = None) -> SaleResult:

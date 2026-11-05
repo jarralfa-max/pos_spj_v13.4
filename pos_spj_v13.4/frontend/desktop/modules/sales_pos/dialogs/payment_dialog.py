@@ -77,6 +77,11 @@ class PaymentDialog(StandardDialog):
         self._lines: list[tuple[str, Decimal, str | None]] = []
         #: Id del pago en la venta para cada línea ya registrada (None: local).
         self._payment_ids: list[str | None] = []
+        #: Clave de cada línea (SDLC-ARQ-IDEM-001): se pide al presentador la
+        #: primera vez que la línea se envía y se REUTILIZA en cada reintento, de
+        #: modo que un pago aplicado cuya respuesta se perdió no se cobra dos veces.
+        self._operation_ids: list[str | None] = []
+        self._checkout_operation_id: str | None = None
         self.completed = False
         self.change = Decimal("0")
         #: Avance ya aplicado al backend (ver docstring del módulo).
@@ -307,7 +312,20 @@ class PaymentDialog(StandardDialog):
         self._list.takeItem(row)
         del self._lines[row]
         del self._payment_ids[row]
+        self._forget_operation(row)
         self._refresh_remaining()
+
+    def _forget_operation(self, row: int) -> None:
+        if row < len(self._operation_ids):
+            del self._operation_ids[row]
+
+    def _operation_for(self, row: int) -> str:
+        """La clave de la línea ``row``; nace en su primer envío y se conserva."""
+        while len(self._operation_ids) <= row:
+            self._operation_ids.append(None)
+        if self._operation_ids[row] is None:
+            self._operation_ids[row] = self._presenter.new_operation_id()
+        return self._operation_ids[row]
 
     def _void_recorded(self, row: int) -> None:
         """Anula un pago YA registrado en la venta (auditoría V02/V03)."""
@@ -330,6 +348,7 @@ class PaymentDialog(StandardDialog):
         self._list.takeItem(row)
         del self._lines[row]
         del self._payment_ids[row]
+        self._forget_operation(row)
         self._recorded -= 1
         self._refresh_remaining()
         self._on_method_changed()
@@ -351,7 +370,10 @@ class PaymentDialog(StandardDialog):
         self._btn_confirm.setEnabled(False)
 
         if not self._checkout_started:
-            checkout = self._presenter.begin_checkout(sale_id=self._sale_id)
+            if self._checkout_operation_id is None:
+                self._checkout_operation_id = self._presenter.new_operation_id()
+            checkout = self._presenter.begin_checkout(
+                sale_id=self._sale_id, operation_id=self._checkout_operation_id)
             if not checkout.success:
                 self.public_state_changed.emit("FAILED")
                 MessageDialog.warning(self, "No se pudo iniciar el cobro", checkout.message)
@@ -362,7 +384,8 @@ class PaymentDialog(StandardDialog):
         while self._recorded < len(self._lines):
             method, amount, reference = self._lines[self._recorded]
             result = self._presenter.record_payment(
-                sale_id=self._sale_id, method=method, amount=amount, reference=reference)
+                sale_id=self._sale_id, method=method, amount=amount, reference=reference,
+                operation_id=self._operation_for(self._recorded))
             if not result.success:
                 self.public_state_changed.emit("FAILED")
                 MessageDialog.warning(
