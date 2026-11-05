@@ -195,3 +195,48 @@ class TestRecordSalePaymentReplay:
         assert _pay(conn, sale.id, op=new_uuid()).success
         assert _pay(conn, sale.id, op=new_uuid()).success
         assert conn.execute("SELECT COUNT(*) FROM sale_payments").fetchone()[0] == 2
+
+
+class _DenyMethods(AllowAllSalesPermissionCheckerForTests):
+    def __init__(self, denied):
+        self._denied = set(denied)
+
+    def has_permission(self, user_id, permission_code):
+        return permission_code not in self._denied
+
+
+class TestReplayKeepsTheRules:
+    def test_a_replay_still_requires_the_method_permission(self, conn):
+        from backend.application.sales.permissions import SalesPermissions
+
+        sale = _stored(conn)
+        op = new_uuid()
+        assert _pay(conn, sale.id, op=op).success
+
+        denied = RecordSalePaymentUseCase(SalesAuthorizationPolicy(
+            _DenyMethods({SalesPermissions.PAYMENT_CARD}))).execute(
+            conn, sale_id=sale.id, method="CARD", amount=Decimal("40"),
+            actor_user_id=new_uuid(), operation_id=op)
+
+        assert not denied.success and denied.error_code == "PERMISSION_DENIED"
+        assert "replayed" not in denied.data
+
+    def test_a_replayed_credit_payment_does_not_register_a_second_charge(
+            self, conn, monkeypatch):
+        from backend.infrastructure.integrations.sales_credit_client import SalesCreditClient
+
+        charges = []
+        monkeypatch.setattr(SalesCreditClient, "validate", lambda self, **kw: (True, ""))
+        monkeypatch.setattr(SalesCreditClient, "register",
+                            lambda self, **kw: charges.append(kw["payment_id"]))
+        sale = _sale_in_checkout()
+        sale.customer_id = new_uuid()
+        SaleRepository(conn).save(sale)
+        conn.commit()
+        op = new_uuid()
+
+        first = _pay(conn, sale.id, op=op, method="CREDIT", amount="100")
+        again = _pay(conn, sale.id, op=op, method="CREDIT", amount="100")
+
+        assert first.success and again.success and again.data["replayed"]
+        assert charges == [first.data["payment_id"]]

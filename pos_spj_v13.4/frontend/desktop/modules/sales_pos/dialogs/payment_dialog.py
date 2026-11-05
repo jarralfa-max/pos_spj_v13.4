@@ -396,11 +396,17 @@ class PaymentDialog(StandardDialog):
                     "pagos y verás qué devolver).")
                 self._btn_confirm.setEnabled(True)
                 return
-            sale = result.data.get("sale")
-            known = {pid for pid in self._payment_ids if pid}
-            nuevos = [p.id for p in (sale.payments if sale is not None else ())
-                      if p.id not in known]
-            self._payment_ids[self._recorded] = nuevos[-1] if nuevos else None
+            # El caso de uso devuelve el id del pago, también al repetir un
+            # intento ya aplicado (SDLC-ARQ-IDEM-001); sin él, el pago nuevo de
+            # la venta que la pantalla aún no conocía.
+            payment_id = None if result.data.get("voided") else result.data.get("payment_id")
+            if not payment_id:
+                sale = result.data.get("sale")
+                known = {pid for pid in self._payment_ids if pid}
+                nuevos = [p.id for p in (sale.payments if sale is not None else ())
+                          if p.id not in known]
+                payment_id = nuevos[-1] if nuevos else None
+            self._payment_ids[self._recorded] = payment_id
             self._recorded += 1
 
         result = self._presenter.checkout_sale(sale_id=self._sale_id)

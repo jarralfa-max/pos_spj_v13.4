@@ -108,6 +108,20 @@ def test_the_database_rejects_two_payments_with_the_same_operation_id(old_db):
     conn.execute(insert, (new_uuid(), sale_id, "CASH", "1", None, new_uuid(), "t", None))
 
 
+def test_the_database_rejects_two_voids_with_the_same_operation_id(old_db):
+    conn, sale_id = old_db
+    m356.run(conn)
+    insert = ("INSERT INTO sale_payment_voids (id, sale_id, payment_id, method, amount,"
+              " reference, captured_by_user_id, captured_at, reason, voided_by_user_id,"
+              " voided_at, operation_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)")
+    op = new_uuid()
+    conn.execute(insert, (new_uuid(), sale_id, new_uuid(), "CASH", "1", None, new_uuid(), "t",
+                          "motivo", new_uuid(), "t", op))
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(insert, (new_uuid(), sale_id, new_uuid(), "CASH", "1", None, new_uuid(),
+                              "t", "motivo", new_uuid(), "t", op))
+
+
 def test_356_is_registered_in_the_official_engine():
     from migrations.engine import MIGRATIONS
 
