@@ -107,6 +107,9 @@ def _stored(conn, total="100.00"):
 
 
 def _pay(conn, sale_id, *, op, method="CARD", amount="40", reference=None, actor=None):
+    if reference is None and method in ("CARD", "TRANSFER", "MERCADO_PAGO"):
+        # SDLC-PAY-002: estos métodos exigen referencia única; una por intento.
+        reference = "AUT-" + op.replace("-", "")[-12:]
     return _use_case().execute(conn, sale_id=sale_id, method=method, amount=Decimal(amount),
                                actor_user_id=actor or new_uuid(), operation_id=op,
                                reference=reference)

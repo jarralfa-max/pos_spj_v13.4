@@ -94,6 +94,9 @@ class _Presenter:
     def payment_amount_problem(self, **kw):
         return None
 
+    def payment_reference_problem(self, **kw):
+        return None
+
     def begin_checkout(self, **kw):
         self.calls.append(("begin", kw))
         return SimpleNamespace(success=True, message="ok", error_code=None, data={})
