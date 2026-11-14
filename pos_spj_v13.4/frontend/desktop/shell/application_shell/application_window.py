@@ -81,6 +81,9 @@ class ApplicationWindow(StandardWindow):
         self.service_supervisor = service_supervisor
         self.shutdown_coordinator = shutdown_coordinator
         self.last_shutdown_result: ShutdownResult | None = None
+        # SDLC-ARQ-SESS-001: quien lleva los permisos vigentes al menú
+        # (`SessionGrantFollower`); se consulta antes de cada navegación.
+        self.session_follower = None
 
         self.top_bar = TopBar(self)
         self.content_host = ContentHost(self)
@@ -129,6 +132,8 @@ class ApplicationWindow(StandardWindow):
         return self._router
 
     def navigate(self, route_id: str) -> NavigationResult:
+        if self.session_follower is not None:
+            self.session_follower.sync()
         if self._module_loader is not None:
             route = self._router.route_registry.get(route_id)
             if route is not None:

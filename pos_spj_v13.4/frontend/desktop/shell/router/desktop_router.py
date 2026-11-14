@@ -56,10 +56,14 @@ class DesktopRouter:
         view_factory_registry: ViewFactoryRegistry,
         initial_context: ApplicationContext,
         event_publisher: Optional[EventPublisher] = None,
+        context_source: Optional[Callable[[], ApplicationContext]] = None,
     ) -> None:
         self._routes = route_registry
         self._views = view_factory_registry
         self._context = initial_context
+        # SDLC-ARQ-SESS-001: con una fuente, cada comprobación usa el contexto
+        # vigente de la sesión (permisos recargados), no el del inicio de sesión.
+        self._context_source = context_source
         self._history = NavigationHistory()
         self._publish = event_publisher or (lambda event, payload: None)
 
@@ -83,7 +87,12 @@ class DesktopRouter:
         left to the caller to act on."""
         self._context = context
 
+    def _pull_context(self) -> None:
+        if self._context_source is not None:
+            self._context = self._context_source()
+
     def current_route_still_allowed(self) -> bool:
+        self._pull_context()
         route_id = self._history.current()
         if route_id is None:
             return True
@@ -129,6 +138,7 @@ class DesktopRouter:
         return result
 
     def _build_result(self, route: RouteDefinition) -> NavigationResult:
+        self._pull_context()
         self._authorize(route)
         degraded = self._check_offline(route)
         view = self._views.create_view(route.view_factory_id)
