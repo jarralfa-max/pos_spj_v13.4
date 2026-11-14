@@ -98,7 +98,7 @@ class ApplicationWindow(StandardWindow):
         self.top_bar.profile_requested.connect(self._open_profile)
         self.notification_drawer.unread_count_changed.connect(self.top_bar.set_unread_notification_count)
         if self.sidebar is not None:
-            self.sidebar.item_activated.connect(self.navigate)
+            self.sidebar.item_activated.connect(self._navigate_from_sidebar)
 
         central = QWidget(self)
         outer = QVBoxLayout(central)
@@ -145,6 +145,14 @@ class ApplicationWindow(StandardWindow):
         result = self._router.navigate(route_id)
         self._show(result)
         return result
+
+    def _navigate_from_sidebar(self, route_id: str) -> None:
+        """Una entrada del menú pudo quedar revocada entre dos pasadas del
+        seguidor de permisos (SDLC-ARQ-SESS-001): se informa, no revienta."""
+        try:
+            self.navigate(route_id)
+        except NavigationDeniedError as exc:
+            MessageDialog.information(self, "Acceso no disponible", str(exc))
 
     def go_back(self) -> NavigationResult:
         result = self._router.go_back()

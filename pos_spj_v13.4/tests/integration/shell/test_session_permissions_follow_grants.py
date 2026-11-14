@@ -186,6 +186,24 @@ def test_the_router_denies_even_before_the_menu_catches_up(app, org, avisos, ven
         window.router.navigate(HR_ROUTE_ID)
 
 
+def test_a_stale_menu_click_is_reported_not_raised(app, org, avisos, ventanas):
+    """Clic en una entrada revocada antes de que el menú se ponga al día: el
+    slot del menú no deja escapar la denegación (sería el diálogo de error
+    inesperado del manejador global)."""
+    window, _session = _ventana(org, _gerente(org), "t_gerente")
+    ventanas.append(window)
+    window.navigate(HR_ROUTE_ID)
+    window.navigate(CONFIGURACION_ROUTE_ID)
+    _revocar_rrhh(org)
+    window.session_follower._applied = None   # simula la pasada aún pendiente
+    window.session_follower._busy = True
+
+    window.sidebar.item_activated.emit(HR_ROUTE_ID)
+
+    assert window.router.current_route_id == CONFIGURACION_ROUTE_ID
+    assert any("RRHH" in aviso for aviso in avisos)
+
+
 def test_the_screen_on_display_is_left_when_its_permission_is_revoked(app, org, avisos, ventanas):
     window, _session = _ventana(org, _gerente(org), "t_gerente")
     ventanas.append(window)

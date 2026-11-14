@@ -8,7 +8,7 @@
 
 | Ítem | Estado | Commit | Prueba que lo cubre |
 |---|---|---|---|
-| SDLC-ARQ-SESS-001 | LISTO | (ver git log) | `tests/integration/shell/test_session_permissions_follow_grants.py` (6) |
+| SDLC-ARQ-SESS-001 | LISTO | 7abb6951 + siguiente | `tests/integration/shell/test_session_permissions_follow_grants.py` (7) |
 | SDLC-ARQ-SESS-002 | pendiente | — | — |
 | SDLC-SEC-001 | pendiente | — | — |
 | SDLC-SEC-002 | pendiente | — | — |
