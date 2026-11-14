@@ -39,6 +39,12 @@ class CustomerCreditProfileRepository(CustomerCreditRepositoryBase):
              profile.suspended_at, profile.blocked_at, profile.review_at, profile.closed_at,
              profile.close_reason, profile.version, profile.updated_at, profile.id))
 
+    def reassign_customer(self, profile_id: str, customer_id: str) -> None:
+        """SDLC-CRM-001: el perfil pasa a otro cliente (fusión). Lo invoca sólo
+        el caso de uso de Crédito; ningún otro contexto escribe esta tabla."""
+        self._execute("UPDATE customer_credit_profiles SET customer_id=?, version=version+1"
+                      " WHERE id=?", (customer_id, profile_id))
+
     def get(self, profile_id: str) -> CustomerCreditProfile | None:
         row = self._query_one(
             f"SELECT {_PROFILE_COLS} FROM customer_credit_profiles WHERE id=?", (profile_id,))
