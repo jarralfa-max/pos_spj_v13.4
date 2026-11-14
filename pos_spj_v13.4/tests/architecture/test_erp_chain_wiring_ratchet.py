@@ -88,8 +88,7 @@ DARK_HANDLERS = frozenset({
     # RRHH
     "CashShiftClosedAttendanceHandler",
     "CashShiftOpenedAttendanceHandler",
-    # Finanzas — operación
-    "InventoryAdjustmentHandler",
+    # Finanzas — operación: InventoryAdjustmentHandler conectado (SDLC-INV-001).
 })
 
 #: Funciones de cableado que existen y que nadie llama. Mismo trinquete: llamar
