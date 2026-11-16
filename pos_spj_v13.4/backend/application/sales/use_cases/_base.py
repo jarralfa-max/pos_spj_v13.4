@@ -39,6 +39,29 @@ class _SalesBaseUseCase:
     su propio permiso no es un permiso.
     """
 
+    def __init_subclass__(cls, **kwargs) -> None:
+        """SDLC-ARQ-IDEM-004: si otra sesión guardó la venta en medio, el
+        `execute` de cualquier caso de uso responde CONCURRENT_MODIFICATION (la
+        UoW ya deshizo lo suyo) en vez de reventar en la pantalla."""
+        super().__init_subclass__(**kwargs)
+        execute = cls.__dict__.get("execute")
+        if execute is None or getattr(execute, "_concurrency_guarded", False):
+            return
+
+        import functools
+
+        @functools.wraps(execute)
+        def guarded(self, *args, **kw):
+            from backend.application.sales.result import fail_from_domain_error
+            from backend.domain.sales.exceptions import SaleConcurrentModificationError
+            try:
+                return execute(self, *args, **kw)
+            except SaleConcurrentModificationError as exc:
+                return fail_from_domain_error(exc, operation_id=kw.get("operation_id"))
+
+        guarded._concurrency_guarded = True
+        cls.execute = guarded
+
     def __init__(
         self, authorization: SalesAuthorizationPolicy | None = None,
         inventory_authorization: InventoryAuthorizationPolicy | None = None,

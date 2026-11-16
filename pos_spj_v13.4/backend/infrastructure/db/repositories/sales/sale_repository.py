@@ -26,7 +26,10 @@ import sqlite3
 
 from backend.domain.sales.entities import Sale, SaleInvoiceRequest, SaleLine
 from backend.domain.sales.enums import InvoiceStatus, PaymentMethod, SaleStatus
-from backend.domain.sales.exceptions import PaymentReferenceDuplicatedError
+from backend.domain.sales.exceptions import (
+    PaymentReferenceDuplicatedError,
+    SaleConcurrentModificationError,
+)
 from backend.domain.sales.value_objects.quantity import Quantity
 from backend.domain.sales.value_objects.sale_payment import SalePayment, SalePaymentVoid
 from backend.domain.sales.value_objects.sale_coupon import SaleCoupon
@@ -62,8 +65,15 @@ class SaleRepository(SalesRepositoryBase):
             " WHERE p.method=? AND UPPER(TRIM(p.reference))=UPPER(TRIM(?)) LIMIT 1",
             (method, reference))
 
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        #: SDLC-ARQ-IDEM-004: versión con la que se LEYÓ cada venta en esta
+        #: sesión; guardar exige que la base siga en ella.
+        self._loaded_versions: dict[str, int] = {}
+
     def save(self, sale: Sale) -> None:
-        self._execute(
+        expected = self._loaded_versions.get(sale.id)
+        cursor = self._conn.execute(
             """
             INSERT INTO sales (
                 id, branch_id, cashier_user_id, operation_id, status, sale_number,
@@ -101,6 +111,7 @@ class SaleRepository(SalesRepositoryBase):
                 suspended_by_user_id=excluded.suspended_by_user_id,
                 suspended_workstation_id=excluded.suspended_workstation_id,
                 inventory_reservation_id=excluded.inventory_reservation_id
+            WHERE ? IS NULL OR sales.version = ?
             """,
             (
                 sale.id, sale.branch_id, sale.cashier_user_id, sale.operation_id,
@@ -115,9 +126,14 @@ class SaleRepository(SalesRepositoryBase):
                 sale.version, sale.created_at,
                 sale.suspended_at, sale.completed_at, sale.cancelled_at, sale.reversed_at,
                 sale.suspended_by_user_id, sale.suspended_workstation_id,
-                sale.inventory_reservation_id,
+                sale.inventory_reservation_id, expected, expected,
             ),
         )
+        if expected is not None and cursor.rowcount == 0:
+            raise SaleConcurrentModificationError(
+                "La venta cambió en otra sesión mientras la editabas; vuelve a abrirla y "
+                "repite el cambio.")
+        self._loaded_versions[sale.id] = sale.version
         # SDLC-ARQ-IDEM-003: los hijos se guardan POR DIFERENCIA. Antes cada
         # guardado borraba y reinsertaba líneas, pagos, cupones, devoluciones y
         # facturas; un error a mitad dejaba la venta sin renglones. Sólo sale
@@ -413,6 +429,7 @@ class SaleRepository(SalesRepositoryBase):
             rounding_adjustment=to_decimal(row["rounding_adjustment"]),
             total=to_decimal(row["total"]),
         )
+        self._loaded_versions[row["id"]] = row["version"]
         return Sale(
             id=row["id"], branch_id=row["branch_id"], cashier_user_id=row["cashier_user_id"],
             operation_id=row["operation_id"], status=SaleStatus(row["status"]),
