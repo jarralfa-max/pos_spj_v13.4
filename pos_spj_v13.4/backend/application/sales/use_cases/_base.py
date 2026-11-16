@@ -63,12 +63,14 @@ class _SalesBaseUseCase:
     #: Marca en el snapshot de la línea de dónde salió su precio.
     PRICE_FROM_PRICING = "PRICING"
     PRICE_FROM_CATALOG = "CATALOG"
+    #: Precios falló y otro usuario autorizó el del catálogo (SDLC-SALES-001).
+    PRICE_FROM_CATALOG_AUTHORIZED = "CATALOG_AUTHORIZED"
 
     def _price(self, sale, product_id: str, quantity) -> "Decimal | None":
         """Precio vigente de Precios para esta venta (sucursal, cliente, cantidad,
         canal POS) o None si Precios no está o el producto no tiene precio — en
-        ese caso manda el del catálogo. Nunca bloquea la venta por una consulta
-        de precio que falla."""
+        ese caso manda el del catálogo. Si Precios falla lanza
+        `PricingEngineFailedError` (SDLC-SALES-001): quien llama no guarda nada."""
         from backend.application.sales.pricing_resolution import resolve_sale_price
         return resolve_sale_price(self._pricing, branch_id=sale.branch_id,
                                   customer_id=sale.customer_id, product_id=product_id,

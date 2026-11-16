@@ -145,12 +145,17 @@ class SalesPosPresenter:
 
     def add_line(self, *, sale_id: str, product_id: str, quantity: Decimal,
                  unit_price: Decimal, product_snapshot: dict | None = None,
-                 weight_source: str | None = None, quantity_unit: str = "PZA") -> SaleResult:
+                 weight_source: str | None = None, quantity_unit: str = "PZA",
+                 authorizer_user_id: str | None = None,
+                 reason: str | None = None) -> SaleResult:
         # `unit_price` es el del catálogo y sólo vale si Precios no tiene uno:
         # el precio que se cobra lo resuelve el caso de uso (auditoría V04).
+        # Si Precios falló, sólo con quien autoriza y motivo (SDLC-SALES-001).
         extra = {}
         if weight_source == "SCALE":
             extra["scale_state"] = self.scale_service().current()
+        if authorizer_user_id is not None:
+            extra.update(authorizer_user_id=authorizer_user_id, reason=reason)
         return self._run(
             "add_line", sale_id=sale_id, product_id=product_id, quantity=quantity,
             unit_price=unit_price,
@@ -159,7 +164,8 @@ class SalesPosPresenter:
             weight_source=weight_source, quantity_unit=quantity_unit or "PZA", **extra)
 
     def add_product(self, *, sale_id: str, product, quantity: Decimal | None = None,
-                    weight_source: str | None = None) -> SaleResult:
+                    weight_source: str | None = None, authorizer_user_id: str | None = None,
+                    reason: str | None = None) -> SaleResult:
         """Agrega un renglón del catálogo con SU unidad. Para un producto por
         peso `quantity` es el peso capturado (validado por el dominio)."""
         if not product.sellable:
@@ -173,7 +179,7 @@ class SalesPosPresenter:
             sale_id=sale_id, product_id=product.product_id,
             quantity=quantity if quantity is not None else Decimal("1"),
             unit_price=product.effective_price, quantity_unit=product.unit or "PZA",
-            weight_source=weight_source,
+            weight_source=weight_source, authorizer_user_id=authorizer_user_id, reason=reason,
             product_snapshot={"name": product.name, "sku": product.sku, "unit": product.unit,
                               "by_weight": bool(product.sold_by_weight)})
 

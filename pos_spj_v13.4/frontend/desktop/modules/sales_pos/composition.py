@@ -384,7 +384,9 @@ def build_sales_pos_presenter(
         # Abre con la venta en curso del cajero o reutiliza un borrador (V03).
         "open_sale": _h(OpenSaleForCashierUseCase(auth).execute),
         # El precio lo resuelve el caso de uso con Precios (auditoría V04).
-        "add_line": _h(AddSaleLineUseCase(auth, pricing=pricing_client).execute),
+        # Si Precios falla, otro usuario autoriza el catálogo (SDLC-SALES-001).
+        "add_line": _h(AddSaleLineUseCase(
+            auth, pricing=pricing_client, authorizer_authorization=authorizer_auth).execute),
         "update_line_quantity": _h(UpdateSaleLineQuantityUseCase(
             auth, pricing=pricing_client).execute),
         "remove_line": _h(RemoveSaleLineUseCase(auth).execute),

@@ -18,6 +18,7 @@ from backend.application.sales.use_cases._base import _SalesBaseUseCase
 from backend.domain.sales.entities import Sale
 from backend.domain.sales.events import SaleEvents
 from backend.domain.sales.exceptions import (
+    PricingEngineFailedError,
     SaleCustomerNotFoundError,
     SalesDomainError,
     SaleNotFoundError,
@@ -118,8 +119,10 @@ class AddSaleLineUseCase(_SalesBaseUseCase):
         quantity_unit: str = "PZA", product_snapshot: Mapping[str, Any] | None = None,
         pricing_snapshot_id: str | None = None, weight_source: str | None = None,
         lot_reference: str | None = None, max_sellable: Decimal | None = None,
-        scale_state=None,
+        scale_state=None, authorizer_user_id: str | None = None, reason: str | None = None,
     ) -> SaleResult:
+        """``authorizer_user_id``/``reason``: sólo si Precios falló (SDLC-SALES-001);
+        otro usuario con `POS.precio.sobrescribir` autoriza el precio de catálogo."""
         try:
             self._auth.require(actor_user_id, SalesPermissions.LINE_ADD)
             if weight_source == "SCALE":
@@ -135,10 +138,29 @@ class AddSaleLineUseCase(_SalesBaseUseCase):
                     _validate_scale_capture(connection, sale, scale_state, quantity, quantity_unit)
                 except ValueError as exc:
                     return SaleResult.fail(str(exc), "INVALID_SCALE_READING", operation_id=operation_id)
-            resolved = self._price(sale, product_id, quantity)
             snapshot = dict(product_snapshot or {})
-            snapshot["price_source"] = (self.PRICE_FROM_CATALOG if resolved is None
-                                        else self.PRICE_FROM_PRICING)
+            authorized = {}
+            try:
+                resolved = self._price(sale, product_id, quantity)
+                snapshot["price_source"] = (self.PRICE_FROM_CATALOG if resolved is None
+                                            else self.PRICE_FROM_PRICING)
+            except PricingEngineFailedError as exc:
+                if authorizer_user_id is None or not (reason or "").strip():
+                    return fail_from_domain_error(exc, operation_id=operation_id)
+                try:
+                    self._authorizer().authorize_exception(
+                        authorizer_user_id=authorizer_user_id, requested_by=actor_user_id,
+                        permission_code=SalesPermissions.PRICE_OVERRIDE,
+                        operation_id=operation_id, reason=reason.strip(),
+                        amount=unit_price * quantity, sale_id=sale_id)
+                except SalesDomainError as denied:
+                    return fail_from_domain_error(denied, operation_id=operation_id)
+                resolved = None
+                snapshot["price_source"] = self.PRICE_FROM_CATALOG_AUTHORIZED
+                snapshot["price_authorized_by"] = authorizer_user_id
+                snapshot["price_authorization_reason"] = reason.strip()
+                authorized = {"authorized_by": authorizer_user_id, "reason": reason.strip(),
+                              "price_source": self.PRICE_FROM_CATALOG_AUTHORIZED}
             try:
                 line = sale.add_line(
                     product_id=product_id, quantity=Quantity(quantity, quantity_unit),
@@ -151,7 +173,7 @@ class AddSaleLineUseCase(_SalesBaseUseCase):
             uow.sales.save(sale)
             self._emit(uow, SaleEvents.LINE_ADDED, entity_id=sale.id, operation_id=operation_id,
                        branch_id=sale.branch_id, actor_user_id=actor_user_id,
-                       line_id=line.id, product_id=product_id)
+                       line_id=line.id, product_id=product_id, **authorized)
         return SaleResult.ok("Línea agregada", entity_id=sale.id, operation_id=operation_id,
                              line_id=line.id, sale=SaleDTO.from_entity(sale))
 
