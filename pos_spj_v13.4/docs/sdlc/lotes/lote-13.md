@@ -7,10 +7,10 @@
 
 | Ítem | Estado | Commit |
 |---|---|---|
-| SDLC-CRM-001 | LISTO | `16338ed4` |
-| SDLC-CRM-002 | LISTO, con alcance acotado a lo que nombra la evidencia | `60c86fb5` |
+| SDLC-CRM-001 | LISTO | `16338ed4`, `2885a3b9` (orden FIFO) |
+| SDLC-CRM-002 | LISTO, con alcance acotado a lo que nombra la evidencia | `60c86fb5`, y la lista de lo conservado en el commit de este informe |
 | SDLC-CRM-003 | ESPERA: depende de SDLC-WA-003, que está bloqueado | — |
-| SDLC-LOY-001 | LISTO, sin asiento de breakage (ver decisiones) | `f966c39d` |
+| SDLC-LOY-001 | LISTO, sin asiento de breakage (ver decisiones) | `f966c39d`, `eb13fa6a` (regla de fecha del POS) |
 
 ## Detalle
 
@@ -33,7 +33,11 @@
     - El puente `finance_posting.py` ya contabiliza los traspasos; no se escribe ningún asiento a mano.
   - `ExecuteCustomerMergeUseCase` invoca los dos casos de uso como puertos inyectables dentro de su transacción. Si alguno se niega, revierte todo.
   - Repositorios: `reassign_customer` en el de perfiles de crédito y en el de cuentas de fidelidad.
-- **Prueba:** `tests/integration/crm43/test_sdlc_crm_001_merge_credit_loyalty.py`. Antes del arreglo fallaban 7 de 8; hoy pasan las 8.
+- **Pruebas:**
+  - `tests/integration/crm43/test_sdlc_crm_001_merge_credit_loyalty.py`. Antes del arreglo fallaban 7 de 8; hoy pasan las 8.
+  - `tests/integration/loyalty/test_sdlc_crm_001_loyalty_merge_finance.py`:
+    - Orden FIFO de lo traspasado. Esta prueba encontró que las acumulaciones llegaban invertidas y que la caducidad de la vieja se llevaba puntos ganados después; corregido en `2885a3b9`.
+    - El puente Fidelidad→Finanzas sobre una fusión: sin fallidos, el pasivo 2130 queda intacto y las pólizas cuadran.
 - **Pendiente:** no tiene `spec.md` ni revisión independiente, y es T0. Esa revisión sigue debiéndose.
 
 ### SDLC-CRM-002 — anonimización
@@ -59,6 +63,7 @@
 
 - **Problema confirmado:** `ExpireCouponsUseCase` (`coupon_use_cases.py:265`) no tenía ningún llamador fuera de las pruebas.
 - **Cambio:** `loyalty_sales_tick` (`backend/bootstrap/wiring/event_wiring.py`), que se ejecuta al arranque y en el ciclo periódico del shell, caduca los cupones vencidos antes de pasar el puente Fidelidad→Finanzas. Si falla, no propaga el error y lo reintenta en la siguiente pasada.
+- **Regla de fecha** (`eb13fa6a`): el barrido compara `valid_to` con su misma precisión, como ya lo hace el POS (`customer_benefits_query.py:290`). Un cupón «válido hasta» una fecha sirve todo ese día (UTC); los lotes impresos guardan solo la fecha.
 - **Prueba:** `tests/integration/loyalty/test_sdlc_loy_001_coupon_expiry.py`. Falló antes del arreglo con `ACTIVE != EXPIRED`.
 
 ## Pruebas
@@ -88,5 +93,18 @@ _(se completa al terminar la corrida larga)_
 4. **CRM-002: qué conserva Ventas por obligación fiscal.** La respuesta del responsable («los requeridos según sea el caso») no nombra campos. La regla aplicada:
    - Se conservan: RFC, razón social, domicilio fiscal o de facturación, `sale_invoice_requests`, folios, importes, fechas e id del cliente.
    - Se borran: nombre, teléfono y domicilio de entrega.
-5. **LOY-001: breakage de cupones.** El responsable respondió «sí» a reconocerlo, pero el puente contable (`finance_posting.py`) define que un cupón **no crea pasivo**: su efecto es el descuento que la venta ya asentó. Al caducar no hay valor no usado que reconocer, así que no se registró asiento. ¿Los cupones deben crear un pasivo al emitirse? Eso sería un ítem nuevo.
-6. **LOY-001: momento de caducidad.** La caducidad compara `valid_to` como texto contra la hora UTC. Un `valid_to` capturado solo como fecha (`AAAA-MM-DD`) caduca al iniciar ese día. Es el comportamiento que ya existía.
+5. **LOY-001: breakage de cupones.** El responsable respondió «sí» a reconocerlo, pero un cupón **no crea pasivo**:
+   - `commercial_instrument_posting_policy.py:18-19` define `NO_INITIAL_RECOGNITION` para `PROMOTIONAL_COUPON` y `DISCOUNT_COUPON`.
+   - `finance_posting._coupon_effect` solo reclasifica el descuento de la venta.
+
+   Al caducar no hay valor no usado que reconocer, así que no se registró asiento. ¿Los cupones deben crear un pasivo al emitirse? Eso sería un ítem nuevo.
+6. **LOY-001: zona horaria.** La caducidad, igual que la validación del POS, usa la fecha UTC. En México un cupón «válido hasta hoy» deja de servir alrededor de las 18:00 locales. Antes en producción no pasaba solo porque el barrido nunca corría; el POS ya lo rechazaba a esa hora. ¿Se cambia a hora local en ambos lados?
+7. **CRM-001: fusión con puntos apartados.** La fusión se rechaza mientras el fusionado tenga puntos apartados o pendientes. Además, los puntos traspasados quedan como las acumulaciones más nuevas del superviviente: se consumen después de las suyas.
+8. **CRM-002: efectos en WhatsApp.**
+   - La identidad de WhatsApp del cliente anonimizado queda `BLOCKED`: si vuelve a escribir, nace otra.
+   - Los mensajes pendientes en `whatsapp_outbox` pasan a `DEAD_LETTER`.
+   - No se borran:
+     - `whatsapp_messages`: solo guarda metadatos y una referencia; el contenido no vive en la base del ERP.
+     - `whatsapp_queue`, `wa_reminder_queue` y `wa_event_log`: colas legacy por número, sin id de cliente.
+
+     ¿Se depuran por número?

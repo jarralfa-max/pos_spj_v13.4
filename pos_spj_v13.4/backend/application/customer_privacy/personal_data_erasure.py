@@ -38,6 +38,12 @@ RETAINED: tuple[tuple[str, str], ...] = (
      "pendiente de su retiro"),
     ("crm_notes, crm_activities y notas libres de pedidos/ventas",
      "texto libre: no se puede depurar sin revisión humana; pendiente"),
+    ("whatsapp_messages",
+     "sólo metadatos y una referencia (payload_reference) al contenido, que no vive en la "
+     "base del ERP"),
+    ("whatsapp_queue, wa_reminder_queue, wa_event_log",
+     "colas del servicio WhatsApp legacy, por número y sin id de cliente: pendiente de "
+     "decisión"),
     ("customer_orders, order_addresses, leads, cotizaciones",
      "fuera del alcance de SDLC-CRM-002 (la evidencia nombra clientes, WhatsApp y ventas); "
      "pendiente de decisión"),
