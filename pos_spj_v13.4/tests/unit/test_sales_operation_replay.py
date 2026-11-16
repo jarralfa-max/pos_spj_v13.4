@@ -12,6 +12,8 @@ from __future__ import annotations
 import json
 from decimal import Decimal
 
+import pytest
+
 from backend.application.sales.use_cases.cart_use_cases import AddSaleLineUseCase, StartSaleUseCase
 from backend.application.sales.use_cases.checkout_use_cases import CheckoutSaleUseCase
 from backend.application.sales.use_cases.lifecycle_use_cases import BeginSaleCheckoutUseCase
@@ -157,3 +159,27 @@ class TestReverseReplay:
         assert again.data.get("replayed") is True
         assert SaleRepository(conn).get(sale_id).status is SaleStatus.REVERSED
         assert len(_events(conn, SaleEvents.REVERSED)) == 1
+
+
+@pytest.mark.parametrize("replayed, opens", [(True, 0), (False, 1)])
+def test_a_replayed_checkout_does_not_open_the_drawer_again(monkeypatch, replayed, opens):
+    """El cajón se abrió con el cobro original; la repetición no lo vuelve a abrir."""
+    from types import SimpleNamespace
+
+    from backend.infrastructure.hardware import cash_drawer_gateway
+    from frontend.desktop.modules.sales_pos.composition import _open_drawer_after_cash_sale
+
+    opened = []
+
+    class _Gateway:
+        def __init__(self, *args, **kwargs):
+            opened.append(kwargs)
+            raise RuntimeError("sin hardware en la prueba")
+
+    monkeypatch.setattr(cash_drawer_gateway, "PrinterKickCashDrawerGateway", _Gateway)
+    result = SimpleNamespace(success=True, data={"replayed": replayed})
+    wrapped = _open_drawer_after_cash_sale(lambda **kw: result, connection=None,
+                                           session_context=SimpleNamespace())
+
+    assert wrapped(sale_id="s", actor_user_id="u") is result
+    assert len(opened) == opens

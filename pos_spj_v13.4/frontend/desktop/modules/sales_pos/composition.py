@@ -149,6 +149,8 @@ def _open_drawer_after_cash_sale(handler, connection, session_context):
         result = handler(**kwargs)
         if not getattr(result, "success", False):
             return result
+        if (getattr(result, "data", None) or {}).get("replayed"):
+            return result   # SDLC-ARQ-IDEM-002: el cajón ya se abrió con el cobro original
         try:
             from backend.application.cash_register.authorization import CashAuthorizationPolicy
             from backend.application.cash_register.session_authorization import (
