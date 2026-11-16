@@ -255,3 +255,18 @@ class TestSessionIdleLockCard:
         assert not page.idle_minutes_input.isEnabled()
         ok, _message = page._presenter.save_session_idle_minutes(10)
         assert not ok
+
+
+class TestPasswordPolicyFromThePage:
+    """SDLC-SEC-001: la política se aplica en el caso de uso y su mensaje llega a la pantalla."""
+
+    def test_a_weak_password_is_rejected_with_the_policy_message(self, app, conn):
+        view = _view(app, conn)
+        view.show_route("config_usuarios_roles")
+        presenter = view._pages["config_usuarios_roles"]._presenter
+        ok, message = presenter.create_user(
+            username="debil", password="secreto123", role="gerente",
+            branch_id=_first_branch_id(conn))
+        assert ok is False
+        assert "12 caracteres" in message
+        assert conn.execute("SELECT 1 FROM usuarios WHERE usuario='debil'").fetchone() is None

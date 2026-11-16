@@ -124,7 +124,7 @@ def test_lock_hides_the_screen_and_escape_does_not_release_it(app, org, ventanas
     lock = window.session_lock
     assert lock.is_locked
     assert manager.status(session.session_id) is SessionStatus.LOCKED
-    assert not window.centralWidget().isVisible() or not window.isVisible()
+    assert window.centralWidget().isHidden()
     dialog = lock.dialog
     QApplication.sendEvent(dialog, QKeyEvent(QEvent.KeyPress, Qt.Key_Escape, Qt.NoModifier))
     dialog.reject()
@@ -143,6 +143,7 @@ def test_only_the_session_users_password_unlocks(app, org, ventanas):
 
     assert window.session_lock.try_unlock(PASSWORD) is True
     assert not window.session_lock.is_locked
+    assert not window.centralWidget().isHidden()
     assert manager.status(session.session_id) is SessionStatus.ACTIVE
 
 
