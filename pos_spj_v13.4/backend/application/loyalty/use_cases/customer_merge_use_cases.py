@@ -96,7 +96,8 @@ class TransferLoyaltyOnCustomerMergeUseCase(_LoyaltyBaseUseCase):
     def _transfer(uow, ledger, balance: Decimal, source_id: str, target_id: str,
                   master_customer_id: str, actor_user_id: str) -> Decimal:
         """FIFO: lo más viejo ya se consumió, así que el saldo vive en las
-        acumulaciones más nuevas. Se reparte de la más nueva a la más vieja."""
+        acumulaciones más nuevas. Se elige de la más nueva a la más vieja y se
+        escribe en el orden original."""
         lots = sorted(
             (t for t in ledger if t.transaction_type in _LOT_TYPES and t.points_amount > 0
              and t.status not in _DEAD),
@@ -111,6 +112,9 @@ class TransferLoyaltyOnCustomerMergeUseCase(_LoyaltyBaseUseCase):
             pending -= take
         if pending > 0:  # saldo sin acumulación de origen (p. ej. una liberación)
             chunks.append((pending, None))
+        # Se escriben de la más VIEJA a la más nueva: el FIFO del superviviente
+        # ordena por (created_at, id) y debe consumir primero lo más viejo.
+        chunks.reverse()
         moved = Decimal("0")
         for take, lot in chunks:
             common = dict(source_module=_SOURCE_MODULE,
