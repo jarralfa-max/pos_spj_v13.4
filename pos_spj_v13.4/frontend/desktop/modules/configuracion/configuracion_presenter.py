@@ -97,11 +97,6 @@ from backend.domain.settings.exceptions import (
 from backend.security.audit.sensitive_data_redaction import redact_mapping
 from backend.shared.ids import new_uuid
 
-try:
-    import bcrypt as _bcrypt
-except ImportError:
-    _bcrypt = None
-
 logger = logging.getLogger("spj.configuracion.presenter")
 
 # Permiso de lectura de cada sección: el mismo que decide si aparece en el
@@ -1023,14 +1018,13 @@ class ConfiguracionPresenter:
             return False, denial
         if not password.strip():
             return False, "La contraseña es obligatoria para un usuario nuevo."
-        if _bcrypt is None:
-            return False, "bcrypt no está instalado; no se puede guardar la contraseña de forma segura."
-        password_hash = _bcrypt.hashpw(password.encode(), _bcrypt.gensalt()).decode()
+        # SDLC-SEC-001: la contraseña va en claro al caso de uso, que aplica la
+        # política de contraseñas y hashea con el algoritmo del login.
         try:
             cmd = SaveUserCommand(
                 operation_id=new_uuid(), branch_id=branch_id, user_name=actor,
                 username=username, full_name=full_name, email=email, role=role,
-                employee_id=employee_id, active=active, password_hash=password_hash,
+                employee_id=employee_id, active=active, password=password,
             )
             result = self._save_user_uc.execute(cmd)
             return True, f"Usuario «{username}» creado."
@@ -1052,16 +1046,11 @@ class ConfiguracionPresenter:
         denial = self._authorize(ConfiguracionPermissions.USUARIOS_EDITAR)
         if denial:
             return False, denial
-        password_hash = ""
-        if password.strip():
-            if _bcrypt is None:
-                return False, "bcrypt no está instalado; no se puede guardar la contraseña de forma segura."
-            password_hash = _bcrypt.hashpw(password.encode(), _bcrypt.gensalt()).decode()
         try:
             cmd = SaveUserCommand(
                 operation_id=new_uuid(), branch_id=branch_id, user_name=actor,
                 user_id=user_id, username=username, full_name=full_name, email=email, role=role,
-                employee_id=employee_id, active=active, password_hash=password_hash,
+                employee_id=employee_id, active=active, password=password,
             )
             self._save_user_uc.execute(cmd)
             return True, f"Usuario «{username}» actualizado."

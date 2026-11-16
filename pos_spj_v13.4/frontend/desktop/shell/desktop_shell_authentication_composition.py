@@ -5,17 +5,11 @@ window_composition.py`) deliberately left out.
 Wires a real `AuthenticationCoordinator` (SHELL-7) from a real SQLite
 `connection` and a `ServiceContainer` already built with (at least)
 `SecurityModuleProvider` registered — `PasswordPolicy`/`AccountLockoutPolicy`
-are resolved from it, matching what that provider exists for. Password
-HASHERS are deliberately NOT resolved from the container: production's
-real owner-provisioning/recovery flow (`CreateInitialOwnerUseCase`) still
-constructs `BcryptPasswordHasher()` directly today, and
-`AuthenticateUserUseCase` verifies against BOTH `Argon2idPasswordHasher`
-(primary) and `BcryptPasswordHasher` (legacy) via
-`MultiSchemePasswordVerifier` — the exact pattern
-`tests/ui/test_login_window.py` already exercises against a real
-connection. `SecurityModuleProvider`'s own docstring says resolving
-`PasswordHasher` uniformly is SHELL-7's job, not yet done; this file
-mirrors today's real behavior rather than getting ahead of it.
+are resolved from it, matching what that provider exists for. SDLC-SEC-001:
+one hasher for every new password — owner provisioning, recovery and user
+administration all use `primary_password_hasher()` (Argon2id), and login
+verifies with `default_password_verifier()` (Argon2id primary, bcrypt legacy
+re-hashed on a successful login).
 
 `on_authenticated` is the caller's to define — typically something that
 calls `desktop_shell_window_composition.py::build_application_window()`
@@ -48,9 +42,9 @@ from backend.security.authentication.authentication_attempt_repository import (
     SqliteAuthenticationAttemptRepository,
 )
 from backend.security.authentication.user_credentials import SqliteUserCredentialsRepository
-from backend.security.credentials.password_hasher import Argon2idPasswordHasher, BcryptPasswordHasher
+from backend.security.credentials.password_hasher import primary_password_hasher
 from backend.security.credentials.password_policy import PasswordPolicy
-from backend.security.credentials.password_verification import MultiSchemePasswordVerifier
+from backend.security.credentials.password_verification import default_password_verifier
 from backend.security.provisioning.installation_repository import SqliteInstallationRepository
 from backend.security.provisioning.installation_status_query import InstallationStatusQuery
 from backend.security.provisioning.installation_summary_query import InstallationSummaryQueryService
@@ -90,7 +84,7 @@ def build_authentication_coordinator(
             connection,
             installation_repository=SqliteInstallationRepository(connection),
             recovery_code_repository=SqliteRecoveryCodeRepository(connection),
-            password_hasher=BcryptPasswordHasher(),
+            password_hasher=primary_password_hasher(),
             password_policy=password_policy,
         )
         return InitialSetupWizard(
@@ -101,15 +95,13 @@ def build_authentication_coordinator(
         authenticate_use_case = AuthenticateUserUseCase(
             credentials_repository=SqliteUserCredentialsRepository(connection),
             attempt_repository=SqliteAuthenticationAttemptRepository(connection),
-            password_verifier=MultiSchemePasswordVerifier(
-                primary=Argon2idPasswordHasher(), legacy=(BcryptPasswordHasher(),),
-            ),
+            password_verifier=default_password_verifier(),
             lockout_policy=lockout_policy,
             session_manager=session_manager,
         )
         recovery_service = AccountRecoveryService(
             token_repository=SqliteRecoveryTokenRepository(connection),
-            password_hasher=BcryptPasswordHasher(), password_policy=password_policy,
+            password_hasher=primary_password_hasher(), password_policy=password_policy,
         )
         return LoginWindow(
             authenticate_use_case=authenticate_use_case,

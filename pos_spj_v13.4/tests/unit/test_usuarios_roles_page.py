@@ -30,7 +30,6 @@ QtWidgets = pytest.importorskip(
     "PyQt5.QtWidgets", reason="PyQt5 desktop runtime unavailable", exc_type=ImportError)
 QApplication = QtWidgets.QApplication
 
-import bcrypt  # noqa: E402
 
 from backend.application.configuracion.permissions import ConfiguracionPermissions  # noqa: E402
 from backend.shared.ids import new_uuid  # noqa: E402
@@ -126,7 +125,7 @@ class TestUsuariosRolesFullLoop:
 
         rows_before = page.table.rowCount()
         ok, message = presenter.create_user(
-            username="ana", full_name="Ana", email="ana@x.mx", password="secreto123",
+            username="ana", full_name="Ana", email="ana@x.mx", password="Gerente-Seguro-26!",
             role="gerente", branch_id=branch_id, employee_id="", active=True,
         )
         assert ok is True, message
@@ -136,7 +135,9 @@ class TestUsuariosRolesFullLoop:
 
         row = conn.execute("SELECT id, password_hash FROM usuarios WHERE usuario='ana'").fetchone()
         user_id, stored_hash = row["id"], row["password_hash"]
-        assert bcrypt.checkpw(b"secreto123", stored_hash.encode())
+        # SDLC-SEC-001: el caso de uso hashea con Argon2id (el algoritmo del login).
+        from backend.security.credentials.password_hasher import Argon2idPasswordHasher
+        assert Argon2idPasswordHasher().verify("Gerente-Seguro-26!", stored_hash)
 
         # edit without touching the password — hash must remain unchanged
         ok, message = presenter.update_user(
@@ -175,7 +176,7 @@ class TestUsuariosRolesFullLoop:
         presenter = page._presenter
 
         ok, message = presenter.create_user(
-            username="lockeduser", password="secreto123", role="gerente", branch_id=branch_id,
+            username="lockeduser", password="Gerente-Seguro-26!", role="gerente", branch_id=branch_id,
         )
         assert ok is True, message
         user_id = conn.execute("SELECT id FROM usuarios WHERE usuario='lockeduser'").fetchone()["id"]
