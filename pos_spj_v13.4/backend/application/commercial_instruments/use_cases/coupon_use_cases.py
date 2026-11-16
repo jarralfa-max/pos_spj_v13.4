@@ -274,9 +274,13 @@ class ExpireCouponsUseCase(_CommercialInstrumentBaseUseCase):
 
         with CommercialInstrumentsUnitOfWork(connection) as uow:
             expired_ids: list[str] = []
+            # SDLC-LOY-001: misma regla que el POS (`customer_benefits_query`):
+            # se compara con la precisión de `valid_to`, así un cupón «válido
+            # hasta» una fecha sirve todo ese día.
             rows = uow.connection.execute(
                 "SELECT id FROM coupon_definitions WHERE valid_to IS NOT NULL"
-                " AND valid_to < ?", (now_iso,)).fetchall()
+                " AND valid_to <> '' AND valid_to < substr(?, 1, length(valid_to))",
+                (now_iso,)).fetchall()
             expired_definition_ids = [row[0] for row in rows]
             for instance in uow.coupon_instances.list_expirable(
                     definition_ids=expired_definition_ids, limit=limit):

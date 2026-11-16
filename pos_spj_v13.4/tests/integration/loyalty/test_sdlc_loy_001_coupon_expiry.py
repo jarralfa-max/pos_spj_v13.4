@@ -70,3 +70,19 @@ def test_the_periodic_tick_expires_past_due_coupons(conn):
     assert result.get("coupons_expired") == 1
     # Idempotente: la segunda pasada no vuelve a caducar nada.
     assert loyalty_sales_tick(conn, None).get("coupons_expired") == 0
+
+
+def test_a_date_only_coupon_is_valid_through_its_last_day(conn):
+    """Como el POS: `valid_to` sin hora vale todo ese día (UTC)."""
+    from datetime import datetime, timedelta, timezone
+
+    from backend.bootstrap.wiring.event_wiring import loyalty_sales_tick
+
+    today = datetime.now(timezone.utc).date()
+    last_day = _coupon(conn, "HOY10", today.isoformat())
+    yesterday = _coupon(conn, "AYER10", (today - timedelta(days=1)).isoformat())
+
+    loyalty_sales_tick(conn, None)
+
+    assert _status(conn, last_day) == "ACTIVE"
+    assert _status(conn, yesterday) == "EXPIRED"
