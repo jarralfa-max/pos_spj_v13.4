@@ -5750,3 +5750,18 @@ Solo agrega; no renombra ni borra nada, y es idempotente.
   transacción que su efecto; la misma clave con otra venta u otros datos es `IDEMPOTENCY_CONFLICT`.
 - Vía `create_sales_schema` (patrón 356). Sólo agrega; idempotente; sin Ventas canónicas no hace nada.
 - Reversa: quitar la tabla junto con revertir el código del ítem.
+
+### 401 — devoluciones y ledger de caja sólo-agregar; un cobro de Caja por venta (2026-11-16, SDLC-ARQ-IDEM-003)
+
+- Problema: `SaleRepository.save` borraba y reinsertaba líneas, pagos, cupones, devoluciones y
+  facturas en cada guardado; nada impedía reescribir `sale_returns` ni `cash_ledger_entries`; el
+  reverso dejaba `payment_records` en CONFIRMED y nada impedía dos por venta.
+- Disparadores `trg_sale_returns_append_only_*` (vía `create_sales_schema`) y
+  `trg_cash_ledger_entries_append_only_*`: rechazan UPDATE y DELETE.
+- `ux_payment_records_sale` (único por `sale_id`). Con duplicados históricos no se tocan: el
+  índice protege desde el último y se avisa en el log (criterio de la 384).
+- Código: el repositorio guarda los hijos por diferencia (sólo sale lo que el agregado ya no
+  tiene; las devoluciones nunca); el reverso marca `payment_records` REVERSED, también en ventas
+  sin efectivo. El corte sigue contando CONFIRMED y REVERSED (como hasta hoy; decisión pendiente).
+- Sólo agrega; idempotente. Reversa: quitar los cuatro disparadores y el índice junto con revertir
+  el código del ítem.

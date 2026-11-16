@@ -118,7 +118,12 @@ class SaleRepository(SalesRepositoryBase):
                 sale.inventory_reservation_id,
             ),
         )
-        self._execute("DELETE FROM sale_lines WHERE sale_id=?", (sale.id,))
+        # SDLC-ARQ-IDEM-003: los hijos se guardan POR DIFERENCIA. Antes cada
+        # guardado borraba y reinsertaba líneas, pagos, cupones, devoluciones y
+        # facturas; un error a mitad dejaba la venta sin renglones. Sólo sale
+        # lo que el agregado ya no tiene (línea quitada del carrito, pago
+        # anulado —que antes queda en `sale_payment_voids`—, cupón retirado).
+        self._delete_missing("sale_lines", sale.id, [line.id for line in sale.lines])
         for line in sale.lines:
             self._execute(
                 """
@@ -127,6 +132,17 @@ class SaleRepository(SalesRepositoryBase):
                     unit_price, pricing_snapshot_id, discount_total, tax_total,
                     weight_source, lot_reference, created_at, updated_at
                 ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(id) DO UPDATE SET
+                    product_snapshot=excluded.product_snapshot,
+                    quantity=excluded.quantity,
+                    quantity_unit=excluded.quantity_unit,
+                    unit_price=excluded.unit_price,
+                    pricing_snapshot_id=excluded.pricing_snapshot_id,
+                    discount_total=excluded.discount_total,
+                    tax_total=excluded.tax_total,
+                    weight_source=excluded.weight_source,
+                    lot_reference=excluded.lot_reference,
+                    updated_at=excluded.updated_at
                 """,
                 (
                     line.id, line.sale_id, line.product_id,
@@ -138,7 +154,19 @@ class SaleRepository(SalesRepositoryBase):
                     line.created_at, line.updated_at,
                 ),
             )
-        self._execute("DELETE FROM sale_payments WHERE sale_id=?", (sale.id,))
+        # Pagos anulados (auditoría V02): sólo se agregan, nunca se reescriben.
+        # Van ANTES de quitar el pago vivo: la anulación nunca queda sin rastro.
+        for void in sale.voided_payments:
+            self._execute(
+                "INSERT OR IGNORE INTO sale_payment_voids (id, sale_id, payment_id, method,"
+                " amount, reference, captured_by_user_id, captured_at, reason,"
+                " voided_by_user_id, voided_at, operation_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                (void.id, void.sale_id, void.payment_id, enum_value(void.method),
+                 dec_str(void.amount), void.reference, void.captured_by_user_id,
+                 void.captured_at, void.reason, void.voided_by_user_id, void.voided_at,
+                 void.operation_id))
+        # Un pago anulado sale de `sale_payments` y libera su referencia (SDLC-PAY-002).
+        self._delete_missing("sale_payments", sale.id, [p.id for p in sale.payments])
         for payment in sale.payments:
             try:
                 self._execute(
@@ -147,6 +175,7 @@ class SaleRepository(SalesRepositoryBase):
                         id, sale_id, method, amount, reference, captured_by_user_id, captured_at,
                         operation_id
                     ) VALUES (?,?,?,?,?,?,?,?)
+                    ON CONFLICT(id) DO NOTHING
                     """,
                     (
                         payment.id, payment.sale_id, enum_value(payment.method),
@@ -160,24 +189,15 @@ class SaleRepository(SalesRepositoryBase):
                 raise PaymentReferenceDuplicatedError(
                     f"La referencia {payment.reference} ya está registrada en otra venta: un "
                     "mismo pago no puede respaldar dos cobros.") from exc
-        # Pagos anulados (auditoría V02): sólo se agregan, nunca se reescriben.
-        for void in sale.voided_payments:
-            self._execute(
-                "INSERT OR IGNORE INTO sale_payment_voids (id, sale_id, payment_id, method,"
-                " amount, reference, captured_by_user_id, captured_at, reason,"
-                " voided_by_user_id, voided_at, operation_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-                (void.id, void.sale_id, void.payment_id, enum_value(void.method),
-                 dec_str(void.amount), void.reference, void.captured_by_user_id,
-                 void.captured_at, void.reason, void.voided_by_user_id, void.voided_at,
-                 void.operation_id))
-        self._execute("DELETE FROM sale_coupons WHERE sale_id=?", (sale.id,))
+        self._delete_missing("sale_coupons", sale.id, [c.id for c in sale.coupons])
         for cupon in sale.coupons:
             self._execute(
                 "INSERT INTO sale_coupons (id, sale_id, coupon_instance_id, code, benefit_type,"
-                " benefit_value, amount, applied_at) VALUES (?,?,?,?,?,?,?,?)",
+                " benefit_value, amount, applied_at) VALUES (?,?,?,?,?,?,?,?)"
+                " ON CONFLICT(id) DO NOTHING",
                 (cupon.id, sale.id, cupon.coupon_instance_id, cupon.code, cupon.benefit_type,
                  dec_str(cupon.benefit_value), dec_str(cupon.amount), cupon.applied_at))
-        self._execute("DELETE FROM sale_returns WHERE sale_id=?", (sale.id,))
+        # Devoluciones: sólo se agregan (migración 401 rechaza UPDATE/DELETE).
         for sale_return in sale.returns:
             self._execute(
                 """
@@ -185,6 +205,7 @@ class SaleRepository(SalesRepositoryBase):
                     id, sale_id, line_id, quantity, amount, reason,
                     requested_by_user_id, authorized_by_user_id, created_at
                 ) VALUES (?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(id) DO NOTHING
                 """,
                 (
                     sale_return.id, sale_return.sale_id, sale_return.line_id,
@@ -193,7 +214,8 @@ class SaleRepository(SalesRepositoryBase):
                     sale_return.authorized_by_user_id, sale_return.created_at,
                 ),
             )
-        self._execute("DELETE FROM sale_invoice_requests WHERE sale_id=?", (sale.id,))
+        self._delete_missing("sale_invoice_requests", sale.id,
+                             [i.id for i in sale.invoice_requests])
         for invoice in sale.invoice_requests:
             self._execute(
                 """
@@ -201,6 +223,14 @@ class SaleRepository(SalesRepositoryBase):
                     id, sale_id, tax_identifier, legal_name, cfdi_use, requested_by_user_id,
                     status, uuid_fiscal, error_message, requested_at, updated_at
                 ) VALUES (?,?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(id) DO UPDATE SET
+                    tax_identifier=excluded.tax_identifier,
+                    legal_name=excluded.legal_name,
+                    cfdi_use=excluded.cfdi_use,
+                    status=excluded.status,
+                    uuid_fiscal=excluded.uuid_fiscal,
+                    error_message=excluded.error_message,
+                    updated_at=excluded.updated_at
                 """,
                 (
                     invoice.id, invoice.sale_id, invoice.tax_identifier, invoice.legal_name,
@@ -209,6 +239,20 @@ class SaleRepository(SalesRepositoryBase):
                     invoice.updated_at,
                 ),
             )
+
+    #: Tablas hijas que `_delete_missing` puede depurar (nunca `sale_returns`).
+    _PRUNABLE_CHILDREN = frozenset(
+        {"sale_lines", "sale_payments", "sale_coupons", "sale_invoice_requests"})
+
+    def _delete_missing(self, table: str, sale_id: str, keep_ids: list[str]) -> None:
+        """Borra sólo los hijos de la venta que el agregado ya no tiene."""
+        if table not in self._PRUNABLE_CHILDREN:
+            raise ValueError(f"{table} no se depura por diferencia")
+        placeholders = ",".join("?" for _ in keep_ids)
+        sql = f"DELETE FROM {table} WHERE sale_id=?"
+        if keep_ids:
+            sql += f" AND id NOT IN ({placeholders})"
+        self._execute(sql, (sale_id, *keep_ids))
 
     def get(self, sale_id: str) -> Sale | None:
         row = self._query_one("SELECT * FROM sales WHERE id=?", (sale_id,))

@@ -301,6 +301,20 @@ def _upgrade_columns(conn) -> None:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
 
 
+#: SDLC-ARQ-IDEM-003 (migración 401): una devolución no se reescribe ni se
+#: borra; se compensa. El repositorio sólo agrega renglones nuevos.
+_TRIGGERS: tuple[str, ...] = (
+    "CREATE TRIGGER IF NOT EXISTS trg_sale_returns_append_only_update"
+    " BEFORE UPDATE ON sale_returns BEGIN"
+    " SELECT RAISE(ABORT, 'sale_returns es append-only: una devolucion no se reescribe');"
+    " END",
+    "CREATE TRIGGER IF NOT EXISTS trg_sale_returns_append_only_delete"
+    " BEFORE DELETE ON sale_returns BEGIN"
+    " SELECT RAISE(ABORT, 'sale_returns es append-only: una devolucion no se borra');"
+    " END",
+)
+
+
 def create_sales_schema(conn) -> None:
     """Create the canonical Sales/POS schema (idempotent). DDL lives only here."""
     for statement in _DDL:
@@ -308,6 +322,8 @@ def create_sales_schema(conn) -> None:
     _upgrade_columns(conn)
     for index in _INDEXES:
         conn.execute(index)
+    for trigger in _TRIGGERS:
+        conn.execute(trigger)
 
 
 def drop_sales_schema(conn) -> list[str]:
