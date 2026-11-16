@@ -91,6 +91,36 @@ class _SalesBaseUseCase:
                 changed += 1
         return changed
 
+    @staticmethod
+    def _replayed(uow, *, operation_id: str, operation_type: str, sale, request: dict):
+        """SDLC-ARQ-IDEM-002: ``None`` si la operación no se ha aplicado; si ya
+        se aplicó, ``(SaleResult, datos guardados)``. La misma clave con otra
+        venta, otro tipo u otros datos es un CONFLICTO, no un éxito."""
+        import json
+
+        from backend.application.sales.dto import SaleDTO
+        from backend.application.sales.result import SaleResult
+        prior = uow.processed.get(operation_id)
+        if prior is None:
+            return None
+        same_request = json.loads(json.dumps(request, sort_keys=True, default=str))
+        if (prior["operation_type"] != operation_type or prior["sale_id"] != sale.id
+                or prior["request"] != same_request):
+            return SaleResult.fail(
+                "La operación ya se aplicó con otros datos; use una clave nueva",
+                "IDEMPOTENCY_CONFLICT", operation_id=operation_id), None
+        result = prior["result"]
+        return SaleResult.ok(
+            result.get("message", ""), entity_id=sale.id, operation_id=operation_id,
+            sale=SaleDTO.from_entity(sale), replayed=True), result
+
+    @staticmethod
+    def _record_processed(uow, *, operation_id: str, operation_type: str, sale_id: str,
+                          request: dict, result: dict) -> None:
+        """Se escribe en la MISMA transacción que el efecto (SDLC-ARQ-IDEM-002)."""
+        uow.processed.add(operation_id=operation_id, operation_type=operation_type,
+                          sale_id=sale_id, request=request, result=result)
+
     def _load_sale(self, uow, sale_id: str, actor_user_id: str, operation_id: str):
         """La venta por id, SÓLO si es de la sucursal del usuario (auditoría V05).
 

@@ -21,6 +21,9 @@ from __future__ import annotations
 from typing import Any
 
 from backend.infrastructure.db.repositories.sales.outbox_repository import SalesOutboxRepository
+from backend.infrastructure.db.repositories.sales.processed_operation_repository import (
+    SalesProcessedOperationRepository,
+)
 from backend.infrastructure.db.repositories.sales.sale_repository import SaleRepository
 from backend.infrastructure.db.transaction import TransactionalUnitOfWork
 
@@ -31,4 +34,5 @@ class SalesUnitOfWork(TransactionalUnitOfWork):
         self._owns_transaction = owns_transaction
         self.sales = SaleRepository(connection)
         self.outbox = SalesOutboxRepository(connection)
+        self.processed = SalesProcessedOperationRepository(connection)
         self._completed = False

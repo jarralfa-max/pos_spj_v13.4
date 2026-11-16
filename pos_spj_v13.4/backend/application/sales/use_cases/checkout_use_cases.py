@@ -115,6 +115,12 @@ class CheckoutSaleUseCase(_SalesBaseUseCase):
             sale, denied = self._load_sale(uow, sale_id, actor_user_id, operation_id)
             if denied is not None:
                 return denied
+            # SDLC-ARQ-IDEM-002: el mismo cobro repetido (timeout, reintento)
+            # devuelve el resultado original, sin otro folio, caja ni evento.
+            replay = self._replayed(uow, operation_id=operation_id, operation_type="CHECKOUT",
+                                    sale=sale, request={})
+            if replay is not None:
+                return replay[0]
 
             try:
                 SaleLifecyclePolicy.ensure_transition(
@@ -179,6 +185,9 @@ class CheckoutSaleUseCase(_SalesBaseUseCase):
                         f"Caja no pudo registrar el cobro: {exc}. La venta NO se completó; "
                         "corrige el problema y vuelve a cobrar.", "CASH_EFFECTS_FAILED",
                         operation_id=operation_id)
+            self._record_processed(uow, operation_id=operation_id, operation_type="CHECKOUT",
+                                   sale_id=sale.id, request={},
+                                   result={"message": "Venta finalizada"})
 
         raffle_issue_error: str | None = None
         try:

@@ -5739,3 +5739,14 @@ Solo agrega; no renombra ni borra nada, y es idempotente.
 - Probada en una base temporal: dos corridas idempotentes. **No** se probó sobre una copia de la
   base real.
 - Reversa: revertir el commit. La tabla nueva sólo agrega.
+
+### 400 — operaciones de Ventas ya aplicadas (2026-11-16, SDLC-ARQ-IDEM-002)
+
+- Problema: reintentar un cobro, devolución o reverso que sí se aplicó fallaba con "transición
+  inválida" y el cajero repetía la venta; una devolución repetida con cantidad pendiente se
+  registraba dos veces.
+- `sales_processed_operations` (`operation_id` único, tipo CHECKOUT/RETURN/REVERSE, venta, solicitud
+  y resultado), patrón de `cash_processed_operations` (175). El caso de uso la escribe en la misma
+  transacción que su efecto; la misma clave con otra venta u otros datos es `IDEMPOTENCY_CONFLICT`.
+- Vía `create_sales_schema` (patrón 356). Sólo agrega; idempotente; sin Ventas canónicas no hace nada.
+- Reversa: quitar la tabla junto con revertir el código del ítem.

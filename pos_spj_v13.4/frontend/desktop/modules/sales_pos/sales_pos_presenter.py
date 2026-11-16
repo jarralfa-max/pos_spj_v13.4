@@ -436,12 +436,16 @@ class SalesPosPresenter:
             operation_id=operation_id or _new_op())
 
     def checkout_sale(self, *, sale_id: str, authorizer_user_id: str | None = None,
-                      reason: str | None = None) -> SaleResult:
+                      reason: str | None = None,
+                      operation_id: str | None = None) -> SaleResult:
         """`authorizer_user_id`/`reason`: la autorización en caliente para
-        cobrar sin existencia (Fase 6); sólo se piden si el cobro la exige."""
+        cobrar sin existencia (Fase 6); sólo se piden si el cobro la exige.
+        `operation_id`: el del intento de cobro; reenviarlo en un reintento
+        devuelve el cobro ya aplicado (SDLC-ARQ-IDEM-002)."""
         return self._run(
             "checkout_sale", sale_id=sale_id, actor_user_id=self.current_user_id(),
-            operation_id=_new_op(), authorizer_user_id=authorizer_user_id, reason=reason)
+            operation_id=operation_id or _new_op(), authorizer_user_id=authorizer_user_id,
+            reason=reason)
 
     def cash_tender(self, *, total: Decimal, received: Decimal):
         """Cambio y faltante del efectivo, decididos por `CashPaymentPolicy`."""

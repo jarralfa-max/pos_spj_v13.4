@@ -52,6 +52,7 @@ SALES_TABLES: tuple[str, ...] = (
     "sale_returns",
     "sale_invoice_requests",
     "sales_outbox",
+    "sales_processed_operations",
 )
 
 _DDL = (
@@ -214,6 +215,20 @@ _DDL = (
         status TEXT NOT NULL DEFAULT 'PENDING',   -- PENDING | DISPATCHED | DEAD_LETTER
         created_at TEXT NOT NULL,
         dispatched_at TEXT
+    )
+    """,
+    # ── operaciones ya aplicadas (SDLC-ARQ-IDEM-002, migración 400) ────────
+    # Mismo patrón que `cash_processed_operations` (175): repetir un cobro,
+    # devolución o reverso con su `operation_id` devuelve lo ya registrado.
+    """
+    CREATE TABLE IF NOT EXISTS sales_processed_operations (
+        id TEXT NOT NULL PRIMARY KEY,
+        operation_id TEXT NOT NULL UNIQUE,
+        operation_type TEXT NOT NULL,          -- CHECKOUT | RETURN | REVERSE
+        sale_id TEXT NOT NULL,
+        request_json TEXT NOT NULL,
+        result_json TEXT NOT NULL,
+        processed_at TEXT NOT NULL
     )
     """,
 )

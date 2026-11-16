@@ -82,6 +82,7 @@ class PaymentDialog(StandardDialog):
         #: modo que un pago aplicado cuya respuesta se perdió no se cobra dos veces.
         self._operation_ids: list[str | None] = []
         self._checkout_operation_id: str | None = None
+        self._finish_operation_id: str | None = None
         self.completed = False
         self.change = Decimal("0")
         #: Avance ya aplicado al backend (ver docstring del módulo).
@@ -409,7 +410,12 @@ class PaymentDialog(StandardDialog):
             self._payment_ids[self._recorded] = payment_id
             self._recorded += 1
 
-        result = self._presenter.checkout_sale(sale_id=self._sale_id)
+        # SDLC-ARQ-IDEM-002: la misma clave en cada reintento del cobro; si el
+        # primero sí se aplicó y su respuesta se perdió, se devuelve ese.
+        if self._finish_operation_id is None:
+            self._finish_operation_id = self._presenter.new_operation_id()
+        result = self._presenter.checkout_sale(sale_id=self._sale_id,
+                                               operation_id=self._finish_operation_id)
         if not result.success and result.error_code == "STOCK_AUTHORIZATION_REQUIRED":
             # Fase 6: sin existencia suficiente, sólo con autorización en caliente.
             from frontend.desktop.modules.sales_pos.dialogs.stock_authorization_dialog import (
@@ -419,7 +425,7 @@ class PaymentDialog(StandardDialog):
             if dialog.exec_() and dialog.authorizer_user_id:
                 result = self._presenter.checkout_sale(
                     sale_id=self._sale_id, authorizer_user_id=dialog.authorizer_user_id,
-                    reason=dialog.reason)
+                    reason=dialog.reason, operation_id=self._finish_operation_id)
         if not result.success:
             self.public_state_changed.emit("FAILED")
             MessageDialog.warning(self, "No se pudo finalizar la venta", result.message)

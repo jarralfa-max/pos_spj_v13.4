@@ -78,6 +78,7 @@ class _Presenter:
     def __init__(self, *, lose_first_payment_response=False):
         self.calls = []
         self._lose = lose_first_payment_response
+        self._lose_checkout = False
         self._issued = 0
 
     def new_operation_id(self):
@@ -110,6 +111,9 @@ class _Presenter:
 
     def checkout_sale(self, **kw):
         self.calls.append(("cobrar", kw))
+        if self._lose_checkout:
+            self._lose_checkout = False
+            raise TimeoutError("la respuesta del cobro no llegó")
         return SimpleNamespace(success=True, message="ok", error_code=None, data={})
 
 
@@ -154,3 +158,20 @@ def test_each_payment_line_has_its_own_operation_id(app):
     assert len(pagos) == 2 and len(set(pagos)) == 2
     for op in pagos + _ops(presenter, "begin"):
         validate_uuidv7(op)
+
+
+def test_a_checkout_retry_resends_the_same_operation_id(app):
+    """SDLC-ARQ-IDEM-002: si la respuesta del cobro se pierde, el reintento
+    lleva la misma clave y el backend devuelve el cobro ya aplicado."""
+    presenter = _Presenter()
+    presenter._lose_checkout = True
+    dialog = _dialog(presenter)
+
+    with pytest.raises(TimeoutError):
+        dialog._confirm()
+    dialog._confirm()
+
+    cobros = _ops(presenter, "cobrar")
+    assert len(cobros) == 2 and cobros[0] == cobros[1]
+    validate_uuidv7(cobros[0])
+    assert len(_ops(presenter, "pago")) == 2      # los pagos no se repiten
