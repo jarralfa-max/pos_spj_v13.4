@@ -94,6 +94,22 @@ class CashShiftLifecycleTests(unittest.TestCase):
         names = {r[0] for r in self.db.execute("SELECT event_name FROM cash_domain_events")}
         self.assertTrue({"CASH_SHIFT_OPENED", "CASH_SHIFT_SUSPENDED", "CASH_SHIFT_RESUMED", "CASH_SHIFT_CLOSING_STARTED"} <= names)
 
+    def test_repeating_a_transition_with_its_operation_returns_the_original(self):
+        """SDLC-ARQ-IDEM-002: pre-cerrar dos veces con la misma clave (timeout,
+        reintento) devuelve lo ya aplicado; antes fallaba la transición CLOSING a CLOSING."""
+        shift = self._open()
+        op = new_uuid()
+        kwargs = dict(shift_id=shift.entity_id, branch_id=self.branch,
+                      actor_user_id=self.cashier, operation_id=op)
+        first = BeginCashShiftClosingUseCase(self.auth).execute(self.db, **kwargs)
+        again = BeginCashShiftClosingUseCase(self.auth).execute(self.db, **kwargs)
+        self.assertFalse(first.idempotent)
+        self.assertTrue(again.idempotent)
+        self.assertEqual(again.entity_id, shift.entity_id)
+        self.assertEqual(self.db.execute(
+            "SELECT COUNT(*) FROM cash_domain_events WHERE event_name='CASH_SHIFT_CLOSING_STARTED'"
+        ).fetchone()[0], 1)
+
     def test_shift_query_service_lists_recent_shifts_for_ui_without_sql_in_frontend(self):
         shift = self._open()
         listing = CashShiftQueryService(self.db, self.auth).list_recent(
