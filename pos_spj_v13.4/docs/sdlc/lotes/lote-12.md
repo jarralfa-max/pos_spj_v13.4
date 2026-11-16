@@ -5,8 +5,8 @@ Rama `fix/lote-12`, desde `claude/erp-financial-bounded-context-uqxz6b` en `a6ae
 | Ítem | Estado | Commit(s) |
 |------|--------|-----------|
 | SDLC-ARQ-IDEM-001 | LISTO | 8 cherry-picks de `sdlc/sdlc-arq-idem-001` + `0e721894` |
-| SDLC-SALES-001 | LISTO | `daace627` |
-| SDLC-ARQ-IDEM-002 | LISTO | `6e25f615` |
+| SDLC-SALES-001 | LISTO parcial (falta bajo mínimo al agregar; ver decisión 3) | `daace627` |
+| SDLC-ARQ-IDEM-002 | LISTO | `6e25f615`, `b77e8e87`, `d7654cac`, `57f07a0d` |
 | SDLC-ARQ-IDEM-003 | LISTO | `98a22bdc` |
 | SDLC-ARQ-IDEM-004 | LISTO | `0b8ecaa2` |
 | SDLC-CRED-001 | LISTO | `41cbe5dd` |
@@ -19,20 +19,24 @@ Rama `fix/lote-12`, desde `claude/erp-financial-bounded-context-uqxz6b` en `a6ae
 - `0e721894`: las pruebas de idempotencia capturan una referencia por intento en los métodos que la exigen desde PAY-002; el doble del presentador agrega `payment_reference_problem`.
 - Pruebas: `tests/unit/test_sales_payment_idempotency.py`, `tests/unit/test_pos_payment_operation_ids.py`, `tests/integration/sales/test_sales_payment_idempotency.py`, `tests/integration/sales/test_migration_356_sale_payment_operation_id.py`.
 
-### SDLC-SALES-001 — falla del motor de precios (LISTO)
+### SDLC-SALES-001 — falla del motor de precios (LISTO parcial)
 - `resolve_sale_price` distingue "sin precio configurado" (None → catálogo, como hoy) de "Precios falló" (`PricingEngineFailedError`, código `PRICING_ENGINE_FAILED`).
 - `AddSaleLineUseCase`: sin autorización la línea no se agrega; con otro usuario con `POS.precio.sobrescribir` + motivo entra al precio de catálogo marcada `CATALOG_AUTHORIZED`, con quién y por qué en el snapshot y en `SALE_LINE_ADDED` (decisión 2026-11-02: "con autorización").
 - Cambiar cantidad o cliente con el motor caído falla sin tocar la venta. La vista previa no lanza.
 - POS: clic, peso y escáner piden la autorización (`StockAuthorizationDialog` reutilizado); la composición inyecta `AuthorizerPermissionChecker` en `add_line`.
+- No hecho: el Objetivo pide además que el resultado de precio lleve origen, versión y mínimo, y que "bajo mínimo exija autorización registrada" al agregar la línea. Falta la regla de quién autoriza (decisión 3). El contrato de precio sigue entregando sólo el monto; el mínimo ya lo consulta el descuento por su propio puerto (`minimum_price`).
 - Pruebas: `tests/unit/test_sales001_pricing_engine_failure.py` (11; 9 fallaban antes), `tests/unit/test_core012_sale_price_characterization.py` (las 2 marcadas `CAMBIA: SDLC-SALES-001` actualizadas), 3 nuevas en `tests/integration/sales/test_sales_pos_screen_flows.py` (la del cableado falla sin el cambio de `composition.py`).
 
 ### SDLC-ARQ-IDEM-002 — replay de operaciones ya aplicadas (LISTO)
 - Migración **400** `sales_processed_operations` (patrón de `cash_processed_operations`).
 - Checkout, devolución de línea y reverso escriben su `operation_id` en la misma transacción que su efecto; repetirlo devuelve el resultado guardado (`replayed=True`) sin otro folio, caja, inventario ni evento. Misma clave con otra venta u otros datos → `IDEMPOTENCY_CONFLICT`.
-- El diálogo de cobro conserva la clave del cobro entre reintentos (también tras la autorización sin existencia).
-- Caja ya tenía replay en apertura (SHIFT-004), movimientos y Corte Z: no se tocó.
+- El POS sólo reutiliza la clave si la respuesta se PERDIÓ (excepción): un fallo devuelto no se registró y el siguiente intento —incluido el autorizado sin existencia— lleva clave nueva (`d7654cac`). Devolución y reverso del POS llevan la clave de su intención hasta el backend (antes cada llamada generaba una nueva y el replay era inalcanzable).
+- Un cobro repetido no vuelve a abrir el cajón (`b77e8e87`).
+- Caja: suspender, reanudar y pre-cerrar repetidos devuelven lo ya aplicado vía `cash_audit_log` (`57f07a0d`; antes `CLOSING -> CLOSING`).
+- Caja ya tenía replay en apertura (SHIFT-004), movimientos y Corte Z (el cierre final).
 - Medido antes: el 2.º checkout daba `INVALID_STATE`; una devolución repetida con cantidad pendiente se registraba DOS veces.
-- Pruebas: `tests/unit/test_sales_operation_replay.py`, `tests/integration/sales/test_migration_400_sales_processed_operations.py`, `tests/unit/test_pos_payment_operation_ids.py::test_a_checkout_retry_resends_the_same_operation_id`.
+- Pruebas: `tests/unit/test_sales_operation_replay.py`, `tests/integration/sales/test_migration_400_sales_processed_operations.py`, `tests/unit/test_pos_payment_operation_ids.py` (cobro, fallo devuelto, devolución y reverso), `tests/integration/cash_register/test_cash_shift_lifecycle.py::test_repeating_a_transition_with_its_operation_returns_the_original`.
+- Un doble clic que llega DESPUÉS de una respuesta recibida es una intención nueva (devolver otra unidad sigue permitido); sólo la respuesta perdida se protege.
 - No hecho: la prueba de aceptación §15 T8 con reinicio de proceso real.
 
 ### SDLC-ARQ-IDEM-003 — hijos por diferencia y sólo-agregar (LISTO)
@@ -56,7 +60,7 @@ Rama `fix/lote-12`, desde `claude/erp-financial-bounded-context-uqxz6b` en `a6ae
 - **356** `sale_payment_operation_id` (IDEM-001, cherry-pick).
 - **400** `sales_processed_operations` (IDEM-002).
 - **401** `sales_cash_append_only` (IDEM-003).
-- Las tres registradas en `migrations/engine.py` en orden numérico y en `MIGRATION_LOG.md`; probadas sólo sobre bases en el directorio temporal de pytest. Sin carril PostgreSQL.
+- Las tres registradas en `migrations/engine.py` en orden numérico y en `MIGRATION_LOG.md`. Probadas sobre bases en el directorio temporal de pytest y con el motor completo desde cero sobre una base en el scratchpad (tabla, 4 disparadores, `ux_payment_records_sale` e índices de 356/384 presentes; 356/400/401 en `schema_migrations`). No se pudo abrir una copia de la base real desde este entorno (`unable to open database file` al leerla en modo sólo lectura). Sin carril PostgreSQL.
 
 ## Pruebas por ítem (corridas en esta rama)
 - Ventas + POS + cobro + Caja + Pedidos + Fidelidad tras IDEM-004: 1389 passed, 4 xfailed.
@@ -74,6 +78,6 @@ Rama `fix/lote-12`, desde `claude/erp-financial-bounded-context-uqxz6b` en `a6ae
 ## Decisiones a confirmar
 1. SALES-001: el "gerente" que autoriza el precio de catálogo es quien tenga `POS.precio.sobrescribir` (la 268 lo siembra a gerente/admin/system_owner).
 2. SALES-001: con el motor de precios caído, cambiar cantidad o cliente se rechaza (no conserva el precio anterior en silencio).
-3. SALES-001: "precio bajo el mínimo exige autorización" al AGREGAR una línea NO se implementó (hoy se exige sólo en descuentos); no hay regla escrita para el alta de línea. ¿Debe pedirse también ahí?
+3. SALES-001 (pendiente del ítem): el Objetivo pide que un precio bajo el mínimo al AGREGAR una línea exija autorización registrada. ¿Con qué permiso se autoriza: `POS.descuento.sobrescribir` (el del descuento bajo mínimo) o `POS.precio.sobrescribir`?
 4. IDEM-003: el corte de caja sigue contando los cobros electrónicos de una venta reversada (lee CONFIRMED y REVERSED) para no cambiar cifras sin decisión. ¿Debe excluirlos?
 5. CRED-001: la tabla `cuentas_por_cobrar` se dejó de leer pero no se borró. ¿Se elimina en una migración?
