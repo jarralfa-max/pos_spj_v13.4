@@ -15,7 +15,11 @@
 | SDLC-ARQ-AUD-002 | ESPERA: depende de SDLC-ARQ-TERM-001, bloqueado parcial | — | — |
 | SDLC-ARQ-AUD-003 | ESPERA: depende de SDLC-ARQ-AUD-001, sin integrar | — | — |
 
-Las pruebas nuevas de los cuatro ítems fallaron antes del arreglo, salvo dos. La de §15 T5 (A → logout → B) y la de alcance de sucursal del autorizador (SEC-002) ya pasaban antes. Son de caracterización y se dejan como regresión.
+Evidencia de rojo antes del arreglo:
+- **SESS-001:** 5 de 6 pruebas fallaban; T5 (A → logout → B) ya pasaba y es de caracterización.
+- **SEC-001:** las 9 fallaban. La de re-hash de bcrypt fallaba por la importación de `default_password_verifier`, no por comportamiento: es caracterización.
+- **SEC-002:** fallaban 4 de 5. La de alcance de sucursal ya pasaba y es de caracterización.
+- **SESS-002:** las pruebas se escribieron junto con el código. La única evidencia de rojo es que en HEAD `SessionManager` no tenía `lock`, `unlock` ni `status`: `grep -c` daba 0.
 
 ### SDLC-ARQ-SESS-001
 
@@ -51,22 +55,33 @@ Las pruebas nuevas de los cuatro ítems fallaron antes del arreglo, salvo dos. L
 - `AuthorizerProofRegistry` (`backend/application/security/authorizer_proof.py`): `verify_authorizer` de Caja emite una prueba por cada usuario verificado con su clave. Los comandos de Caja que reciben `authorized_by` la canjean una sola vez y la prueba vence a los 120 s: movimiento manual, retiro a bóveda y reverso. Un id tecleado sin clave ya no autoriza.
 - `AuthorizerPermissionChecker`, el verificador compartido, niega a los usuarios inactivos mediante `SqlitePermissionRepository.user_is_active`. Una tabla `usuarios` reducida, sin columna `activo`, se trata como sin bajas.
 - Alcance de sucursal del autorizador: la resolución de permisos por sucursal ya lo impone, porque el rol de un autorizador de otra sucursal no vale en ésta. Queda fijado con una prueba de caracterización.
+- No cubierto: las devoluciones con reembolso nacen en POS (`_cash_refund_service` de `sales_pos/composition.py`), cuyo `verify_authorizer` sigue entregando el id sin canje de prueba. Va en el seguimiento de abajo.
 
 ## Migraciones
 
 - **407** `407_session_idle_lock` (SESS-002). Sincroniza el catálogo de parámetros gobernados, de donde nace `security.session.idle_lock_minutes`, y siembra `CONFIGURACION.sesion.editar` a `system_owner` y `admin`.
   - Registrada en `migrations/engine.py` y en `MIGRATION_LOG.md`.
   - Probada sólo sobre bases temporales `make_db()` en memoria: idempotente y sólo agrega.
+  - `tests/integration/configuracion/test_settings_services.py` corre `migrations.engine.up` completo sobre un archivo temporal (fixture `migrated_db`), 407 incluida, y pasa.
 - No hubo carril PostgreSQL.
 
 ## Pruebas finales
 
-RESULTADOS_PENDIENTES
+- `python -m compileall -q .`: sin errores.
+- `tests/architecture` completo: **935 passed, 1 skipped, 23 xfailed, 1 xpassed, 0 failed** en 45 min.
+  - El XPASS es `test_whatsapp_runtime_imports.py`, que está en la lista (SDLC-WA-016).
+  - La corrida empezó antes de d7a70993. Después se repitieron las guardias que leen seguridad, Caja, Configuración y migraciones (`test_cash_ledger_ui_wiring`, `test_configuracion_use_cases_are_authorized`, `test_erp_chain_wiring_ratchet`, `test_no_int_id_casts`, `test_standalone_migrations_registered`): 20 passed.
+- Áreas tocadas: `tests/unit/security`, `tests/integration/security`, `tests/integration/configuracion`, `tests/unit/configuracion`, `tests/unit/test_usuarios_roles_page.py`, `tests/integration/shell`, `tests/unit/shell`, `tests/ui/shell` y `tests/integration/cash_register`. Resultado: **1738 passed**, 0 failed.
+- Usuarios de `AuthorizerPermissionChecker` y de verificación de autorizador: 57 archivos de POS, Precios, Cárnico, Fidelidad, Pedidos, etc., corridos por archivo. Todos pasan salvo los preexistentes listados abajo.
+- Después: `tests/ui/test_login_window.py`, `test_session_lock_shell.py` y `test_usuarios_roles_page.py` (27 passed).
+- No verificado: vencimiento del TTL o cierre forzado mientras otro diálogo modal (`exec_()`, por ejemplo el cobro) está abierto. Se probó sólo el bloqueo con la ventana sola.
 
 ## Fallos preexistentes (no causados por este lote)
 
 - `tests/integration/pricing/test_pricing_write_layer.py` (3) y `tests/integration/test_pricing_channels_validity_minimum.py` (3) dan `no such column: sucursal_id`: el fixture tiene una tabla `usuarios` sin `sucursal_id`. Fallan igual restaurando las versiones base (a6ae261a) de `authorizer_permission_checker.py` y `permission_repository.py`. Es el mismo patrón que SDLC-CORE-011 y no están en `known_failures.txt`.
-- `tests/ui/test_operations_standard_dialogs.py::test_payment_enter_adds_local_line_and_cancel_never_starts_checkout` falla con `StopIteration`: no encuentra el botón «Cancelar» de `PaymentDialog`. Sin `-x`, el archivo no termina. Es POS y este lote no lo toca.
+- `tests/ui/test_operations_standard_dialogs.py::test_payment_enter_adds_local_line_and_cancel_never_starts_checkout` falla con `StopIteration`: no encuentra el botón «Cancelar» de `PaymentDialog`. Sin `-x`, el archivo no termina.
+  - Usa presenters falsos de POS e Inventario y no importa ningún archivo del diff de este lote.
+  - **No verificado en base.**
 
 ## Decisiones a confirmar
 
@@ -81,4 +96,4 @@ RESULTADOS_PENDIENTES
 - SEC-001: se usa `PasswordPolicy` tal cual: 12 o más caracteres, mayúscula, minúscula, número y símbolo. Las contraseñas existentes no se revalidan; sólo las nuevas o las que se cambian.
 - SEC-002: la prueba de clave del autorizador vale para una operación y vence a los 120 s. El intent no fija la vigencia.
 - SEC-002: `SessionOrAuthorizerBranchScopeChecker` sigue devolviendo verdadero para el autorizador. Hoy el alcance lo da la resolución de permisos por sucursal. Si se quiere una regla explícita, por ejemplo la de `CashSessionBranchScopeChecker` aplicada al autorizador, hay que decidirla.
-- SEC-002, seguimiento fuera de alcance: POS (`sales_pos`), Cárnico, Fidelidad y Transferencias siguen pasando el id del autorizador desde la pantalla, sin canje de prueba en backend. La regla de usuario inactivo sí les aplica, porque vive en `AuthorizerPermissionChecker`.
+- SEC-002, seguimiento fuera de alcance: POS (`sales_pos`, incluidas las devoluciones con reembolso a Caja), Cárnico, Fidelidad y Transferencias siguen pasando el id del autorizador desde la pantalla, sin canje de prueba en backend. La regla de usuario inactivo sí les aplica, porque vive en `AuthorizerPermissionChecker`.
