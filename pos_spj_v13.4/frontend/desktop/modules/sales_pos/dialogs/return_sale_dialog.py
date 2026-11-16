@@ -66,6 +66,11 @@ class ReturnSaleDialog(StandardDialog):
         self._sales = list(presenter.recent_posted_sales())
         self._sale = None
         self.changed = False
+        #: SDLC-ARQ-IDEM-002: la clave de la intención en curso. Sólo se
+        #: reutiliza si la respuesta se perdió (excepción); una respuesta
+        #: recibida, éxito o fallo, la cierra.
+        self._pending_intent: tuple | None = None
+        self._pending_operation_id: str | None = None
 
         search_row = QHBoxLayout()
         self._search = SearchInput(self, placeholder="Folio de la venta, p. ej. V-COR-000123")
@@ -205,9 +210,12 @@ class ReturnSaleDialog(StandardDialog):
         if authorizer is None:
             self._show(problem)
             return
+        quantity = self._quantity.decimal_value()
         result = self._presenter.return_line(
-            sale_id=self._sale.id, line_id=line_id, quantity=self._quantity.decimal_value(),
-            reason=self._reason.value().strip(), authorizer_user_id=authorizer)
+            sale_id=self._sale.id, line_id=line_id, quantity=quantity,
+            reason=self._reason.value().strip(), authorizer_user_id=authorizer,
+            operation_id=self._operation_for(("RETURN", self._sale.id, line_id, str(quantity))))
+        self._pending_operation_id = None
         self._after(result, f"Devolución registrada por ${result.data.get('amount', 0):,.2f}."
                     if result.success else "")
 
@@ -221,8 +229,16 @@ class ReturnSaleDialog(StandardDialog):
             return
         result = self._presenter.reverse_sale(
             sale_id=self._sale.id, reason=self._reason.value().strip(),
-            authorizer_user_id=authorizer)
+            authorizer_user_id=authorizer,
+            operation_id=self._operation_for(("REVERSE", self._sale.id)))
+        self._pending_operation_id = None
         self._after(result, "Venta reversada: la mercancía volvió al inventario.")
+
+    def _operation_for(self, intent: tuple) -> str:
+        if self._pending_operation_id is None or self._pending_intent != intent:
+            self._pending_intent = intent
+            self._pending_operation_id = self._presenter.new_operation_id()
+        return self._pending_operation_id
 
     def _after(self, result, ok_message: str) -> None:
         if not result.success:

@@ -551,17 +551,20 @@ class SalesPosPresenter:
     # ── returns / reversal (SALES-16) ────────────────────────────────────
 
     def return_line(self, *, sale_id: str, line_id: str, quantity: Decimal, reason: str,
-                    authorizer_user_id: str) -> SaleResult:
+                    authorizer_user_id: str, operation_id: str | None = None) -> SaleResult:
+        """``operation_id``: el de la intención; reenviarlo tras una respuesta
+        perdida devuelve la devolución ya registrada (SDLC-ARQ-IDEM-002)."""
         return self._run(
             "return_line", sale_id=sale_id, line_id=line_id, quantity=quantity, reason=reason,
             actor_user_id=self.current_user_id(), authorizer_user_id=authorizer_user_id,
-            operation_id=_new_op())
+            operation_id=operation_id or _new_op())
 
-    def reverse_sale(self, *, sale_id: str, reason: str, authorizer_user_id: str) -> SaleResult:
+    def reverse_sale(self, *, sale_id: str, reason: str, authorizer_user_id: str,
+                     operation_id: str | None = None) -> SaleResult:
         return self._run(
             "reverse_sale", sale_id=sale_id, reason=reason,
             actor_user_id=self.current_user_id(), authorizer_user_id=authorizer_user_id,
-            operation_id=_new_op())
+            operation_id=operation_id or _new_op())
 
     # ── receipts / fiscal (SALES-17/18) ──────────────────────────────────
 

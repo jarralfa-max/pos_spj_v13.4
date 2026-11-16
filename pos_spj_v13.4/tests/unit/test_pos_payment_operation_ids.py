@@ -175,3 +175,81 @@ def test_a_checkout_retry_resends_the_same_operation_id(app):
     assert len(cobros) == 2 and cobros[0] == cobros[1]
     validate_uuidv7(cobros[0])
     assert len(_ops(presenter, "pago")) == 2      # los pagos no se repiten
+
+
+def test_a_returned_checkout_failure_gets_a_new_operation_id_next_time(app, monkeypatch):
+    """Un fallo DEVUELTO no se registró: el siguiente intento lleva clave nueva
+    (sólo la respuesta perdida reutiliza la clave)."""
+    from frontend.desktop.components.dialogs import MessageDialog
+    monkeypatch.setattr(MessageDialog, "warning", staticmethod(lambda *a, **k: None))
+    presenter = _Presenter()
+    results = iter([SimpleNamespace(success=False, message="caja", error_code="X", data={}),
+                    SimpleNamespace(success=True, message="ok", error_code=None, data={})])
+    original = presenter.checkout_sale
+
+    def checkout(**kw):
+        original(**kw)
+        return next(results)
+
+    presenter.checkout_sale = checkout
+    dialog = _dialog(presenter)
+
+    dialog._confirm()
+    dialog._confirm()
+
+    cobros = _ops(presenter, "cobrar")
+    assert len(cobros) == 2 and cobros[0] != cobros[1]
+
+
+# ── devolución y reverso (SDLC-ARQ-IDEM-002) ─────────────────────────────
+
+class _ReturnPresenter:
+    def __init__(self):
+        self.calls, self._lose = [], True
+
+    def recent_posted_sales(self):
+        return []
+
+    def new_operation_id(self):
+        from backend.shared.ids import new_uuid
+        return new_uuid()
+
+    def _answer(self, name, kw):
+        self.calls.append((name, kw))
+        if self._lose:
+            self._lose = False
+            raise TimeoutError("la respuesta no llegó")
+        return SimpleNamespace(success=True, message="ok", error_code=None, data={})
+
+    def return_line(self, **kw):
+        return self._answer("devolver", kw)
+
+    def reverse_sale(self, **kw):
+        return self._answer("reversar", kw)
+
+
+def _return_dialog(presenter):
+    from frontend.desktop.modules.sales_pos.dialogs.return_sale_dialog import ReturnSaleDialog
+    dialog = ReturnSaleDialog(presenter, can_reverse=True)
+    dialog._sale = SimpleNamespace(id="v1")
+    dialog._lines_table.selected_row_id = lambda: "l1"
+    dialog._quantity.decimal_value = lambda: Decimal("1")
+    dialog._reason.value = lambda: "motivo"
+    dialog._authorize = lambda: ("gerente", "")
+    dialog._after = lambda *a, **k: None
+    return dialog
+
+
+@pytest.mark.parametrize("action, step", [("_return_line", "devolver"), ("_reverse", "reversar")])
+def test_a_lost_return_response_is_retried_with_the_same_key(app, action, step):
+    presenter = _ReturnPresenter()
+    dialog = _return_dialog(presenter)
+
+    with pytest.raises(TimeoutError):
+        getattr(dialog, action)()
+    getattr(dialog, action)()          # reintento: la misma intención
+    getattr(dialog, action)()          # respuesta recibida: intención nueva
+
+    ops = _ops(presenter, step)
+    assert len(ops) == 3 and ops[0] == ops[1] and ops[2] != ops[1]
+    validate_uuidv7(ops[0])

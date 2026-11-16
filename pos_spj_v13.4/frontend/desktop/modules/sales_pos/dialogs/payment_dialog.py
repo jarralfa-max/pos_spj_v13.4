@@ -410,8 +410,9 @@ class PaymentDialog(StandardDialog):
             self._payment_ids[self._recorded] = payment_id
             self._recorded += 1
 
-        # SDLC-ARQ-IDEM-002: la misma clave en cada reintento del cobro; si el
-        # primero sí se aplicó y su respuesta se perdió, se devuelve ese.
+        # SDLC-ARQ-IDEM-002: la misma clave sólo si la respuesta se PERDIÓ (el
+        # cobro pudo aplicarse); un fallo devuelto no se registró y el siguiente
+        # intento —incluido el autorizado sin existencia— lleva clave nueva.
         if self._finish_operation_id is None:
             self._finish_operation_id = self._presenter.new_operation_id()
         result = self._presenter.checkout_sale(sale_id=self._sale_id,
@@ -423,10 +424,12 @@ class PaymentDialog(StandardDialog):
             )
             dialog = StockAuthorizationDialog(self._presenter, message=result.message, parent=self)
             if dialog.exec_() and dialog.authorizer_user_id:
+                self._finish_operation_id = self._presenter.new_operation_id()
                 result = self._presenter.checkout_sale(
                     sale_id=self._sale_id, authorizer_user_id=dialog.authorizer_user_id,
                     reason=dialog.reason, operation_id=self._finish_operation_id)
         if not result.success:
+            self._finish_operation_id = None
             self.public_state_changed.emit("FAILED")
             MessageDialog.warning(self, "No se pudo finalizar la venta", result.message)
             self._btn_confirm.setEnabled(True)
