@@ -128,4 +128,5 @@ def build_authentication_coordinator(
         recovery_required_dialog_factory=InstallationRecoveryRequiredDialog,
         locked_dialog_factory=InstallationLockedDialog,
         revoke_session=session_manager.revoke,
+        session_manager=session_manager,
     )

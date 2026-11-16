@@ -218,3 +218,39 @@ class TestUsuariosRolesFullLoop:
 
         assert not hasattr(page, "new_audit_button")
         assert not hasattr(page, "edit_audit_button")
+
+
+class TestSessionIdleLockCard:
+    """SDLC-ARQ-SESS-002: el tiempo de bloqueo se configura en Configuración."""
+
+    def _gov(self, conn):
+        for nombre in ("208_settings_configuration_governance_schema",
+                       "303_configuration_governance_live", "407_session_idle_lock"):
+            importlib.import_module(f"migrations.standalone.{nombre}").run(conn)
+
+    def test_shows_thirty_minutes_and_saves_a_new_value(self, app, conn, monkeypatch):
+        self._gov(conn)
+        from frontend.desktop.components.dialogs import MessageDialog
+        monkeypatch.setattr(MessageDialog, "information", staticmethod(lambda *a, **k: None))
+        view = _view(app, conn)
+        view.show_route("config_usuarios_roles")
+        page = view._pages["config_usuarios_roles"]
+
+        assert page.session_card is not None
+        assert page.idle_minutes_input.value() == 30
+        assert page.save_idle_minutes_button.isEnabled()
+        page.idle_minutes_input.setValue(12)
+        page._on_save_idle_minutes()
+
+        from backend.application.security.session_lock import SessionLockSettings
+        assert SessionLockSettings(conn).idle_minutes() == 12
+
+    def test_without_the_permission_the_value_is_read_only(self, app, conn):
+        self._gov(conn)
+        permisos = _all_permissions() - {ConfiguracionPermissions.SESION_EDITAR}
+        view = build_configuracion_view(connection=conn, session_context=_FakeSession(permisos))
+        view.show_route("config_usuarios_roles")
+        page = view._pages["config_usuarios_roles"]
+        assert not page.idle_minutes_input.isEnabled()
+        ok, _message = page._presenter.save_session_idle_minutes(10)
+        assert not ok

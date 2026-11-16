@@ -9,7 +9,7 @@
 | Ítem | Estado | Commit | Prueba que lo cubre |
 |---|---|---|---|
 | SDLC-ARQ-SESS-001 | LISTO | 7abb6951, d4918bea | `tests/integration/shell/test_session_permissions_follow_grants.py` (7) |
-| SDLC-ARQ-SESS-002 | en curso: backend hecho; falta cableado al shell (acción «Bloquear sesión», diálogo con logo, temporizador) y página de Configuración | 4306d48f | `tests/unit/security/test_session_lock.py` (11) |
+| SDLC-ARQ-SESS-002 | LISTO | 4306d48f + siguiente | `tests/unit/security/test_session_lock.py` (11), `tests/integration/security/test_session_idle_lock_setting.py` (6), `tests/integration/shell/test_session_lock_shell.py` (9), `tests/unit/test_usuarios_roles_page.py::TestSessionIdleLockCard` (2) |
 | SDLC-SEC-001 | pendiente | — | — |
 | SDLC-SEC-002 | pendiente | — | — |
 | SDLC-ARQ-AUD-002 | ESPERA: depende de SDLC-ARQ-TERM-001 (bloqueado parcial) | — | — |

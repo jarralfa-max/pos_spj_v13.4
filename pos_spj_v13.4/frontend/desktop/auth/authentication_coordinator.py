@@ -48,7 +48,11 @@ class AuthenticationCoordinator:
         locked_dialog_factory: Optional[Callable[[], QDialog]] = None,
         revoke_session: Optional[Callable[[str], object]] = None,
         notify_access_denied: Optional[Callable[[str], object]] = None,
+        session_manager=None,
     ) -> None:
+        #: El gestor de sesiones del login; el shell lo usa para bloquear y
+        #: hacer vencer la sesión abierta (SDLC-ARQ-SESS-002).
+        self.session_manager = session_manager
         self._installation_status_query = installation_status_query
         self._setup_wizard_factory = setup_wizard_factory
         self._login_window_factory = login_window_factory

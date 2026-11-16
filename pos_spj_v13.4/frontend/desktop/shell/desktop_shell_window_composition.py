@@ -210,7 +210,7 @@ SESSION_GRANTS_INTERVAL_MS = 3 * 1000
 
 
 def _build_background_services(*, context: ApplicationContext, connection,
-                               session_grant_follower=None):
+                               session_grant_follower=None, session_lock=None):
     """CRM-43: los servicios de fondo de la sesión. Devuelve el supervisor y la
     fuente de la campana, que se conecta al cajón una vez creada la ventana."""
     from backend.application.crm.background_cycle import run_crm_background_cycle
@@ -303,6 +303,11 @@ def _build_background_services(*, context: ApplicationContext, connection,
         supervisor.bind("security.session_grants", PeriodicTaskService(
             session_grant_follower.sync, interval_ms=SESSION_GRANTS_INTERVAL_MS,
             run_on_start=False, name="permisos vigentes de la sesión"))
+    if session_lock is not None:
+        # SDLC-ARQ-SESS-002: bloqueo por inactividad y vencimiento de la sesión.
+        registry.register(BackgroundServiceDescriptor(
+            "security.session_lock", "Bloqueo por inactividad y vencimiento de la sesión"))
+        supervisor.bind("security.session_lock", session_lock)
     feed = NotificationInboxFeed(UserInboxService(connection), context.user_id)
     supervisor.bind("notifications.inbox", PeriodicTaskService(
         feed.refresh, interval_ms=INBOX_REFRESH_INTERVAL_MS, name="bandeja de avisos"))
@@ -386,6 +391,7 @@ def _scheduled_update_tick(connection):
 
 def build_application_window(
     *, context: ApplicationContext, connection, session_context, health_report: HealthReport,
+    session_lock_service=None,
 ) -> ApplicationWindow:
     """Build a real, live `ApplicationWindow` with all 16 migrated modules
     registered, routable, and represented in the sidebar — the same
@@ -434,12 +440,22 @@ def build_application_window(
         session_context=session_context,
         resolve_sidebar_items=lambda new_context: resolver.resolve(
             context=new_context, health_report=health_report))
+    lock_controller = None
+    if session_lock_service is not None:
+        from frontend.desktop.shell.application_shell.session_lock_controller import (
+            SessionLockController,
+        )
+        lock_controller = SessionLockController(
+            service=session_lock_service, session_id=context.session_id,
+            user_name=context.user_name, workstation_id=context.workstation_id)
     supervisor, inbox_feed = _build_background_services(
-        context=context, connection=connection, session_grant_follower=grant_follower)
+        context=context, connection=connection, session_grant_follower=grant_follower,
+        session_lock=lock_controller)
     window = ApplicationWindow(router=router, sidebar=sidebar, module_loader=loader,
                                service_supervisor=supervisor)
     inbox_feed.attach(window.notification_drawer)
     branch_follower.attach(window)
     grant_follower.attach(window)
     window.session_follower = grant_follower
+    window.set_session_lock(lock_controller)
     return window

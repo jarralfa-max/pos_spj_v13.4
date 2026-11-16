@@ -505,6 +505,7 @@ def _run_desktop_session(app, ventana: dict) -> int:
     def _on_authenticated(context) -> None:
         """Se llama una sola vez, con el login ya resuelto."""
         from backend.application.security.session_grant_refresh import SessionGrantRefresher
+        from backend.application.security.session_lock import build_session_lock_service
         from backend.bootstrap.legacy_session_adapter import LegacySessionAdapter
         from frontend.desktop.shell.desktop_shell_window_composition import (
             build_application_window,
@@ -518,6 +519,10 @@ def _run_desktop_session(app, ventana: dict) -> int:
             session_context=LegacySessionAdapter(
                 context, grant_refresher=SessionGrantRefresher(connection)),
             health_report=health_report,
+            # SDLC-ARQ-SESS-002: bloqueo por inactividad y TTL de la sesión.
+            session_lock_service=build_session_lock_service(
+                connection, session_manager=coordinator.session_manager,
+                workstation_id=context.workstation_id),
         )
         window.setWindowTitle(f"{APP_NAME} v{VERSION}")
         window.status_bar.set_integration_warning(wiring_warning(wiring_problems))

@@ -191,8 +191,12 @@ class ConfiguracionPresenter:
         authorization=None, audit_log_repository=None,
         address_search_factory=None, software_updates=None, ticket_designer=None,
         org_structure=None, role_assignments=None, session_site_follower=None,
+        session_lock_settings=None, save_session_lock_settings_uc=None,
     ) -> None:
         self._query_service = query_service
+        #: Minutos de inactividad para bloquear la sesión (SDLC-ARQ-SESS-002).
+        self._session_lock_settings = session_lock_settings
+        self._save_session_lock_settings_uc = save_session_lock_settings_uc
         #: Mueve la sesión abierta al anclar la estación (SDLC-SET-001). Sólo existe
         #: dentro del shell vivo.
         self._session_site_follower = session_site_follower
@@ -1088,6 +1092,31 @@ class ConfiguracionPresenter:
         except Exception:
             logger.exception("ConfiguracionPresenter.set_user_active failed")
             return False, "Error inesperado; revise el log."
+
+    def session_lock_available(self) -> bool:
+        return self._session_lock_settings is not None
+
+    def session_idle_minutes(self) -> int:
+        return int(self._session_lock_settings.idle_minutes())
+
+    def save_session_idle_minutes(self, minutes: int) -> tuple[bool, str]:
+        if self._save_session_lock_settings_uc is None:
+            return False, "Ajuste de sesión no disponible."
+        actor = self._actor()
+        if not actor:
+            return False, "Sesión inválida; no se puede guardar sin un usuario autenticado."
+        try:
+            changed = self._save_session_lock_settings_uc.execute(
+                minutes=int(minutes), actor_user_id=actor, operation_id=new_uuid())
+        except (ConfigurationPermissionDeniedError,
+                ConfigurationAuthorizationConfigurationError) as exc:
+            return False, str(exc)
+        except ValueError as exc:
+            return False, str(exc)
+        except Exception as exc:  # noqa: BLE001 - validación del parámetro gobernado
+            logger.exception("ConfiguracionPresenter.save_session_idle_minutes failed")
+            return False, str(exc) or "Error inesperado; revise el log."
+        return True, ("Tiempo de bloqueo guardado." if changed else "Sin cambios.")
 
     def unlock_user(self, user_id: str) -> tuple[bool, str]:
         if self._user_security_service is None:

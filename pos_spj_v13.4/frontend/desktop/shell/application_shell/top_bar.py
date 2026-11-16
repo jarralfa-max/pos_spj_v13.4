@@ -37,6 +37,7 @@ class TopBar(QWidget):
     profile_requested = pyqtSignal()
     logout_requested = pyqtSignal()
     exit_requested = pyqtSignal()
+    lock_requested = pyqtSignal()
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -61,6 +62,12 @@ class TopBar(QWidget):
         self._connection_state = "connected"
 
         self.file_menu = QMenu("Archivo", self)
+        # SDLC-ARQ-SESS-002: «Bloquear sesión» en Archivo y en el menú de usuario.
+        self.lock_action = QAction("Bloquear sesión", self)
+        IconProvider.bind(self.lock_action, Icons.LOCK)
+        self.lock_action.setEnabled(False)
+        self.lock_action.triggered.connect(self.lock_requested.emit)
+        self.file_menu.addAction(self.lock_action)
         self.logout_action = QAction("Cerrar sesión", self)
         IconProvider.bind(self.logout_action, Icons.LOGOUT)
         self.logout_action.triggered.connect(self.logout_requested.emit)
@@ -79,6 +86,7 @@ class TopBar(QWidget):
         self.profile_action.triggered.connect(self.profile_requested.emit)
         self.user_menu.addAction(self.profile_action)
         self.user_menu.addSeparator()
+        self.user_menu.addAction(self.lock_action)
         # Both entry points share the same action and confirmation flow.
         self.user_menu.addAction(self.logout_action)
         self._user_button = _UserMenuButton(parent=self, tooltip="Menú de usuario")

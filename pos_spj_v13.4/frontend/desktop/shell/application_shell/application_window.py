@@ -84,6 +84,8 @@ class ApplicationWindow(StandardWindow):
         # SDLC-ARQ-SESS-001: quien lleva los permisos vigentes al menú
         # (`SessionGrantFollower`); se consulta antes de cada navegación.
         self.session_follower = None
+        # SDLC-ARQ-SESS-002: bloqueo de pantalla y vencimiento de la sesión.
+        self.session_lock = None
 
         self.top_bar = TopBar(self)
         self.content_host = ContentHost(self)
@@ -96,6 +98,7 @@ class ApplicationWindow(StandardWindow):
         self.top_bar.exit_requested.connect(self.close)
         self.top_bar.settings_requested.connect(self._open_settings)
         self.top_bar.profile_requested.connect(self._open_profile)
+        self.top_bar.lock_requested.connect(self._lock_session)
         self.notification_drawer.unread_count_changed.connect(self.top_bar.set_unread_notification_count)
         if self.sidebar is not None:
             self.sidebar.item_activated.connect(self._navigate_from_sidebar)
@@ -194,6 +197,16 @@ class ApplicationWindow(StandardWindow):
             or PermissionEvaluator(context).has_permission(settings_route.required_permission)
         )
         self.top_bar._settings_button.setEnabled(allowed)
+
+    def set_session_lock(self, controller) -> None:
+        self.session_lock = controller
+        self.top_bar.lock_action.setEnabled(controller is not None)
+        if controller is not None:
+            controller.attach(self)
+
+    def _lock_session(self) -> None:
+        if self.session_lock is not None:
+            self.session_lock.lock_now()
 
     def _open_settings(self) -> None:
         try:

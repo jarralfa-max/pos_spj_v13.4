@@ -327,6 +327,8 @@ def build_configuracion_view(*, connection, session_context, parent=None,
             build_software_update_dependencies(connection, session_context=session),
             copy_file=copy_package_file, request_handoff=request_update_handoff),
         session_site_follower=session_site_follower,
+        session_lock_settings=_session_lock_settings(connection),
+        save_session_lock_settings_uc=_save_session_lock_settings_uc(connection, action_authorizer),
     )
 
     def has_permission(permission: str) -> bool:
@@ -373,3 +375,16 @@ def _ticket_designer(connection, authorization):
         TicketDesignerService,
     )
     return TicketDesignerService(connection, authorization=authorization)
+
+
+def _session_lock_settings(connection):
+    """Minutos de inactividad para bloquear la sesión (SDLC-ARQ-SESS-002)."""
+    from backend.application.security.session_lock import SessionLockSettings
+
+    return SessionLockSettings(connection)
+
+
+def _save_session_lock_settings_uc(connection, action_authorizer):
+    from backend.application.security.session_lock import SaveSessionLockSettingsUseCase
+
+    return SaveSessionLockSettingsUseCase(connection, authorization=action_authorizer)
