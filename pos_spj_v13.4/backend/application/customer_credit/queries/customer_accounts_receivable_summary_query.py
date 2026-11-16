@@ -3,7 +3,8 @@ documentos/vencimientos/pagos/saldo/reversos; CRM solo muestra
 exposición/saldo/vencido/próximo vencimiento... no crear ledger financiero
 paralelo."
 
-Reads Finanzas' own ``cuentas_por_cobrar`` table directly — read-only,
+Reads Finanzas' own ``receivables`` table directly (SDLC-CRED-001: the
+legacy ``cuentas_por_cobrar`` is no longer read; single source) — read-only,
 parameterized, never a CREATE TABLE/INSERT/UPDATE against it (enforced by
 ``tests/architecture/test_customers_crm_does_not_duplicate_cxc.py``, CRM-1).
 This is the one sanctioned exception to "don't reach into another bounded
@@ -15,8 +16,7 @@ persisted anywhere in this bounded context — see
 Vencimiento (auditoría CRM F23, 2026-10-09): en ``receivables`` manda el
 ``due_date`` PACTADO del documento (lo fija el cobro a crédito con el plazo
 del perfil en ese momento; si el plazo cambia después, los documentos viejos
-conservan el suyo). Sólo la deuda histórica de ``cuentas_por_cobrar``, que no
-tiene columna de vencimiento, y un documento sin ``due_date`` usan el respaldo
+conservan el suyo). Un documento sin ``due_date`` usa el respaldo
 ``fecha + payment_terms_days`` del perfil actual.
 
 **Data-model note, not a bug in this query**: ``cuentas_por_cobrar.
@@ -94,29 +94,11 @@ class CustomerAccountsReceivableSummaryQuery:
             "SELECT 1 FROM sqlite_master WHERE type IN ('table','view') AND name=?",
             (name,)).fetchone())
 
-    def _legacy_rows(self, customer_id: str) -> list[tuple]:
-        """Deuda histórica en `cuentas_por_cobrar`.
-
-        Ya NADIE escribe esta tabla —su único escritor era el
-        `CustomerCreditService` legacy, eliminado—, pero una instalación en
-        marcha conserva ahí saldos reales que siguen debiéndose. Dejar de
-        leerla pondría a esos clientes a cero de exposición y les abriría
-        crédito que no tienen.
-        """
-        if not self._table_exists("cuentas_por_cobrar"):
-            return []
-        ids = self._identities(customer_id)
-        marks = ",".join("?" for _ in ids)
-        return [(row[0], row[1], row[2], None) for row in self._conn.execute(
-            "SELECT saldo_pendiente, fecha, fecha_pago FROM cuentas_por_cobrar"
-            f" WHERE cliente_id IN ({marks})"
-            " AND estado NOT IN ('pagado', 'cancelada', 'cancelado')",
-            ids).fetchall()]
-
-    def _identities(self, customer_id: str) -> tuple[str, ...]:
-        """El id canónico, su histórico y los de clientes fusionados en él (F02/F06)."""
-        from backend.application.customers.identity import CustomerIdentityResolver
-        return CustomerIdentityResolver(self._conn).all_ids(customer_id)
+    # SDLC-CRED-001: la tabla legacy `cuentas_por_cobrar` ya no se lee (REGLA
+    # CERO, sin lectura dual). Nadie la escribía desde que se eliminó el
+    # `CustomerCreditService` legacy, y su deuda no podía abonarse por ninguna
+    # ruta viva. Decisión del responsable 2026-11-02: la base real no tiene
+    # saldos vivos ahí. La única fuente del saldo es `receivables`.
 
     def _canonical_rows(self, customer_id: str) -> list[tuple]:
         """Deuda viva en `receivables`, el modelo canónico de Finanzas.
@@ -125,15 +107,11 @@ class CustomerAccountsReceivableSummaryQuery:
         esta mitad, el límite de crédito no se aplicaría en absoluto: la
         exposición daría cero por más que el cliente acumulara ventas a crédito.
 
-        Se traduce a la misma forma `(saldo, fecha, fecha_pago)` que la legacy
-        para que el cálculo de abajo sea uno solo. `fecha_pago` va a `None`
+        Se traduce a la forma `(saldo, fecha, fecha_pago, vencimiento)` del
+        cálculo de abajo. `fecha_pago` va a `None`
         siempre: un cobro parcial ya baja `outstanding_amount`, y una cuenta
         liquidada queda fuera por su estado, así que no hay nada que marcar
         como pagado sin dejar de deberse.
-
-        No hay doble conteo: son tablas distintas y ninguna venta se apunta en
-        las dos — la legacy dejó de recibir escrituras antes de que la canónica
-        empezara.
         """
         if not self._table_exists("receivables"):
             return []
@@ -154,7 +132,7 @@ class CustomerAccountsReceivableSummaryQuery:
         self, customer_id: str, *, payment_terms_days: int = 0, as_of: date | None = None,
     ) -> CustomerAccountsReceivableSummary:
         as_of = as_of or date.today()
-        rows = [*self._legacy_rows(customer_id), *self._canonical_rows(customer_id)]
+        rows = self._canonical_rows(customer_id)
 
         exposure = Decimal("0")
         overdue = Decimal("0")

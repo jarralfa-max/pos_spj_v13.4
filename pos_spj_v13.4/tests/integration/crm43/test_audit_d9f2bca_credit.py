@@ -67,7 +67,9 @@ class TestF01ReceivableJoinsTheSaleTransaction:
 
 
 class TestF02LegacyDebtIsFoundByCanonicalId:
-    def test_legacy_balance_counts_toward_exposure(self, conn):
+    def test_legacy_balance_no_longer_counts_toward_exposure(self, conn):
+        """CAMBIÓ con SDLC-CRED-001: la tabla legacy ya no se lee (antes: 900).
+        Decisión del responsable 2026-11-02: la base real no tiene saldos ahí."""
         from backend.application.customer_credit.queries.customer_accounts_receivable_summary_query import (
             CustomerAccountsReceivableSummaryQuery,
         )
@@ -82,9 +84,10 @@ class TestF02LegacyDebtIsFoundByCanonicalId:
         conn.commit()
 
         summary = CustomerAccountsReceivableSummaryQuery(conn).get_summary(customer)
-        assert summary.current_exposure == Decimal("900")
+        assert summary.current_exposure == Decimal("0")
 
-    def test_eligibility_sees_the_legacy_debt(self, conn):
+    def test_eligibility_ignores_the_legacy_table(self, conn):
+        """CAMBIÓ con SDLC-CRED-001: antes la deuda legacy dejaba $100 disponibles."""
         owner, owner_id = presenter_for(conn, "system_owner")
         customer = new_customer(owner)
         _authorized(conn, customer, limit="1000")
@@ -108,8 +111,7 @@ class TestF02LegacyDebtIsFoundByCanonicalId:
         result = CheckCreditSaleEligibilityUseCase(auth).execute(
             conn, actor_user_id=owner_id, customer_id=customer, amount="500",
             operation_id=new_uuid())
-        assert not result.success
-        assert "disponible $100.00" in result.message
+        assert result.success, result.message
 
 
 class TestF23AgreedDueDate:

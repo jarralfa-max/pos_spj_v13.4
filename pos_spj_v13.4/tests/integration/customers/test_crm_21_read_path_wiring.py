@@ -88,7 +88,9 @@ def _insert_cliente(conn, cliente_id: str, nombre: str = "Restaurante El Sol") -
 
 
 class TestFinanzasCrmReceivableSummary:
-    def test_returns_summary_for_cliente_with_open_cxc(self, conn):
+    def test_returns_summary_and_ignores_the_legacy_cxc(self, conn):
+        """CAMBIÓ con SDLC-CRED-001: la fila de `cuentas_por_cobrar` ya no cuenta;
+        el cableado del presentador sigue devolviendo el resumen."""
         from frontend.desktop.modules.finance.finance_presenter import FinancePresenter
         _insert_cliente(conn, "legacy-fin-1")
         conn.execute(
@@ -106,7 +108,7 @@ class TestFinanzasCrmReceivableSummary:
         summary = presenter.crm_receivable_summary("legacy-fin-1")
         assert summary is not None
         assert summary["customer_id"] == "legacy-fin-1"
-        assert summary["receivable_status"] != "SIN_MOVIMIENTOS"
+        assert summary["receivable_status"] == "SIN_MOVIMIENTOS"
 
     def test_none_when_lookup_fails(self, conn):
         from frontend.desktop.modules.finance.finance_presenter import FinancePresenter

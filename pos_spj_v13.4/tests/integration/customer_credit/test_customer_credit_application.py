@@ -201,11 +201,20 @@ class TestOtherLifecycleTransitions:
 
 
 class TestCustomerAccountsReceivableSummaryQuery:
-    def test_computes_exposure_from_legacy_cxc_table(self, cc_conn):
+    def test_the_legacy_cxc_table_is_not_read(self, cc_conn):
+        """SDLC-CRED-001: sin lectura dual; antes contaba 1500.50 de la legacy."""
         cc_conn.execute(
             "INSERT INTO cuentas_por_cobrar (id, cliente_id, monto_original, saldo_pendiente, estado, fecha)"
             " VALUES ('cxc1','cust-1',1500.50,1500.50,'pendiente','2026-01-01 10:00:00')")
         cc_conn.commit()
+        summary = CustomerAccountsReceivableSummaryQuery(cc_conn).get_summary(
+            "cust-1", payment_terms_days=15, as_of=date(2026, 1, 5))
+        assert summary.current_exposure == Decimal("0")
+        assert summary.open_documents_count == 0
+
+    def test_computes_exposure_from_receivables(self, cc_conn):
+        from tests.integration.customer_credit.conftest import add_receivable
+        add_receivable(cc_conn, "cust-1", "1500.50", "2026-01-01 10:00:00")
         query = CustomerAccountsReceivableSummaryQuery(cc_conn)
         summary = query.get_summary("cust-1", payment_terms_days=15,
                                     as_of=date(2026, 1, 5))
@@ -214,10 +223,8 @@ class TestCustomerAccountsReceivableSummaryQuery:
         assert summary.next_due_date == date(2026, 1, 16)
 
     def test_overdue_when_past_due_date(self, cc_conn):
-        cc_conn.execute(
-            "INSERT INTO cuentas_por_cobrar (id, cliente_id, monto_original, saldo_pendiente, estado, fecha)"
-            " VALUES ('cxc1','cust-1',1000,1000,'pendiente','2026-01-01 10:00:00')")
-        cc_conn.commit()
+        from tests.integration.customer_credit.conftest import add_receivable
+        add_receivable(cc_conn, "cust-1", "1000", "2026-01-01 10:00:00")
         query = CustomerAccountsReceivableSummaryQuery(cc_conn)
         summary = query.get_summary("cust-1", payment_terms_days=15,
                                     as_of=date(2026, 2, 1))
@@ -225,20 +232,16 @@ class TestCustomerAccountsReceivableSummaryQuery:
         assert summary.next_due_date is None
 
     def test_paid_documents_excluded(self, cc_conn):
-        cc_conn.execute(
-            "INSERT INTO cuentas_por_cobrar (id, cliente_id, monto_original, saldo_pendiente, estado, fecha)"
-            " VALUES ('cxc1','cust-1',1000,1000,'pagado','2026-01-01 10:00:00')")
-        cc_conn.commit()
+        from tests.integration.customer_credit.conftest import add_receivable
+        add_receivable(cc_conn, "cust-1", "1000", "2026-01-01 10:00:00", status="COLLECTED")
         query = CustomerAccountsReceivableSummaryQuery(cc_conn)
         summary = query.get_summary("cust-1", payment_terms_days=15)
         assert summary.current_exposure == Decimal("0")
         assert summary.open_documents_count == 0
 
     def test_other_customers_not_mixed_in(self, cc_conn):
-        cc_conn.execute(
-            "INSERT INTO cuentas_por_cobrar (id, cliente_id, monto_original, saldo_pendiente, estado, fecha)"
-            " VALUES ('cxc1','cust-2',999,999,'pendiente','2026-01-01 10:00:00')")
-        cc_conn.commit()
+        from tests.integration.customer_credit.conftest import add_receivable
+        add_receivable(cc_conn, "cust-2", "999", "2026-01-01 10:00:00")
         query = CustomerAccountsReceivableSummaryQuery(cc_conn)
         summary = query.get_summary("cust-1", payment_terms_days=15)
         assert summary.current_exposure == Decimal("0")
@@ -301,10 +304,9 @@ class TestCheckCreditSaleEligibility:
 
     def test_not_eligible_exceeding_available_credit(self, cc_conn):
         _authorized(cc_conn, limit="1000")
-        cc_conn.execute(
-            "INSERT INTO cuentas_por_cobrar (id, cliente_id, monto_original, saldo_pendiente, estado, fecha)"
-            " VALUES ('cxc1','cust-1',900,900,'pendiente',datetime('now'))")
-        cc_conn.commit()
+        from datetime import date as _date
+        from tests.integration.customer_credit.conftest import add_receivable
+        add_receivable(cc_conn, "cust-1", "900", _date.today().isoformat())
         result = CheckCreditSaleEligibilityUseCase(_allow()).execute(
             cc_conn, actor_user_id="u1", customer_id="cust-1", amount="500",
             operation_id=new_uuid())
