@@ -91,6 +91,7 @@ from backend.application.cash_register.session_authorization import (
 )
 from backend.application.cash_register.shift_query_service import CashShiftQueryService
 from backend.application.security.authorizer_permission_checker import AuthorizerPermissionChecker
+from backend.application.security.authorizer_proof import AuthorizerProofRegistry
 from backend.application.security.session_or_authorizer_checker import (
     SessionOrAuthorizerBranchScopeChecker,
     SessionOrAuthorizerPermissionChecker,
@@ -290,6 +291,18 @@ def build_cash_register_presenter(composition_root) -> CashRegisterPresenter:
     def resolve_attr(name: str, factory):
         value = getattr(composition_root, name, None)
         return value if value is not None else factory()
+
+    # SDLC-SEC-002: `authorized_by` sólo vale con una prueba de clave emitida
+    # por `verify_authorizer` en ESTA pantalla, una vez y por poco tiempo.
+    authorizer_proofs = AuthorizerProofRegistry()
+
+    def _proven_authorizer(authorized_by: str | None) -> str | None:
+        if authorized_by is None or not str(authorized_by).strip():
+            return None
+        if not authorizer_proofs.redeem(authorized_by):
+            raise CashAuthorizationRequiredError(
+                "La autorización exige la clave del autorizador en esta operación.")
+        return str(authorized_by).strip()
 
     query_services = {
         "overview": resolve_attr(
@@ -682,6 +695,7 @@ def build_cash_register_presenter(composition_root) -> CashRegisterPresenter:
         reason_code: str | None = None,
         authorized_by: str | None = None,
     ):
+        authorized_by = _proven_authorizer(authorized_by)
         if movement_type == CashMovementType.SAFE_DROP.value:
             if not reason_code:
                 raise ValueError("El retiro a boveda requiere motivo configurado")
@@ -888,6 +902,7 @@ def build_cash_register_presenter(composition_root) -> CashRegisterPresenter:
         authorized_by: str,
         reason: str,
     ):
+        authorized_by = _proven_authorizer(authorized_by)
         return use_cases["cash_reverse_movement_uc"].execute(
             connection,
             entry_id=entry_id,
@@ -1348,9 +1363,9 @@ def build_cash_register_presenter(composition_root) -> CashRegisterPresenter:
         """El autorizador se prueba con SU clave (mismas reglas y bloqueo que el
         login); devuelve su id. El permiso lo revalida cada caso de uso."""
         try:
-            return build_authorizer_credentials_verifier(connection).execute(
+            return authorizer_proofs.issue(build_authorizer_credentials_verifier(connection).execute(
                 username=username, password=password,
-                workstation_id=str(getattr(session, "workstation_id", "") or ""))
+                workstation_id=str(getattr(session, "workstation_id", "") or "")))
         except AuthenticationFailedError as exc:
             raise CashAuthorizationRequiredError(str(exc)) from exc
 
