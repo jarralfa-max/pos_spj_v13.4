@@ -1,11 +1,92 @@
 # Lote 13 — Clientes y fidelidad (ronda 2)
 
-- **Rama:** `fix/lote-13`, desde `claude/erp-financial-bounded-context-uqxz6b` (`a6ae261a`).
-- **SDLC-CRM-001 — LISTO** (`16338ed4`). Prueba: `tests/integration/crm43/test_sdlc_crm_001_merge_credit_loyalty.py` (7 de 8 fallaban antes).
-- **SDLC-CRM-002 — LISTO** (`60c86fb5`). Prueba: `tests/integration/crm43/test_sdlc_crm_002_anonymize_everywhere.py` (falla sin el arreglo).
-- **SDLC-CRM-003 — ESPERA**: depende de SDLC-WA-003, que está bloqueado.
-- **SDLC-LOY-001 — en curso.**
-- **Falta:** LOY-001, las suites de CRM, crédito, fidelidad y privacidad, `tests/architecture` y el informe completo.
-- **Decisiones a confirmar:**
-  - CRM-001: si ambos clientes tienen perfil de crédito y el fusionado tiene saldo, su perfil queda abierto y la deuda no se reasigna (F06: los documentos contables no se reescriben). ¿Basta así, o hay que traspasar las CxC?
-  - CRM-002: fuera de alcance quedaron `customer_orders`/`order_addresses`, `leads` convertidos, `cotizaciones`, `delivery_orders` y las notas libres del CRM. ¿Se anonimizan?
+- **Rama:** `fix/lote-13`, sale de `claude/erp-financial-bounded-context-uqxz6b` (`a6ae261a`).
+- **Migraciones:** ninguna (el rango 404–406 no se usó).
+
+## Resumen por ítem
+
+| Ítem | Estado | Commit |
+|---|---|---|
+| SDLC-CRM-001 | LISTO | `16338ed4` |
+| SDLC-CRM-002 | LISTO, con alcance acotado a lo que nombra la evidencia | `60c86fb5` |
+| SDLC-CRM-003 | ESPERA: depende de SDLC-WA-003, que está bloqueado | — |
+| SDLC-LOY-001 | LISTO, sin asiento de breakage (ver decisiones) | `f966c39d` |
+
+## Detalle
+
+### SDLC-CRM-001 — fusión de clientes
+
+- **Problema confirmado** en `merge_use_cases.py:112-139` (antes del cambio):
+  - `UPDATE customer_credit_profiles` directo.
+  - El perfil AUTHORIZED del fusionado se cerraba sin mirar su saldo.
+  - Fidelidad no se tocaba: los puntos quedaban en una cuenta que ya nadie encontraba.
+- **Cambio:**
+  - `backend/application/customer_credit/use_cases/customer_merge_use_case.py` (`ConsolidateCreditOnCustomerMergeUseCase`):
+    - Si el superviviente no tiene perfil, hereda el del fusionado.
+    - Si ambos tienen perfil y el fusionado no debe nada, el suyo se cierra.
+    - Si el fusionado debe, su perfil NO se cierra. Su deuda ya cuenta para el superviviente por `CustomerIdentityResolver`.
+    - La operación queda registrada en `customer_credit_audit_log`.
+  - `backend/application/loyalty/use_cases/customer_merge_use_cases.py` (`TransferLoyaltyOnCustomerMergeUseCase`):
+    - Si el superviviente no tiene cuenta, hereda la del fusionado.
+    - Si ambos tienen cuenta, el saldo pasa con un par `TRANSFER_OUT`/`TRANSFER_IN` por acumulación viva (FIFO), conservando su vencimiento y el valor del punto. Después la cuenta del fusionado se cierra.
+    - La fusión se rechaza si hay puntos apartados o pendientes, o si la cuenta destino está cerrada o la de origen suspendida.
+    - El puente `finance_posting.py` ya contabiliza los traspasos; no se escribe ningún asiento a mano.
+  - `ExecuteCustomerMergeUseCase` invoca los dos casos de uso como puertos inyectables dentro de su transacción. Si alguno se niega, revierte todo.
+  - Repositorios: `reassign_customer` en el de perfiles de crédito y en el de cuentas de fidelidad.
+- **Prueba:** `tests/integration/crm43/test_sdlc_crm_001_merge_credit_loyalty.py`. Antes del arreglo fallaban 7 de 8; hoy pasan las 8.
+- **Pendiente:** no tiene `spec.md` ni revisión independiente, y es T0. Esa revisión sigue debiéndose.
+
+### SDLC-CRM-002 — anonimización
+
+- **Problema confirmado** en `anonymize_customer_use_case.py:46-47`: la anonimización solo limpiaba el maestro de clientes.
+- **Cambio:** `AnonymizeCustomerUseCase` llama, dentro de su transacción y con todas las identidades del cliente (canónica, histórica y fusionadas), a un borrador por cada almacén que nombra la evidencia. Ningún borrador elimina filas.
+
+  | Borrador | Tabla con datos en claro | Columnas que limpia |
+  |---|---|---|
+  | `customers/legacy_personal_data_eraser.py` | `clientes` | `nombre`, `apellido`, `apellido_paterno`, `telefono`, `email`, `direccion`, `notas` (se conserva el RFC) |
+  | `whatsapp_channel/personal_data_eraser.py` | `whatsapp_identities` | número; la identidad queda `BLOCKED` |
+  | | `whatsapp_conversations` | `context_json` |
+  | | `whatsapp_delivery_requests` | domicilio y teléfono |
+  | | `whatsapp_outbox` | teléfono y contenido; lo pendiente pasa a `DEAD_LETTER` |
+  | | `pedidos_whatsapp` | nombre, teléfono y domicilio |
+  | `sales/personal_data_eraser.py` | `ventas` | `direccion_entrega` (la venta canónica `sales` no guarda datos personales) |
+
+  - `customer_privacy/personal_data_scrub.py` es la utilería común. Tolera que falten tablas o columnas en instalaciones viejas.
+  - `personal_data_erasure.RETAINED` documenta lo que se conserva y por qué. Esa lista viaja en el resultado y en `customer_privacy_audit_log`.
+- **Prueba:** `tests/integration/crm43/test_sdlc_crm_002_anonymize_everywhere.py`. Falla sin el cambio en el caso de uso (verificado).
+
+### SDLC-LOY-001 — cupones que no caducan
+
+- **Problema confirmado:** `ExpireCouponsUseCase` (`coupon_use_cases.py:265`) no tenía ningún llamador fuera de las pruebas.
+- **Cambio:** `loyalty_sales_tick` (`backend/bootstrap/wiring/event_wiring.py`), que se ejecuta al arranque y en el ciclo periódico del shell, caduca los cupones vencidos antes de pasar el puente Fidelidad→Finanzas. Si falla, no propaga el error y lo reintenta en la siguiente pasada.
+- **Prueba:** `tests/integration/loyalty/test_sdlc_loy_001_coupon_expiry.py`. Falló antes del arreglo con `ACTIVE != EXPIRED`.
+
+## Pruebas
+
+- Suites de módulo: `tests/integration/{crm43,customers,customer_privacy,customer_credit,loyalty}` y `tests/unit/{customers,customer_privacy,customer_credit,loyalty}`. Dieron 942 passed con CRM-001 y CRM-002 aplicados.
+- `tests/unit/commercial_instruments` + `test_loyalty_live_wiring.py` + la prueba de LOY-001: 69 passed.
+- `tests/architecture` y `compileall`: ver la sección siguiente.
+
+## Resultados finales
+
+_(se completa al terminar la corrida larga)_
+
+## Decisiones a confirmar
+
+1. **CRM-001: crédito con saldo.** Si ambos clientes tienen perfil de crédito y el fusionado debe, su perfil queda abierto y las CxC no se reasignan. Sigue la regla F06: los documentos contables no se reescriben, y la exposición ya suma en el superviviente.
+   - El intent pide «no se cierra un crédito con saldo sin transferirlo». ¿Hay que traspasar además las CxC (con su asiento)?
+   - ¿Qué límite manda cuando los dos tenían perfil?
+2. **CRM-001: lo que no se traspasa.** Membresías, nivel y vales/tarjetas de fidelidad ligados al fusionado no se traspasan, salvo cuando el superviviente hereda la cuenta completa.
+3. **CRM-002: almacenes fuera de alcance.** Fuera de lo que nombra la evidencia quedaron con datos en claro:
+   - `customer_orders` y `order_addresses`;
+   - `leads` convertidos;
+   - `cotizaciones` y `ordenes_cotizacion`;
+   - `delivery_orders` y `delivery_cut_items`, congelados por SDLC-ORD-003;
+   - las notas libres de `crm_notes`, `crm_activities` y de pedidos y ventas.
+
+   ¿Se anonimizan?
+4. **CRM-002: qué conserva Ventas por obligación fiscal.** La respuesta del responsable («los requeridos según sea el caso») no nombra campos. La regla aplicada:
+   - Se conservan: RFC, razón social, domicilio fiscal o de facturación, `sale_invoice_requests`, folios, importes, fechas e id del cliente.
+   - Se borran: nombre, teléfono y domicilio de entrega.
+5. **LOY-001: breakage de cupones.** El responsable respondió «sí» a reconocerlo, pero el puente contable (`finance_posting.py`) define que un cupón **no crea pasivo**: su efecto es el descuento que la venta ya asentó. Al caducar no hay valor no usado que reconocer, así que no se registró asiento. ¿Los cupones deben crear un pasivo al emitirse? Eso sería un ítem nuevo.
+6. **LOY-001: momento de caducidad.** La caducidad compara `valid_to` como texto contra la hora UTC. Un `valid_to` capturado solo como fecha (`AAAA-MM-DD`) caduca al iniciar ese día. Es el comportamiento que ya existía.
