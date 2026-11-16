@@ -1,16 +1,28 @@
 # Lote 14 — Permisos, sesiones y seguridad (ronda 2)
 
 - **Rama:** `fix/lote-14`, salida de `claude/erp-financial-bounded-context-uqxz6b` (a6ae261a).
-- **Fecha:** 2026-11-14.
+- **Fecha:** 2026-11-14/16.
 - **Estado:** en curso (este archivo se actualiza en el commit de cada ítem).
 
 ## Ítems
 
 | Ítem | Estado | Commit | Prueba que lo cubre |
 |---|---|---|---|
-| SDLC-ARQ-SESS-001 | LISTO | 7abb6951 + siguiente | `tests/integration/shell/test_session_permissions_follow_grants.py` (7) |
-| SDLC-ARQ-SESS-002 | pendiente | — | — |
+| SDLC-ARQ-SESS-001 | LISTO | 7abb6951, d4918bea | `tests/integration/shell/test_session_permissions_follow_grants.py` (7) |
+| SDLC-ARQ-SESS-002 | en curso: backend hecho; falta cableado al shell (acción «Bloquear sesión», diálogo con logo, temporizador) y página de Configuración | 4306d48f | `tests/unit/security/test_session_lock.py` (11) |
 | SDLC-SEC-001 | pendiente | — | — |
 | SDLC-SEC-002 | pendiente | — | — |
 | SDLC-ARQ-AUD-002 | ESPERA: depende de SDLC-ARQ-TERM-001 (bloqueado parcial) | — | — |
 | SDLC-ARQ-AUD-003 | ESPERA: depende de SDLC-ARQ-AUD-001 (sin integrar) | — | — |
+
+## Migraciones
+
+- 407 `407_session_idle_lock` (SESS-002): parámetro `security.session.idle_lock_minutes` + permiso `CONFIGURACION.sesion.editar` a system_owner/admin.
+
+## Decisiones a confirmar
+
+- SESS-001: si la cuenta se desactiva o el usuario se queda sin ningún módulo con la sesión abierta, el shell avisa y **cierra la sesión** automáticamente (el intent no lo fija).
+- SESS-002: el TTL de 8 h es **absoluto** (la actividad no lo alarga); al vencer se vuelve al login y se pierde lo no guardado en pantalla, igual que un cierre manual. Caja y turno quedan abiertos.
+- SESS-002: un solo valor (30 min) para POS y terminal administrativa; se permite sobrescribir por estación (ámbito WORKSTATION). Rango aceptado 1–480 min.
+- SESS-002: los intentos fallidos al desbloquear **cuentan** para el bloqueo de cuenta por intentos (mismo verificador del login).
+- SESS-002: el permiso `CONFIGURACION.sesion.editar` sólo se siembra a system_owner/admin.
