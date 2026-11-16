@@ -99,6 +99,8 @@ class ConfiguracionPermissions:
     # Dar o quitar permisos a un rol (matriz de permisos).
     ROLES_PERMISOS = permission_code("CONFIGURACION", "rol.permisos")
     AUDITORIA_VIEW = permission_code("CONFIGURACION", "auditoria.ver")
+    # Minutos de inactividad para bloquear la sesión (SDLC-ARQ-SESS-002).
+    SESION_EDITAR = permission_code("CONFIGURACION", "sesion.editar")
     # Acerca de y actualizaciones (instalador/actualizador, 2026-10-14).
     # Ver no da acceso a secretos ni a acciones; administrar = buscar,
     # descargar, importar paquete offline, programar e instalar; el canal

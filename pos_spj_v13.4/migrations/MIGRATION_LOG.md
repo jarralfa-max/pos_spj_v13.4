@@ -5724,3 +5724,12 @@ Solo agrega; no renombra ni borra nada, y es idempotente.
 - Probada en una base temporal: dos corridas idempotentes. **No** se probó sobre una copia de la
   base real.
 - Reversa: revertir el commit. La tabla nueva sólo agrega.
+
+### 407 — bloqueo de sesión por inactividad (2026-11-16, SDLC-ARQ-SESS-002)
+
+- Sincroniza el catálogo de parámetros gobernados: nace `security.session.idle_lock_minutes`
+  (entero, 30 por omisión, 1–480, ámbitos GLOBAL y WORKSTATION). Sin valor guardado rige 30.
+- Siembra `CONFIGURACION.sesion.editar` sólo a `system_owner` y `admin` (mismo criterio que la 357).
+- Sólo agrega filas. Idempotente. Probada sobre una base temporal (`make_db()`), nunca sobre un `.db` real.
+- Reversa: borrar las filas `CONFIGURACION`/`sesion.editar` de `rol_permisos`, la definición
+  `security.session.idle_lock_minutes` (y sus valores) y la versión 407 de `schema_migrations`.
