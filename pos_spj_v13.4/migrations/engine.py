@@ -373,6 +373,7 @@ MIGRATIONS = [
     _Migration("392",  "migrations.standalone.392_terminal_identity"),
     _Migration("400",  "migrations.standalone.400_sales_processed_operations"),
     _Migration("401",  "migrations.standalone.401_sales_cash_append_only"),
+    _Migration("402",  "migrations.standalone.402_drop_cuentas_por_cobrar"),
 ]
 
 def _ensure_tracking_table(conn):

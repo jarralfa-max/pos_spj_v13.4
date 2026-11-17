@@ -5765,3 +5765,13 @@ Solo agrega; no renombra ni borra nada, y es idempotente.
   sin efectivo. El corte sigue contando CONFIRMED y REVERSED (como hasta hoy; decisión pendiente).
 - Sólo agrega; idempotente. Reversa: quitar los cuatro disparadores y el índice junto con revertir
   el código del ítem.
+
+### 402 — se retira `cuentas_por_cobrar` (2026-11-16, SDLC-CRED-001)
+
+- Desde SDLC-CRED-001 nadie la lee ni la escribe: la exposición de crédito sale sólo de
+  `receivables`. Decisión del responsable 2026-11-16: «Sí, no contiene datos».
+- Seguro: si la tabla tiene filas la migración FALLA con mensaje claro y no toca nada.
+- Vacía: se quitan las vistas que la leen y la tabla (su índice `uq_cxc_venta_id` de la 115 y sus
+  disparadores se van con ella), con `legacy_alter_table=ON` (vistas rotas en bases reales,
+  criterio de la 292/293) y restaurando el valor previo. Idempotente.
+- Reversa: recrear la tabla con el DDL de `m000_base_schema.py` y el índice de la 115.
