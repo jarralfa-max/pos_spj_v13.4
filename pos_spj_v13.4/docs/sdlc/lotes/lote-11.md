@@ -14,9 +14,18 @@ _(en curso — se actualiza por ítem)_
 - Prueba: `tests/integration/inventory/test_sdlc_inv001_adjustment_finance.py`.
 - Cuarentena → Mermas: pendiente (depende de SDLC-LOSS-001).
 
-## SDLC-LOSS-001 — en curso (sólo investigado, sin código)
+## SDLC-LOSS-001 — LISTO (pendiente: suites del módulo)
 
-- Ventanas previas sólo investigaron (sin cambios revertidos). Las decisiones están respondidas
-  (umbral 5 % ajustable; revaluación = reversa + asiento nuevo), así que NO queda bloqueado: se construye ahora.
-- Plan: (A) Finanzas reversa+nuevo en revaluación y consumidor de LOSS_INVENTORY_REVERSED; (B) caso de uso
-  revisar/aprobar con MERMA.aprobar, segregación y umbral; (C) página Pendientes.
+- Commits `2efbf1c8` (contable) y `df81f7f4` (aprobación + página Pendientes); migración 396.
+- Revaluar: la valuación nueva lleva `previous_valuation_id`; Finanzas reversa ese asiento y asienta el
+  nuevo (decisión «reversa + asiento»). `LOSS_INVENTORY_REVERSED` lo consume `LossInventoryReversedHandler`.
+- Aprobación: `LossApprovalService` (MERMA.aprobar, segregación reportante ≠ aprobador, umbral 5 % ajustable →
+  MERMA.aprobar_sobre_limite), descarga + valuación al costo vigente en la misma transacción, idempotente.
+- Pruebas: `tests/integration/finance/test_sdlc_loss001_revaluation_and_reversal.py`,
+  `tests/integration/losses/test_sdlc_loss001_producers.py`, `tests/integration/losses/test_sdlc_loss001_approval_flow.py`,
+  ruta `losses_pending` en `test_every_losses_page_opens.py`.
+- Decisiones a confirmar: (1) «5 % del stock» se leyó como cantidad/peso de la línea vs existencia AVAILABLE del
+  producto en el almacén del expediente; (2) el aprobador debe tener también MERMA.inventario.aplicar y
+  MERMA.valorizar; (3) ningún rol se sembró con MERMA.aprobar/aprobar_sobre_limite (sólo el dueño; se otorgan en
+  Configuración); (4) costo = costo vigente de Costos/Precios; sin costo no se aprueba; (5) valuación usa el
+  `product_id` como `reference_id` (exige UUIDv7).
