@@ -67,36 +67,32 @@ class TestF01ReceivableJoinsTheSaleTransaction:
 
 
 class TestF02LegacyDebtIsFoundByCanonicalId:
-    def test_legacy_balance_no_longer_counts_toward_exposure(self, conn):
-        """CAMBIÓ con SDLC-CRED-001: la tabla legacy ya no se lee (antes: 900).
-        Decisión del responsable 2026-11-02: la base real no tiene saldos ahí."""
+    def test_the_legacy_table_is_gone_and_exposure_comes_from_receivables(self, conn):
+        """CAMBIÓ con SDLC-CRED-001: la tabla legacy ya no se lee y la migración
+        402 la retira (decisiones del responsable 2026-11-02 y 2026-11-16). Antes
+        esta prueba sembraba 900 en `cuentas_por_cobrar` y esperaba 900."""
         from backend.application.customer_credit.queries.customer_accounts_receivable_summary_query import (
             CustomerAccountsReceivableSummaryQuery,
         )
+        assert conn.execute("SELECT 1 FROM sqlite_master WHERE name='cuentas_por_cobrar'"
+                            ).fetchone() is None
         owner, _ = presenter_for(conn, "system_owner")
         customer = new_customer(owner)
         legacy = new_uuid()
         conn.execute("UPDATE customers SET legacy_customer_id=? WHERE id=?", (legacy, customer))
-        conn.execute("PRAGMA foreign_keys=OFF")
-        conn.execute("INSERT INTO cuentas_por_cobrar (id, cliente_id, folio, monto_original,"
-                     " saldo_pendiente, estado, fecha) VALUES (?,?,?,?,?,?,?)",
-                     (new_uuid(), legacy, "L-1", 900, 900, "pendiente", "2026-01-10"))
         conn.commit()
 
         summary = CustomerAccountsReceivableSummaryQuery(conn).get_summary(customer)
         assert summary.current_exposure == Decimal("0")
 
     def test_eligibility_ignores_the_legacy_table(self, conn):
-        """CAMBIÓ con SDLC-CRED-001: antes la deuda legacy dejaba $100 disponibles."""
+        """CAMBIÓ con SDLC-CRED-001: antes 900 de deuda legacy dejaban $100
+        disponibles; sin la tabla (402) el límite completo está disponible."""
         owner, owner_id = presenter_for(conn, "system_owner")
         customer = new_customer(owner)
         _authorized(conn, customer, limit="1000")
         legacy = new_uuid()
         conn.execute("UPDATE customers SET legacy_customer_id=? WHERE id=?", (legacy, customer))
-        conn.execute("PRAGMA foreign_keys=OFF")
-        conn.execute("INSERT INTO cuentas_por_cobrar (id, cliente_id, folio, monto_original,"
-                     " saldo_pendiente, estado, fecha) VALUES (?,?,?,?,?,?,?)",
-                     (new_uuid(), legacy, "L-2", 900, 900, "pendiente", date.today().isoformat()))
         conn.commit()
         from backend.application.customer_credit.use_cases.check_credit_sale_eligibility_use_case import (
             CheckCreditSaleEligibilityUseCase,
