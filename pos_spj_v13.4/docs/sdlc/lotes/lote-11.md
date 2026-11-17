@@ -13,3 +13,10 @@ _(en curso — se actualiza por ítem)_
 - Reverso del ajuste → `INVENTORY_ADJUSTMENT_REVERSED` → `InventoryAdjustmentReversedHandler`.
 - Prueba: `tests/integration/inventory/test_sdlc_inv001_adjustment_finance.py`.
 - Cuarentena → Mermas: pendiente (depende de SDLC-LOSS-001).
+
+## SDLC-LOSS-001 — en curso (sólo investigado, sin código)
+
+- Ventanas previas sólo investigaron (sin cambios revertidos). Las decisiones están respondidas
+  (umbral 5 % ajustable; revaluación = reversa + asiento nuevo), así que NO queda bloqueado: se construye ahora.
+- Plan: (A) Finanzas reversa+nuevo en revaluación y consumidor de LOSS_INVENTORY_REVERSED; (B) caso de uso
+  revisar/aprobar con MERMA.aprobar, segregación y umbral; (C) página Pendientes.
