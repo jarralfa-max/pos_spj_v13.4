@@ -29,7 +29,8 @@ LOCALLY_DISPATCHED: tuple[str, ...] = (
 )
 
 
-def dispatch_inventory_outbox(connection, bus, *, limit: int = 200) -> dict:
+def dispatch_inventory_outbox(connection, bus, *, limit: int = 200,
+                              cost_reader_factory=None) -> dict:
     if connection.execute("SELECT 1 FROM sqlite_master WHERE type='table'"
                           " AND name='inventory_outbox'").fetchone() is None:
         return {"pending": 0, "dispatched": 0, "failed": 0}  # base sin Inventario
@@ -37,6 +38,9 @@ def dispatch_inventory_outbox(connection, bus, *, limit: int = 200) -> dict:
         rows = uow.outbox.list_pending_named(LOCALLY_DISPATCHED, limit)
     dispatched = failed = 0
     for row in rows:
+        if not _ready(connection, row, cost_reader_factory):
+            failed += 1
+            continue
         try:
             handled = bus.publish(row["event_name"], json.loads(row["payload_json"]),
                                   strict=True)
@@ -51,3 +55,33 @@ def dispatch_inventory_outbox(connection, bus, *, limit: int = 200) -> dict:
             uow.outbox.mark_dispatched(row["id"])
         dispatched += 1
     return {"pending": len(rows), "dispatched": dispatched, "failed": failed}
+
+
+def _ready(connection, row: dict, cost_reader_factory) -> bool:
+    """Un ajuste que se posteó sin costo vigente se vuelve a valuar antes de
+    entregarlo (al costo vigente HOY, que es el único que hay). Mientras siga sin
+    costo queda pendiente, con un aviso, sin llegar a Finanzas."""
+    if row["event_name"] != InventoryEvents.INVENTORY_ADJUSTMENT_REGISTERED:
+        return True
+    payload = json.loads(row["payload_json"])
+    if not payload.get("missing_cost_product_ids"):
+        return True
+    from backend.application.inventory.use_cases.adjustment_use_cases import (
+        default_cost_reader,
+        valuate_adjustment,
+    )
+    with InventoryUnitOfWork(connection) as uow:
+        adjustment = uow.adjustments.get(str(payload.get("adjustment_id") or ""))
+        if adjustment is None:
+            logger.warning("inventory_outbox: ajuste %s no encontrado", payload.get("adjustment_id"))
+            return False
+        fields = valuate_adjustment(adjustment, (cost_reader_factory or default_cost_reader)(connection))
+        if fields is None or fields.get("missing_cost_product_ids"):
+            logger.warning("inventory_outbox: el ajuste %s sigue sin costo vigente (%s)",
+                           adjustment.id, ", ".join((fields or {}).get("missing_cost_product_ids", ())))
+            return False
+        payload.pop("missing_cost_product_ids", None)
+        payload.update(fields)
+        uow.outbox.update_payload(row["id"], json.dumps(payload))
+        row["payload_json"] = json.dumps(payload)
+    return True

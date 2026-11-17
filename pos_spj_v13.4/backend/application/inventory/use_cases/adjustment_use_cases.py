@@ -113,7 +113,7 @@ def _post_deltas(uow, adjustment, *, base_op, actor_user_id, invert=False) -> No
 _CENT = Decimal("0.01")
 
 
-def _default_cost_reader(connection):
+def default_cost_reader(connection):
     """El costo vigente lo decide Costos/Precios (mismo lector que la merma por
     variación de rendimiento, ``yield_variance_case.py``)."""
     from backend.application.pricing.queries.pricing_read_facade import PricingReadFacade
@@ -125,12 +125,12 @@ def _finance_operation_id(adjustment_id: str) -> str:
     return f"{adjustment_id}:finance"
 
 
-def _enqueue_finance_recognition(uow, adjustment, cost_reader, *, actor_user_id) -> None:
-    """SDLC-INV-001: valúa el ajuste al costo vigente y deja en el outbox la
-    solicitud de asiento (``INVENTORY_ADJUSTMENT_REGISTERED``), en la misma
-    transacción que el posteo. Se asienta el NETO del ajuste. Sin costo vigente
-    para algún producto, la solicitud viaja SIN importe: Finanzas la rechaza y
-    queda pendiente y visible, nunca como asiento en cero."""
+def valuate_adjustment(adjustment, cost_reader) -> dict | None:
+    """SDLC-INV-001: importe del ajuste al costo vigente (NETO de sus líneas).
+
+    Devuelve los campos contables de la solicitud, o None si el neto es cero.
+    Sin costo vigente para algún producto devuelve ``missing_cost_product_ids``
+    en vez de importe: nunca un asiento en cero."""
     total = Decimal("0")
     missing: list[str] = []
     for line in adjustment.lines:
@@ -147,17 +147,27 @@ def _enqueue_finance_recognition(uow, adjustment, cost_reader, *, actor_user_id)
         total += Decimal(str(measure)) * Decimal(str(cost))
     amount = abs(total).quantize(_CENT, rounding=ROUND_HALF_UP)
     if not missing and amount == 0:
-        return  # sin impacto financiero (neto cero)
-    extra = {"adjustment_id": adjustment.id, "currency_code": "MXN",
-             "direction": "INCREASE" if total > 0 else "DECREASE",
-             "reason": adjustment.reason.value}
+        return None
+    fields = {"adjustment_id": adjustment.id, "currency_code": "MXN",
+              "direction": "INCREASE" if total > 0 else "DECREASE",
+              "reason": adjustment.reason.value}
     if missing:
-        extra["missing_cost_product_ids"] = sorted(set(missing))
+        fields["missing_cost_product_ids"] = sorted(set(missing))
     else:
-        extra["amount"] = str(amount)
+        fields["amount"] = str(amount)
+    return fields
+
+
+def _enqueue_finance_recognition(uow, adjustment, cost_reader, *, actor_user_id) -> None:
+    """Deja en el outbox la solicitud de asiento (``INVENTORY_ADJUSTMENT_REGISTERED``)
+    en la misma transacción que el posteo. Si faltó costo, el despachador la
+    vuelve a valuar antes de entregarla (``dispatch_inventory_outbox``)."""
+    fields = valuate_adjustment(adjustment, cost_reader)
+    if fields is None:
+        return  # sin impacto financiero (neto cero)
     _enqueue(uow, InventoryEvents.INVENTORY_ADJUSTMENT_REGISTERED, adjustment,
              operation_id=_finance_operation_id(adjustment.id),
-             actor_user_id=actor_user_id, extra=extra)
+             actor_user_id=actor_user_id, extra=fields)
 
 
 def _enqueue(uow, event_name, adjustment, *, operation_id, actor_user_id, extra) -> None:
@@ -263,7 +273,7 @@ class PostAdjustmentUseCase:
     def __init__(self, authorization: InventoryAuthorizationPolicy | None = None, *,
                  cost_reader_factory=None) -> None:
         self._auth = authorization or unwired(InventoryAuthorizationPolicy)
-        self._cost_reader_factory = cost_reader_factory or _default_cost_reader
+        self._cost_reader_factory = cost_reader_factory or default_cost_reader
 
     def execute(self, connection, *, adjustment_id: str, operation_id: str,
                 actor_user_id: str,

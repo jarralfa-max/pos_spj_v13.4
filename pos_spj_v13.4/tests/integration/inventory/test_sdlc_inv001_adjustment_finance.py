@@ -168,3 +168,25 @@ def test_producto_sin_costo_queda_pendiente_y_visible(conn):
         "SELECT COUNT(*) FROM inventory_outbox WHERE event_name=? AND status='PENDING'",
         ("INVENTORY_ADJUSTMENT_REGISTERED",)).fetchone()[0]
     assert pendientes == 1
+
+
+def test_sin_costo_al_postear_se_valua_cuando_hay_costo(conn):
+    """El ajuste posteado sin costo vigente queda pendiente; en cuanto Costos lo
+    tiene, el siguiente ciclo lo valúa y lo asienta una sola vez."""
+    from backend.application.inventory.outbox_dispatcher import dispatch_inventory_outbox
+
+    _seed(conn)
+    _Costos.costos = {}
+    try:
+        adj = _ajuste(conn, "-2", "a6")
+        bus = ApplicationEventBus()
+        wire_finance(bus, conn)
+        dispatch_inventory_outbox(conn, bus, cost_reader_factory=_Costos)
+        assert _asiento(conn, adj) is None
+        _Costos.costos = {"p1": Decimal("40")}
+        dispatch_inventory_outbox(conn, bus, cost_reader_factory=_Costos)
+        dispatch_inventory_outbox(conn, bus, cost_reader_factory=_Costos)
+    finally:
+        _Costos.costos = {"p1": Decimal("50")}
+    lineas = _lineas(conn, _asiento(conn, adj))
+    assert lineas["5120"] == (Decimal("80"), Decimal("0"))

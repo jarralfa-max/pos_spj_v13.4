@@ -88,6 +88,10 @@ class InventoryOutboxRepository(InventoryRepositoryBase):
             f" FROM inventory_outbox WHERE status='PENDING' AND event_name IN ({marks})"
             " ORDER BY created_at, rowid LIMIT ?", (*names, limit))
 
+    def update_payload(self, outbox_id: str, payload_json: str) -> None:
+        self._execute("UPDATE inventory_outbox SET payload_json=? WHERE id=?",
+                      (payload_json, outbox_id))
+
     def exists_for_operation(self, event_name: str, operation_id: str) -> bool:
         return self._query_one(
             "SELECT 1 FROM inventory_outbox WHERE event_name=? AND operation_id=?",
