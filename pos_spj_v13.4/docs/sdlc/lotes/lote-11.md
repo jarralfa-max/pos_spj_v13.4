@@ -29,3 +29,16 @@ _(en curso — se actualiza por ítem)_
   MERMA.valorizar; (3) ningún rol se sembró con MERMA.aprobar/aprobar_sobre_limite (sólo el dueño; se otorgan en
   Configuración); (4) costo = costo vigente de Costos/Precios; sin costo no se aprueba; (5) valuación usa el
   `product_id` como `reference_id` (exige UUIDv7).
+
+## SDLC-PROC-002 — LISTO (pendiente: suite de meat_processing)
+
+- Commit `8b470aa9`. `lots()` suma con Decimal (sin `CAST AS REAL`); unidad base = perfil del producto
+  (`products.base_unit_id` → `units_of_measure.dimension`, mismo criterio que el POS `sold_by_weight`).
+  Peso → kg con factor explícito (KG/G/TON; otra unidad de peso bloquea). Piezas → peso neto observado
+  (`inventory_balances.weight`); sin él, bloqueado «pesa el lote». Sin unidad definida → bloqueado.
+- Error de consulta → `DirectTransformationQueryError`; `unavailable_reason` lo muestra.
+- Prueba: `tests/integration/meat_processing/test_sdlc_proc002_availability_units.py`; caracterización
+  `test_pieces_are_reported_as_kilograms` actualizada (CAMBIA: PROC-002).
+- Decisiones a confirmar: la fuente única medida es el maestro de Productos; `product_catch_weight_config`
+  no se usa aquí (sólo define rangos de peso). LB no se convierte (no hay factor aprobado).
+- No incluido: «unidad inventariable» como campo nuevo por producto (hoy coincide con la unidad base).
