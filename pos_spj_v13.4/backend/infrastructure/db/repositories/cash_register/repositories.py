@@ -327,9 +327,11 @@ class CashSettlementRepository(_Repository):
         cursor = self.execute(
             "SELECT a.payment_record_id, a.method_type, a.amount, a.external_reference"
             " FROM payment_allocations a JOIN payment_records p ON p.id=a.payment_record_id"
-            # SDLC-ARQ-IDEM-003: el reverso marca REVERSED; el corte conserva lo
-            # que mostraba hasta hoy (decisión pendiente en docs/sdlc/lotes/lote-12.md).
-            " WHERE p.shift_id=? AND p.status IN ('CONFIRMED','REVERSED')"
+            # SDLC-ARQ-IDEM-003, decisión del responsable 2026-11-16: el corte deja
+            # fuera los cobros ELECTRÓNICOS de una venta reversada. El efectivo se
+            # queda: su reverso vive en el ledger y el esperado lo resta de ahí.
+            " WHERE p.shift_id=? AND (p.status='CONFIRMED'"
+            " OR (p.status='REVERSED' AND a.affects_drawer=1))"
             " ORDER BY a.created_at, a.id",
             (shift_id,))
         names = [item[0] for item in cursor.description]

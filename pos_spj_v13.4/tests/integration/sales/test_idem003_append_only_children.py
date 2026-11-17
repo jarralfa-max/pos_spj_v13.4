@@ -164,20 +164,55 @@ def test_reversing_the_sale_reverses_its_payment_record(conn, method):
     assert _record_status(conn, sale_id) == ["REVERSED"]
 
 
-def test_a_reversed_sale_still_counts_in_the_shift_cut(conn):
-    """Se conserva el corte de hoy (decisión a confirmar en lote-12.md): el
-    importe electrónico de una venta reversada sigue en el desglose del turno."""
-    from backend.infrastructure.db.repositories.cash_register.repositories import (
-        CashSettlementRepository,
+def _cut(conn, shift_id):
+    """El desglose y el efectivo esperado del Corte X del turno (misma función
+    que usa el Corte Z)."""
+    from backend.application.cash_register.x_cut_use_cases import _payment_snapshot, _snapshot
+    from backend.infrastructure.db.repositories.cash_register.unit_of_work import (
+        CashRegisterUnitOfWork,
     )
-    sale_id = _sale(conn, method="CARD")
+    with CashRegisterUnitOfWork(conn) as uow:
+        payments = _payment_snapshot(uow, shift_id)
+        expected, _ = _snapshot(uow.ledger.list_for_shift(shift_id))
+    return payments, expected
+
+
+def test_the_cut_leaves_out_electronic_payments_of_a_reversed_sale(conn):
+    """Decisión del responsable 2026-11-16: el corte deja fuera los cobros
+    electrónicos de una venta reversada. El efectivo sigue saliendo del ledger
+    (venta + reverso), así que el esperado y el asiento del cierre no cambian."""
+    card_sale = _sale(conn, method="CARD")
+    cash_sale = _sale(conn, method="CASH")
+    shift_id = conn.execute("SELECT shift_id FROM payment_records WHERE sale_id=?",
+                            (card_sale,)).fetchone()[0]
+    before, expected_before = _cut(conn, shift_id)
+    assert before["payment.CARD.gross"] == "30.00" and before["payment.sales"] == "2"
+
+    assert ReverseSaleUseCase(_auth()).execute(
+        conn, sale_id=card_sale, reason="venta duplicada", actor_user_id=conn.cashier,
+        authorizer_user_id=new_uuid(), operation_id=new_uuid()).success
+
+    after, expected_after = _cut(conn, shift_id)
+    assert "payment.CARD.gross" not in after
+    assert after["payment.sales"] == "1"
+    assert after["payment.CASH.gross"] == before["payment.CASH.gross"]
+    assert expected_after == expected_before
+    assert cash_sale
+
+
+def test_the_cash_part_of_a_reversed_sale_stays_in_the_cut(conn):
+    """El efectivo de la venta reversada sigue en el desglose: su reverso está en
+    el ledger y el corte lo resta de ahí (no se cuenta dos veces)."""
+    sale_id = _sale(conn, method="CASH")
     shift_id = conn.execute("SELECT shift_id FROM payment_records WHERE sale_id=?",
                             (sale_id,)).fetchone()[0]
-    before = CashSettlementRepository(conn).list_allocations_for_shift(shift_id)
+    before, _ = _cut(conn, shift_id)
     ReverseSaleUseCase(_auth()).execute(
         conn, sale_id=sale_id, reason="venta duplicada", actor_user_id=conn.cashier,
         authorizer_user_id=new_uuid(), operation_id=new_uuid())
-    assert CashSettlementRepository(conn).list_allocations_for_shift(shift_id) == before
+    after, expected_after = _cut(conn, shift_id)
+    assert after["payment.CASH.gross"] == before["payment.CASH.gross"]
+    assert expected_after == Decimal("0")
 
 
 def test_a_sale_has_one_payment_record(conn):
