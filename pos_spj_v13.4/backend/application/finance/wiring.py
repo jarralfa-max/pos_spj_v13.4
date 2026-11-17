@@ -19,6 +19,7 @@ from backend.application.event_handlers.finance.inventory_adjustment_handler imp
 )
 from backend.application.event_handlers.finance.loss_recognition_handler import (
     LOSS_FINANCE_RECOGNITION_REQUESTED,
+    LossInventoryReversedHandler,
     LossRecognitionHandler,
 )
 from backend.application.services.finance.finance_bootstrap import bootstrap_finance
@@ -33,7 +34,10 @@ def wire_finance(bus, connection) -> dict:
     adjustment_reversed = InventoryAdjustmentReversedHandler(connection)
     routes = ((LOSS_FINANCE_RECOGNITION_REQUESTED, LossRecognitionHandler(connection).handle),
               (adjustment.event_name, adjustment.handle),
-              (adjustment_reversed.event_name, adjustment_reversed.handle))
+              (adjustment_reversed.event_name, adjustment_reversed.handle),
+              # SDLC-LOSS-001: reversar el inventario de la merma reversa su asiento.
+              (LossInventoryReversedHandler.event_name,
+               LossInventoryReversedHandler(connection).handle))
     for event_name, handler in routes:
         bus.subscribe(event_name, handler, priority=50,
                       label=f"finance_{event_name.lower()}")

@@ -58,6 +58,14 @@ class LossInventoryRepository:
             (warehouse_id,)).fetchone()
         return str(row[0]) if row else None
 
+    def latest_valuation(self, case_id: str):
+        """(id, pérdida neta) de la última valuación, para que el reverso de
+        inventario revierta su asiento (SDLC-LOSS-001)."""
+        row = self._db.execute(
+            "SELECT id,net_loss_value FROM loss_valuations WHERE loss_case_id=? "
+            "ORDER BY valuation_version DESC LIMIT 1", (case_id,)).fetchone()
+        return (str(row[0]), str(row[1])) if row else None
+
     def has_posting_request(self, case_id: str) -> bool:
         return self._db.execute(
             "SELECT 1 FROM loss_outbox WHERE aggregate_id=? "

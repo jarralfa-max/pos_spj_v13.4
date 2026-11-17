@@ -129,6 +129,10 @@ class LossInventoryIntegrationService:
         case = self._case(command, expected=LossStatus.INVENTORY_POSTED)
         if not case["inventory_movement_id"]:
             raise LossInvariantError("El expediente no tiene movimiento para reversar")
+        latest = (self._repository.latest_valuation(case["id"])
+                  if hasattr(self._repository, "latest_valuation") else None)
+        valuation = ({"valuation_id": latest[0], "net_loss_value": latest[1]}
+                     if latest else {})
         with self._repository.transaction():
             result = self._inventory.reverse(
                 movement_id=case["inventory_movement_id"], operation_id=command.operation_id,
@@ -138,7 +142,8 @@ class LossInventoryIntegrationService:
             event = self._event(
                 LossEvents.LOSS_INVENTORY_REVERSED, command, case,
                 inventory_movement_id=case["inventory_movement_id"],
-                reversal_movement_id=result.entity_id, reason=command.reason.strip())
+                reversal_movement_id=result.entity_id, reason=command.reason.strip(),
+                **valuation)
             self._repository.record_reversed(
                 case["id"], command.operation_id, result.entity_id, event)
         return LossInventoryResult(case["id"], LossStatus.REVERSED, result.entity_id)

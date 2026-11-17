@@ -18,6 +18,10 @@ class LossValuationRepository:
         row=self._db.execute("SELECT id,branch_id,warehouse_id,status,currency_code,version,(SELECT COALESCE(SUM(CAST(recovered_value AS NUMERIC)),0) FROM loss_recoveries WHERE loss_case_id=loss_cases.id AND status='APPROVED') FROM loss_cases WHERE id=?",(value,)).fetchone()
         if not row:return None
         result=dict(zip(("id","branch_id","warehouse_id","status","currency_code","version","approved_recovery"),row));result["approved_recovery"]=Decimal(str(result["approved_recovery"] or "0"));result["line_ids"]={item[0] for item in self._db.execute("SELECT id FROM loss_lines WHERE loss_case_id=?",(value,))};return result
+    def latest_valuation(self,case_id):
+        """(id, pérdida neta) de la última valuación del expediente, o None (SDLC-LOSS-001)."""
+        row=self._db.execute("SELECT id,net_loss_value FROM loss_valuations WHERE loss_case_id=? ORDER BY valuation_version DESC LIMIT 1",(case_id,)).fetchone()
+        return (str(row[0]),str(row[1])) if row else None
     def save_valuation(self,*,valuation_id,operation_id,case,valuation,actor_user_id,events):
         now=self._now();valuation_version=case["version"]+1
         self._db.execute("INSERT INTO loss_valuations (id,loss_case_id,operation_id,valuation_version,currency_code,gross_value,recovered_value,net_loss_value,valued_by_user_id,valued_at) VALUES (?,?,?,?,?,?,?,?,?,?)",(valuation_id,case["id"],operation_id,valuation_version,valuation.currency_code,str(valuation.gross_value),str(valuation.recovered_value),str(valuation.net_loss_value),actor_user_id,now))
