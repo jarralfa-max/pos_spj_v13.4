@@ -50,8 +50,8 @@ class OutboundDispatcher:
             raise ValueError(f"OutboxMessage {message_id} no encontrado")
         if not message.is_due():
             return message
-        message.claim()
-        outbox.save(message)
+        if not outbox.try_claim(message):
+            return message
         await self._dispatch_one(message)
         return message
 

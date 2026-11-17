@@ -298,23 +298,10 @@ class PedidoFlow(BaseFlow):
             folio = result["folio"]
             total = result["total"]
             venta_id = result["venta_id"]
-            suc_id = ctx.sucursal_id or 1
             ctx.last_venta_id = venta_id
 
             anticipo_req = bool(result.get("anticipo_requerido", False))
             anticipo_monto = to_decimal(result.get("anticipo_monto", 0) or 0)
-
-            # Programar recordatorios
-            if self.reminders and anticipo_req:
-                self.reminders.programar_anticipo_pendiente(
-                    venta_id=venta_id, folio=folio,
-                    monto=anticipo_monto, phone=ctx.phone,
-                    sucursal_id=suc_id, delay_horas=2)
-            if self.reminders and ctx.pedido_tipo_entrega == "domicilio":
-                self.reminders.programar_recordatorio_entrega(
-                    venta_id=venta_id, folio=folio,
-                    fecha_entrega=getattr(ctx, "pedido_fecha_entrega", ""),
-                    phone=ctx.phone, sucursal_id=suc_id)
 
             if anticipo_req:
                 await send_text(ctx.phone,

@@ -708,12 +708,9 @@ def test_whatsapp_messaging_tables_are_born_clean_uuid_identity():
     for table in ("whatsapp_queue", "whatsapp_numeros", "wa_reminder_queue"):
         assert_no_production_writer(table)
 
-    # FUERA DE ALCANCE, Y NO POR DESCUIDO: `whatsapp_service/state/reminder_engine.py`
-    # (microservicio, fuera de `_PRODUCTION_ROOTS`) sí inserta en
-    # `wa_reminder_queue` sin id, con `lastrowid`, y crea su propia versión
-    # INTEGER AUTOINCREMENT de la tabla. Hoy nadie instancia `ReminderEngine`;
-    # si se cableara contra la base del ERP, cada INSERT chocaría con
-    # `id TEXT NOT NULL` y lo tragaría su `except`. Reportado, no cubierto aquí.
+    # SDLC-WA-006: el único escritor de `wa_reminder_queue` en el microservicio
+    # (`whatsapp_service/state/reminder_engine.py`, INTEGER AUTOINCREMENT, sin
+    # id) se retiró: nadie lo instanciaba y sus eventos no tenían consumidor.
 
 
 def test_notification_tables_are_born_clean_uuid_identity():

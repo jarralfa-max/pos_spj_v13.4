@@ -190,10 +190,21 @@ async def lifespan(app: FastAPI):
         app.state.store = store
         app.state.composition_root = composition_root
 
+        # 10. Trabajadores de fondo (SDLC-WA-006): el despachador de salida
+        # reintenta los envíos fallidos mientras el servicio vive. Se detiene
+        # en el `finally`, antes de que el ExitStack cierre la conexión.
+        from whatsapp_service.bootstrap.channel_workers import ChannelWorkers
+        workers = ChannelWorkers(composition_root)
+        workers.start()
+        app.state.channel_workers = workers
+
         logger.info("WhatsApp Service listo ✅")
         logger.info("=" * 60)
 
-        yield
+        try:
+            yield
+        finally:
+            await workers.stop()
 
 
 # ── App ───────────────────────────────────────────────────────────────────────

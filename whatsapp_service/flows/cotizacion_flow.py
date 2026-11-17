@@ -146,15 +146,6 @@ class CotizacionFlow(BaseFlow):
                 # Guardar cotizacion_id en contexto persistente para conversión posterior
                 ctx.current_quote_id = result.get("cotizacion_id")
                 ctx.current_quote_folio = result.get("folio", "")
-
-                # Programar recordatorio de confirmación
-                if self.reminders:
-                    self.reminders.programar_confirmacion_pedido(
-                        venta_id=result.get("cotizacion_id", 0),
-                        folio=result["folio"],
-                        phone=ctx.phone,
-                        sucursal_id=suc_id,
-                        delay_horas=24)
             else:
                 result = self.erp.crear_cotizacion_wa(
                     items=items,

@@ -47,22 +47,48 @@ class IncomingMessage:
 
     @classmethod
     def from_webhook(cls, data: dict) -> Optional["IncomingMessage"]:
-        """Parsea el payload del webhook de WhatsApp."""
-        try:
-            entry = data.get("entry", [{}])[0]
-            changes = entry.get("changes", [{}])[0]
-            value = changes.get("value", {})
+        """Parsea el primer mensaje del payload del webhook de WhatsApp."""
+        batch = cls.from_webhook_batch(data)
+        return batch[0] if batch else None
 
+    @classmethod
+    def from_webhook_batch(cls, data: dict) -> List["IncomingMessage"]:
+        """SDLC-WA-006: Meta agrupa varios mensajes en un mismo POST
+        (`entry[]` → `changes[]` → `messages[]`). Antes sólo se leía el primero
+        y el resto se perdía. Un mensaje que no se puede parsear se omite sin
+        tirar a los demás."""
+        parsed: List["IncomingMessage"] = []
+        try:
+            entries = list(data.get("entry") or [])
+        except Exception:
+            return parsed
+        for entry in entries:
+            try:
+                changes = list(entry.get("changes") or [])
+            except Exception:
+                continue
+            for change in changes:
+                try:
+                    value = change.get("value") or {}
+                    messages = list(value.get("messages") or [])
+                except Exception:
+                    continue
+                for msg in messages:
+                    incoming = cls._from_message(data, value, msg)
+                    if incoming is not None:
+                        parsed.append(incoming)
+        return parsed
+
+    @classmethod
+    def _from_message(cls, data: dict, value: dict, msg: dict) -> Optional["IncomingMessage"]:
+        try:
             metadata = value.get("metadata", {})
             phone_number_id = metadata.get("phone_number_id", "")
 
-            messages = value.get("messages", [])
-            if not messages:
-                return None
-
-            msg = messages[0]
-            contacts = value.get("contacts", [{}])
-            contact_name = contacts[0].get("profile", {}).get("name", "") if contacts else ""
+            contacts = value.get("contacts") or []
+            contact = next((c for c in contacts if c.get("wa_id") == msg.get("from")),
+                           contacts[0] if contacts else {})
+            contact_name = contact.get("profile", {}).get("name", "") if contact else ""
 
             msg_type = MessageType(msg.get("type", "unknown"))
 
