@@ -84,3 +84,6 @@ Rama `fix/lote-12`, desde `claude/erp-financial-bounded-context-uqxz6b` en `a6ae
 3. SALES-001 (pendiente del ítem): el Objetivo pide que un precio bajo el mínimo al AGREGAR una línea exija autorización registrada. ¿Con qué permiso se autoriza: `POS.descuento.sobrescribir` (el del descuento bajo mínimo) o `POS.precio.sobrescribir`?
 4. IDEM-003: el corte de caja sigue contando los cobros electrónicos de una venta reversada (lee CONFIRMED y REVERSED) para no cambiar cifras sin decisión. ¿Debe excluirlos?
 5. CRED-001: la tabla `cuentas_por_cobrar` se dejó de leer pero no se borró. ¿Se elimina en una migración?
+
+## Decisiones del responsable 2026-11-16
+1. Permiso para precio bajo el mínimo al agregar línea → «POS.precio.sobrescribir». Hecho en `41fd1973`: sin autorización `BELOW_MINIMUM` y no se agrega; con otro usuario y motivo entra con el mínimo, quién y por qué en snapshot y evento. Pruebas: `tests/unit/test_sales001_pricing_engine_failure.py` (5 nuevas fallaban antes), `tests/integration/sales/test_sales_pos_screen_flows.py::test_a_price_below_the_minimum_asks_for_authorization`.
