@@ -197,3 +197,57 @@ def test_the_preview_never_raises_into_the_screen(conn):
     preview = SalePricePreviewService(conn, _Motor(error=RuntimeError("motor caído")), _auth())
     assert preview.price(sale_id=sale_id, product_id="p", quantity=Decimal("1"),
                          requester_user_id=CASHIER) is None
+
+
+
+# ── precio bajo el mínimo al agregar (decisión del responsable 2026-11-16) ──
+class _MotorConMinimo(_Motor):
+    def __init__(self, *, price, minimum) -> None:
+        super().__init__(price=price)
+        self.minimum = minimum
+
+    def minimum_price(self, product_id, **kwargs):
+        return self.minimum
+
+
+def test_a_price_below_the_minimum_is_not_added_without_authorization(conn):
+    sale_id = _sale(conn)
+    result = _add(conn, sale_id, _MotorConMinimo(price=Decimal("8"), minimum=Decimal("9")))
+
+    assert not result.success and result.error_code == "BELOW_MINIMUM", result.message
+    assert SaleRepository(conn).get(sale_id).lines == []
+
+
+def test_a_manager_authorizes_a_price_below_the_minimum_and_it_is_traced(conn):
+    sale_id = _sale(conn)
+    result = _add(conn, sale_id, _MotorConMinimo(price=Decimal("8"), minimum=Decimal("9")),
+                  authorizer_user_id=MANAGER, reason="Cliente mayorista")
+
+    assert result.success, result.message
+    line = SaleRepository(conn).get(sale_id).lines[0]
+    assert line.unit_price == Decimal("8")
+    assert line.product_snapshot["price_authorized_by"] == MANAGER
+    assert line.product_snapshot["price_authorization_reason"] == "Cliente mayorista"
+    assert line.product_snapshot["below_minimum"] == "9"
+    [event] = [e["payload"] for e in _line_events(conn)]
+    assert event["authorized_by"] == MANAGER and event["below_minimum"] == "9"
+
+
+@pytest.mark.parametrize("authorizer, reason, code", [
+    (CASHIER, "motivo", "SEGREGATION_OF_DUTIES"),
+    ("otro-sin-permiso", "motivo", "PERMISSION_DENIED"),
+    (MANAGER, " ", "BELOW_MINIMUM"),
+])
+def test_an_invalid_below_minimum_authorization_adds_nothing(conn, authorizer, reason, code):
+    sale_id = _sale(conn)
+    result = _add(conn, sale_id, _MotorConMinimo(price=Decimal("8"), minimum=Decimal("9")),
+                  authorizer_user_id=authorizer, reason=reason)
+    assert not result.success and result.error_code == code, result.message
+    assert SaleRepository(conn).get(sale_id).lines == []
+
+
+@pytest.mark.parametrize("minimum", [None, Decimal("8")])
+def test_at_or_without_a_minimum_no_authorization_is_needed(conn, minimum):
+    sale_id = _sale(conn)
+    result = _add(conn, sale_id, _MotorConMinimo(price=Decimal("8"), minimum=minimum))
+    assert result.success, result.message

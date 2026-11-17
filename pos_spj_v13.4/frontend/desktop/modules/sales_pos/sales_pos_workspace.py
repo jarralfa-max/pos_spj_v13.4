@@ -304,15 +304,17 @@ class SalesPosWorkspace(QWidget):
         self._after_line_change(result, "No se pudo agregar el producto")
 
     def _add_product(self, product, **kwargs):
-        """Agrega el producto. Si Precios falló (SDLC-SALES-001) el precio de
-        catálogo sólo entra con quien autoriza y motivo; None si se cancela."""
+        """Agrega el producto. Si Precios falló o el precio queda bajo el mínimo
+        (SDLC-SALES-001) sólo entra con quien autoriza y motivo; None si se cancela."""
         result = self._presenter.add_product(sale_id=self._sale_id, product=product, **kwargs)
-        if result.error_code != "PRICING_ENGINE_FAILED":
+        titles = {"PRICING_ENGINE_FAILED": "Autorizar precio de catálogo",
+                  "BELOW_MINIMUM": "Autorizar precio bajo el mínimo"}
+        if result.error_code not in titles:
             return result
         dialog = self.dialogs["price_authorization"](
             self._presenter, message=result.message, parent=self,
-            title="Autorizar precio de catálogo", ok_text="Autorizar y agregar",
-            reason_prompt="Captura el motivo para cobrar el precio de catálogo.")
+            title=titles[result.error_code], ok_text="Autorizar y agregar",
+            reason_prompt="Captura el motivo de la autorización del precio.")
         if not dialog.exec_() or not dialog.authorizer_user_id:
             return None
         return self._presenter.add_product(
@@ -392,7 +394,8 @@ class SalesPosWorkspace(QWidget):
             result = self._add_weighed(result.data["product"])
             if result is None:
                 return
-        if result.error_code == "PRICING_ENGINE_FAILED" and result.data.get("product"):
+        if (result.error_code in ("PRICING_ENGINE_FAILED", "BELOW_MINIMUM")
+                and result.data.get("product")):
             result = self._add_product(result.data["product"])
             if result is None:
                 return

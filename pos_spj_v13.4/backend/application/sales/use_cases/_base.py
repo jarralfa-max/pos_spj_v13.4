@@ -99,6 +99,21 @@ class _SalesBaseUseCase:
                                   customer_id=sale.customer_id, product_id=product_id,
                                   quantity=quantity)
 
+    def _minimum(self, sale, product_id: str, quantity) -> "Decimal | None":
+        """Precio mínimo vigente de Precios, o None si no hay puerto o mínimo.
+        Una falla de Precios es `PricingEngineFailedError` (SDLC-SALES-001)."""
+        lookup = getattr(self._pricing, "minimum_price", None)
+        if lookup is None:
+            return None
+        from backend.domain.sales.exceptions import PricingEngineFailedError
+        try:
+            return lookup(product_id, branch_id=sale.branch_id, customer_id=sale.customer_id,
+                          quantity=quantity)
+        except Exception as exc:  # noqa: BLE001 - misma regla que el precio
+            raise PricingEngineFailedError(
+                "Precios no respondió el precio mínimo: sólo con la autorización de un "
+                "gerente.") from exc
+
     def _reprice(self, sale, lines=None) -> int:
         """Vuelve a pedir precio para las líneas que lo tomaron de Precios.
         Devuelve cuántas cambiaron."""

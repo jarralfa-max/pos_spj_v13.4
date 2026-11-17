@@ -83,7 +83,7 @@ class ScanCodeRouter:
                     product_snapshot={"name": product.name, "sku": product.sku,
                                       "unit": product.unit,
                                       "by_weight": bool(product.sold_by_weight)})
-                if added.error_code == "PRICING_ENGINE_FAILED":
+                if added.error_code in ("PRICING_ENGINE_FAILED", "BELOW_MINIMUM"):
                     # SDLC-SALES-001: la pantalla pide la autorización con el producto.
                     return SaleResult.fail(added.message, added.error_code,
                                            operation_id=operation_id, product=product)

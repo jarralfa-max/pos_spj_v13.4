@@ -538,3 +538,30 @@ def test_the_authorizer_is_checked_with_its_own_permissions(pos, monkeypatch):
 
     assert pos._sale.lines == ()
     assert pos.mensajes[-1][0] == "warn"
+
+
+
+def test_a_price_below_the_minimum_asks_for_authorization(pos, monkeypatch):
+    """Decisión del responsable 2026-11-16: bajo el mínimo, `POS.precio.sobrescribir`."""
+    from backend.application.security.authorizer_permission_checker import (
+        AuthorizerPermissionChecker,
+    )
+    from backend.infrastructure.integrations.sales_pricing_client import SalesPricingClient
+
+    manager = new_uuid()
+    producto = _producto(pos, "Huacal")                       # lista base: $15
+    monkeypatch.setattr(SalesPricingClient, "minimum_price",
+                        lambda self, *a, **k: Decimal("20"))
+    monkeypatch.setattr(
+        AuthorizerPermissionChecker, "has_permission",
+        lambda self, user_id, code: user_id == manager
+        and code == SalesPermissions.PRICE_OVERRIDE)
+    pos.dialogs["price_authorization"] = _stub(authorizer_user_id=manager,
+                                               reason="Liquidación")
+
+    pos._on_product_selected(producto)
+
+    [line] = pos._sale.lines
+    assert line.unit_price == Decimal("15")
+    assert pos.dialogs["price_authorization"].abiertos[-1]["title"] == (
+        "Autorizar precio bajo el mínimo")
