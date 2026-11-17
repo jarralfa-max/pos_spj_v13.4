@@ -24,6 +24,9 @@ from backend.domain.meat_processing.enums import ProcessType
 logger = logging.getLogger("spj.meat_processing.direct_transformation_query")
 
 _KG = Decimal("0.001")
+_ZERO = Decimal("0")
+#: Unidades de peso → factor a kg (SDLC-PROC-002: conversión explícita).
+_TO_KG = {"KG": Decimal("1"), "G": Decimal("0.001"), "TON": Decimal("1000")}
 _HUNDRED = Decimal("100")
 _NON_STOCK = ("WASTE", "LOSS")
 _QUALITY_LABELS = {
@@ -35,6 +38,10 @@ OUTPUT_TYPE_LABELS = {
     "WASTE": "Merma", "LOSS": "Pérdida", "SEMI_FINISHED": "Semiterminado",
     "REWORKABLE": "Reprocesable",
 }
+
+
+class DirectTransformationQueryError(RuntimeError):
+    """La consulta de lotes falló: no es lo mismo que «no hay lotes»."""
 
 
 @dataclass(frozen=True)
@@ -52,6 +59,10 @@ class DirectTransformationLot:
     quality_label: str
     #: Motivo por el que NO se puede transformar (vacío = se puede).
     blocked_reason: str = ""
+    #: SDLC-PROC-002: piezas disponibles (productos con unidad base de conteo)
+    #: y unidad base del producto. ``available_kg`` es siempre peso neto.
+    available_pieces: Decimal = Decimal("0")
+    base_unit_code: str = ""
 
     @property
     def eligible(self) -> bool:
@@ -80,6 +91,10 @@ class DirectTransformationPreview:
     tolerance_pct: Decimal | None = None
     effective_version: str = ""
     names: dict = field(default_factory=dict)
+
+
+def _dec(valor) -> Decimal:
+    return Decimal(str(valor)) if valor not in (None, "") else _ZERO
 
 
 class DirectTransformationQueryService:
@@ -114,12 +129,26 @@ class DirectTransformationQueryService:
         if not self.products_with_active_yield():
             return ("Ningún producto tiene un perfil de rendimiento ACTIVO. Créalo y actívalo "
                     "en Productos → Rendimientos.")
-        if not self.lots(branch_id):
+        try:
+            lotes = self.lots(branch_id)
+        except DirectTransformationQueryError as exc:
+            return f"No se pudo consultar los lotes disponibles: {exc}"
+        if not lotes:
             return ("No hay existencia con lote de los productos con perfil de rendimiento en "
                     "el almacén de producción.")
         return None
 
     def lots(self, branch_id: str) -> list[DirectTransformationLot]:
+        """Lotes disponibles en los almacenes de producción.
+
+        SDLC-PROC-002: los saldos son texto decimal y se suman con ``Decimal``
+        (antes ``CAST AS REAL``). La unidad base del producto (perfil del
+        producto: ``products.base_unit_id`` → ``units_of_measure``) decide qué es
+        el peso neto: en unidades de peso, la cantidad convertida a kg; en
+        piezas, el peso observado del saldo. Sin peso neto el lote se muestra
+        bloqueado pidiendo pesaje. Un fallo de consulta lanza
+        ``DirectTransformationQueryError``.
+        """
         almacenes = self.production_warehouses(branch_id)
         productos = self.products_with_active_yield()
         if not almacenes or not productos:
@@ -129,39 +158,69 @@ class DirectTransformationQueryService:
         try:
             filas = self._conn.execute(
                 "SELECT b.lot_id, b.product_id, p.name, b.warehouse_id, w.name,"
-                " SUM(CAST(b.quantity AS REAL) - CAST(b.reserved_quantity AS REAL)),"
-                " l.quality_status, l.expiration_date, l.created_at, l.origin_document_id"
+                " b.quantity, b.reserved_quantity, b.weight, b.reserved_weight,"
+                " l.quality_status, l.expiration_date, l.created_at, l.origin_document_id,"
+                " COALESCE(u.code, u2.code, ''), COALESCE(u.dimension, u2.dimension, '')"
                 " FROM inventory_balances b"
                 " JOIN inventory_lots l ON l.id = b.lot_id"
                 " JOIN products p ON p.id = b.product_id"
                 " LEFT JOIN warehouses w ON w.id = b.warehouse_id"
+                " LEFT JOIN units_of_measure u ON u.id = p.base_unit_id"
+                " LEFT JOIN units_of_measure u2 ON u2.code = p.base_unit_id"
                 f" WHERE b.branch_id = ? AND b.warehouse_id IN ({marcas_a})"
                 f" AND b.product_id IN ({marcas_p}) AND b.inventory_status = 'AVAILABLE'"
                 " AND COALESCE(b.lot_id, '') <> ''"
-                " GROUP BY b.lot_id, b.product_id, b.warehouse_id"
-                " ORDER BY l.created_at", (branch_id, *almacenes, *productos)).fetchall()
-        except sqlite3.OperationalError:
+                " ORDER BY l.created_at, b.lot_id", (branch_id, *almacenes, *productos)).fetchall()
+        except sqlite3.OperationalError as exc:
             logger.exception("lotes para transformación directa no disponibles")
-            return []
+            raise DirectTransformationQueryError(str(exc)) from exc
+        grupos: dict[tuple, dict] = {}
+        for (lot_id, pid, nombre, almacen, almacen_nombre, cantidad, reservada, peso,
+             peso_reservado, calidad, caducidad, creado, documento, unidad,
+             dimension) in filas:
+            g = grupos.setdefault((str(lot_id), str(pid), str(almacen)), {
+                "nombre": nombre, "almacen_nombre": almacen_nombre, "calidad": calidad,
+                "caducidad": caducidad, "creado": creado, "documento": documento,
+                "unidad": str(unidad or "").upper(), "dimension": str(dimension or "").upper(),
+                "cantidad": _ZERO, "peso": _ZERO})
+            g["cantidad"] += _dec(cantidad) - _dec(reservada)
+            g["peso"] += _dec(peso) - _dec(peso_reservado)
         resultado = []
-        for (lot_id, pid, nombre, almacen, almacen_nombre, disponible, calidad, caducidad,
-             creado, documento) in filas:
-            kg = Decimal(str(disponible or 0)).quantize(_KG)
-            if kg <= 0:
+        for (lot_id, pid, almacen), g in grupos.items():
+            kg, piezas, motivo = self._net_weight(g)
+            if kg <= 0 and piezas <= 0:
                 continue
-            folio, proveedor = self._receipt(documento)
-            motivo = ""
-            if calidad != "RELEASED":
-                motivo = (f"Lote {_QUALITY_LABELS.get(calidad, calidad).lower()}: Calidad debe "
-                          "liberarlo antes de transformarlo.")
+            folio, proveedor = self._receipt(g["documento"])
+            if not motivo and g["calidad"] != "RELEASED":
+                motivo = (f"Lote {_QUALITY_LABELS.get(g['calidad'], g['calidad']).lower()}: "
+                          "Calidad debe liberarlo antes de transformarlo.")
             resultado.append(DirectTransformationLot(
-                lot_id=str(lot_id), product_id=str(pid), product_name=str(nombre or ""),
-                warehouse_id=str(almacen), warehouse_name=str(almacen_nombre or ""),
+                lot_id=lot_id, product_id=pid, product_name=str(g["nombre"] or ""),
+                warehouse_id=almacen, warehouse_name=str(g["almacen_nombre"] or ""),
                 available_kg=kg, receipt_folio=folio, supplier_name=proveedor,
-                received_at=str(creado or "")[:10], expiration_date=str(caducidad or ""),
-                quality_label=_QUALITY_LABELS.get(calidad, str(calidad or "")),
-                blocked_reason=motivo))
+                received_at=str(g["creado"] or "")[:10],
+                expiration_date=str(g["caducidad"] or ""),
+                quality_label=_QUALITY_LABELS.get(g["calidad"], str(g["calidad"] or "")),
+                blocked_reason=motivo, available_pieces=piezas, base_unit_code=g["unidad"]))
         return resultado
+
+    @staticmethod
+    def _net_weight(g: dict) -> tuple[Decimal, Decimal, str]:
+        """(kg netos, piezas, motivo de bloqueo) según la unidad base."""
+        if g["dimension"] == "WEIGHT":
+            factor = _TO_KG.get(g["unidad"])
+            if factor is None:
+                return _ZERO, _ZERO, (f"La unidad base {g['unidad']} no tiene conversión a kg "
+                                      "para el despiece.")
+            return (g["cantidad"] * factor).quantize(_KG), _ZERO, ""
+        if g["dimension"] == "COUNT":
+            kg = g["peso"].quantize(_KG)
+            if kg <= 0:
+                return _ZERO, g["cantidad"], ("Sin peso neto registrado: pesa el lote antes "
+                                              "del despiece.")
+            return kg, g["cantidad"], ""
+        return _ZERO, g["cantidad"], ("El producto no tiene unidad base definida en su perfil; "
+                                      "defínela en Productos antes del despiece.")
 
     def lot(self, branch_id: str, lot_id: str) -> DirectTransformationLot | None:
         return next((x for x in self.lots(branch_id) if x.lot_id == lot_id), None)

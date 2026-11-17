@@ -134,6 +134,11 @@ def build_db():
     importlib.import_module("migrations.standalone.174_losses_bounded_context_schema").run(c)
     c.execute("PRAGMA foreign_keys=OFF")
     create_products_schema(c)
+    # Unidades base como las siembra la migración 155 (SDLC-PROC-002: la
+    # disponibilidad se lee en la unidad base del producto).
+    c.executemany("INSERT OR IGNORE INTO units_of_measure (id, code, name, dimension)"
+                  " VALUES (?,?,?,?)", [(KG, "KG", "Kilogramo", "WEIGHT"),
+                                       ("unit-pza", "PZA", "Pieza", "COUNT")])
     create_pricing_schema(c)
     importlib.import_module("migrations.standalone.151_pricing_cost_tracked_quantity").run(c)
     create_inventory_schema(c)
