@@ -68,7 +68,10 @@ Rama `fix/lote-12`, desde `claude/erp-financial-bounded-context-uqxz6b` en `a6ae
 - Crédito (CRED-001): 66 passed en los módulos tocados.
 
 ## Pruebas finales
-(se completan al terminar la corrida final)
+- `python -m compileall -q .`: rc 0, sin errores.
+- `tests/architecture`: en un solo proceso la corrida murió en silencio hacia el 60 % (sin línea de resumen, patrón de caída del proceso Qt), así que se corrió **archivo por archivo** (273 archivos, un proceso cada uno): **los 273 con rc 0, 935 passed, 0 failed**; 1 XPASS de la lista de fallas conocidas (`test_whatsapp_runtime_imports.py::test_import_is_independent_of_desktop_and_does_not_change_python_path`, SDLC-WA-016). La caída del proceso único no se aisló: queda por confirmar si ya ocurría en la base.
+- Áreas tocadas (customer_credit, crm43, customers, finance, `tests/unit/customer_credit`, sales, `test_sales_*`, `test_pos_*`, cash_register): **1696 passed, 2 xfailed, 0 failed** (antes de `d7654cac`/`57f07a0d`); después, `tests/integration/sales` + devoluciones + replay: 219 passed; Caja (`tests/integration/cash_register`, `tests/unit/cash_register`): 359 passed.
+- Motor de migraciones completo desde cero sobre una base en el scratchpad: 356/400/401 aplicadas y sus objetos presentes.
 
 ## Fallos preexistentes
 - 6 de autorizador en Precios: `tests/integration/pricing/test_pricing_write_layer.py` (`test_el_autorizador_se_valida_contra_rol_permisos`, `test_un_autorizador_sin_el_permiso_de_excepcion_no_autoriza`, `test_el_comodin_de_modulo_autoriza`) y `tests/integration/test_pricing_channels_validity_minimum.py` (`test_otro_usuario_con_permiso_y_motivo_autoriza_y_queda_auditado`, `test_bajo_el_minimo_sin_motivo_no_se_autoriza`, `test_un_autorizador_sin_el_permiso_no_autoriza`): `no such column: sucursal_id` en fixtures reducidos (causa SDLC-CORE-011; las 3 primeras ya las lista `lote-7.md`). El lote no toca el verificador del autorizador.
