@@ -143,6 +143,15 @@ SETTINGS_CATALOG: tuple[SettingSpec, ...] = (
         "meat_processing.yield.critical_pct", "meat_processing", "Tolerancias de rendimiento",
         "Rendimiento crítico (%)", ValueType.PERCENT, Decimal("10"),
         validation_schema={"min": 0}),
+    # ── Mermas ───────────────────────────────────────────────────────────
+    # SDLC-LOSS-001 (decisión 2026-11-02): «más del 5 % del stock como inicio,
+    # pero debe ser ajustable». Por encima, aprobar exige MERMA.aprobar_sobre_limite.
+    SettingSpec(
+        "losses.approval.manager_threshold_pct", "losses", "Aprobación de mermas",
+        "Umbral para aprobación de gerente (% del stock)", ValueType.PERCENT, Decimal("5"),
+        "Una línea que supere este % de la existencia del producto en el almacén "
+        "requiere el permiso «aprobar sobre límite».",
+        allowed_scopes=frozenset({_G, ScopeType.BRANCH}), validation_schema={"min": 0}),
     # ── Costeo ───────────────────────────────────────────────────────────
     SettingSpec(
         "costing.cost_policy", "costing", "Política de costo", "Costo multi-sucursal",

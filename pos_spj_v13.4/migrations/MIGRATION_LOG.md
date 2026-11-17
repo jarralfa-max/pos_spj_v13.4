@@ -5724,3 +5724,12 @@ Solo agrega; no renombra ni borra nada, y es idempotente.
 - Probada en una base temporal: dos corridas idempotentes. **No** se probó sobre una copia de la
   base real.
 - Reversa: revertir el commit. La tabla nueva sólo agrega.
+
+### 396 — umbral de aprobación de mermas (2026-11-16, SDLC-LOSS-001)
+
+- Sólo sincroniza el catálogo gobernado: agrega `losses.approval.manager_threshold_pct` (PERCENT, 5 por omisión,
+  ámbitos global y sucursal). Sin tablas ni datos operativos nuevos.
+- Lo lee `LossApprovalService`: una línea por encima del % del stock del producto en el almacén exige
+  `MERMA.aprobar_sobre_limite`.
+- Probada con el motor sobre base temporal en memoria. **No** se probó sobre una copia de la base real.
+- Reversa: revertir el commit; la definición sobrante no afecta a nadie.
