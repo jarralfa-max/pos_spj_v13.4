@@ -19,12 +19,12 @@ from typing import Optional
 
 logger = logging.getLogger("wa.workers")
 
-OUTBOX_POLL_SECONDS = 15.0
+OUTBOX_POLL_SECONDS = 15
 OUTBOX_BATCH_SIZE = 10
 
 
 class ChannelWorkers:
-    def __init__(self, root, *, interval_seconds: float = OUTBOX_POLL_SECONDS,
+    def __init__(self, root, *, interval_seconds=OUTBOX_POLL_SECONDS,
                  batch_size: int = OUTBOX_BATCH_SIZE) -> None:
         self._root = root
         self._interval = interval_seconds
