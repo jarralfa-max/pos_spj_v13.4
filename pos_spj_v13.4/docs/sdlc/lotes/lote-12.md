@@ -5,11 +5,11 @@ Rama `fix/lote-12`, desde `claude/erp-financial-bounded-context-uqxz6b` en `a6ae
 | Ítem | Estado | Commit(s) |
 |------|--------|-----------|
 | SDLC-ARQ-IDEM-001 | LISTO | 8 cherry-picks de `sdlc/sdlc-arq-idem-001` + `0e721894` |
-| SDLC-SALES-001 | LISTO parcial (falta bajo mínimo al agregar; ver decisión 3) | `daace627` |
+| SDLC-SALES-001 | LISTO | `daace627`, `41fd1973` |
 | SDLC-ARQ-IDEM-002 | LISTO | `6e25f615`, `b77e8e87`, `d7654cac`, `57f07a0d` |
-| SDLC-ARQ-IDEM-003 | LISTO | `98a22bdc` |
+| SDLC-ARQ-IDEM-003 | LISTO | `98a22bdc`, `e5257eb5` |
 | SDLC-ARQ-IDEM-004 | LISTO | `0b8ecaa2` |
-| SDLC-CRED-001 | LISTO | `41cbe5dd` |
+| SDLC-CRED-001 | LISTO | `41cbe5dd`, `04e668a0` |
 
 ## Por ítem
 
@@ -19,7 +19,7 @@ Rama `fix/lote-12`, desde `claude/erp-financial-bounded-context-uqxz6b` en `a6ae
 - `0e721894`: las pruebas de idempotencia capturan una referencia por intento en los métodos que la exigen desde PAY-002; el doble del presentador agrega `payment_reference_problem`.
 - Pruebas: `tests/unit/test_sales_payment_idempotency.py`, `tests/unit/test_pos_payment_operation_ids.py`, `tests/integration/sales/test_sales_payment_idempotency.py`, `tests/integration/sales/test_migration_356_sale_payment_operation_id.py`.
 
-### SDLC-SALES-001 — falla del motor de precios (LISTO parcial)
+### SDLC-SALES-001 — falla del motor de precios (LISTO)
 - `resolve_sale_price` distingue "sin precio configurado" (None → catálogo, como hoy) de "Precios falló" (`PricingEngineFailedError`, código `PRICING_ENGINE_FAILED`).
 - `AddSaleLineUseCase`: sin autorización la línea no se agrega; con otro usuario con `POS.precio.sobrescribir` + motivo entra al precio de catálogo marcada `CATALOG_AUTHORIZED`, con quién y por qué en el snapshot y en `SALE_LINE_ADDED` (decisión 2026-11-02: "con autorización").
 - Cambiar cantidad o cliente con el motor caído falla sin tocar la venta. La vista previa no lanza.
@@ -60,6 +60,7 @@ Rama `fix/lote-12`, desde `claude/erp-financial-bounded-context-uqxz6b` en `a6ae
 - **356** `sale_payment_operation_id` (IDEM-001, cherry-pick).
 - **400** `sales_processed_operations` (IDEM-002).
 - **401** `sales_cash_append_only` (IDEM-003).
+- **402** `drop_cuentas_por_cobrar` (CRED-001, decisión 2026-11-16).
 - Las tres registradas en `migrations/engine.py` en orden numérico y en `MIGRATION_LOG.md`. Probadas sobre bases en el directorio temporal de pytest y con el motor completo desde cero sobre una base en el scratchpad (tabla, 4 disparadores, `ux_payment_records_sale` e índices de 356/384 presentes; 356/400/401 en `schema_migrations`). No se pudo abrir una copia de la base real desde este entorno (`unable to open database file` al leerla en modo sólo lectura). Sin carril PostgreSQL.
 
 ## Pruebas por ítem (corridas en esta rama)
@@ -78,7 +79,7 @@ Rama `fix/lote-12`, desde `claude/erp-financial-bounded-context-uqxz6b` en `a6ae
 - `tests/ui/test_operations_standard_dialogs.py::test_payment_enter_adds_local_line_and_cancel_never_starts_checkout` (busca «Cancelar», el botón se llama «Cerrar») y `::test_payment_retry_keeps_recorded_lines_and_accepts_once` (el proceso muere, 0xC0000409): fallan igual con los archivos de la base `a6ae261a`.
 - `tests/test_credit_flow_refactor.py` y `tests/test_finance_remaining_fixes.py`: 43 failed también con la consulta de la base (raíz `tests/` con fallas conocidas).
 
-## Decisiones a confirmar
+## Decisiones a confirmar (respondidas el 2026-11-16, ver abajo)
 1. SALES-001: el "gerente" que autoriza el precio de catálogo es quien tenga `POS.precio.sobrescribir` (la 268 lo siembra a gerente/admin/system_owner).
 2. SALES-001: con el motor de precios caído, cambiar cantidad o cliente se rechaza (no conserva el precio anterior en silencio).
 3. SALES-001 (pendiente del ítem): el Objetivo pide que un precio bajo el mínimo al AGREGAR una línea exija autorización registrada. ¿Con qué permiso se autoriza: `POS.descuento.sobrescribir` (el del descuento bajo mínimo) o `POS.precio.sobrescribir`?
@@ -88,3 +89,6 @@ Rama `fix/lote-12`, desde `claude/erp-financial-bounded-context-uqxz6b` en `a6ae
 ## Decisiones del responsable 2026-11-16
 1. Permiso para precio bajo el mínimo al agregar línea → «POS.precio.sobrescribir». Hecho en `41fd1973`: sin autorización `BELOW_MINIMUM` y no se agrega; con otro usuario y motivo entra con el mínimo, quién y por qué en snapshot y evento. Pruebas: `tests/unit/test_sales001_pricing_engine_failure.py` (5 nuevas fallaban antes), `tests/integration/sales/test_sales_pos_screen_flows.py::test_a_price_below_the_minimum_asks_for_authorization`.
 2. ¿El corte excluye los cobros electrónicos de una venta reversada? → «Sí, los deja fuera». Hecho en `e5257eb5`: el desglose de X/Z excluye las asignaciones sin cajón de un `payment_records` REVERSED; el efectivo se queda (su reverso está en el ledger). El asiento del cierre (`cash_shift_closed_handler`) sólo usa efectivo esperado/contado/ventas en efectivo, así que sigue cuadrando (debe = haber): el esperado no cambia. Pruebas: `tests/integration/sales/test_idem003_append_only_children.py::test_the_cut_leaves_out_electronic_payments_of_a_reversed_sale` (fallaba antes) y `::test_the_cash_part_of_a_reversed_sale_stays_in_the_cut`.
+3. ¿Se borra `cuentas_por_cobrar` con una migración? → «Sí, no contiene datos». Hecho en `04e668a0`: migración **402** `drop_cuentas_por_cobrar`, registrada en `engine.py` y `MIGRATION_LOG.md`. Se niega (RuntimeError con el número de filas) si la tabla tiene datos; vacía, quita las vistas que la leen y la tabla con `legacy_alter_table=ON` y restaura el pragma. `git grep` previo: fuera de pruebas sólo la crean `m000_base_schema.py` y la 115 (corren antes) y la mencionan docstrings; ningún lector ni escritor vivo. Prueba: `tests/integration/test_migration_402_drop_cuentas_por_cobrar.py` (vacía → se borra con índice y vista; con filas → falla y no toca nada; sin tabla → nada).
+4. Reglas de SALES-001 (permiso del gerente `POS.precio.sobrescribir`; con Precios caído se rechaza cambiar cantidad o cliente) → «Sí». Sin código: confirmadas tal como están en `daace627`.
+- **Estado final de SDLC-SALES-001: LISTO** (falla del motor + bajo el mínimo al agregar línea, ambos con `POS.precio.sobrescribir`, motivo y rastro).
