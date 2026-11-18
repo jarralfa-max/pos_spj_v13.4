@@ -24,11 +24,19 @@ from backend.application.transfers.commands.transfer_request_commands import (
     SubmitTransferRequestCommand,
     TransferPickLineCommand,
 )
-from backend.domain.transfers.exceptions import TransferError
+from backend.domain.transfers.exceptions import DuplicateOperationError, TransferError
 from backend.shared.ids import new_uuid
 
 logger = logging.getLogger("spj.transfers.cycle")
 ZERO = Decimal("0")
+
+
+def _dec(value) -> Decimal:
+    return ZERO if value in (None, "") else Decimal(str(value))
+
+
+def _opt_dec(value) -> Decimal | None:
+    return None if value in (None, "") else Decimal(str(value))
 
 
 class TransferCycleService:
@@ -121,11 +129,24 @@ class TransferCycleService:
             temperature_at_dispatch=temperature))],
             f"Embarque {numero} despachado: la mercancía salió del origen.")
 
-    def receive(self, transfer_id: str, actor: str, shipment_id: str, lines: list[dict]):
+    def receive(self, transfer_id: str, actor: str, shipment_id: str, lines: list[dict], *,
+                operation_id: str | None = None):
+        """SDLC-TRF-001: pasa peso neto, piezas, lote, caducidad y temperatura
+        observados; ``operation_id`` lo fija la pantalla por intento lógico, así
+        que reintentar la misma recepción no duplica la entrada."""
         comando = ConfirmTransferReceiptCommand(
             transfer_id=transfer_id, shipment_id=shipment_id, received_by_user_id=actor,
-            operation_id=new_uuid(), lines=tuple(ReceiveTransferLineCommand(
-                l["line_id"], Decimal(str(l["quantity"])), accepted=bool(l["accepted"]))
+            operation_id=operation_id or new_uuid(), lines=tuple(ReceiveTransferLineCommand(
+                l["line_id"], Decimal(str(l["quantity"])),
+                observed_weight=_dec(l.get("weight")), accepted=bool(l["accepted"]),
+                lot_id=l.get("lot_id") or None, observed_pieces=_dec(l.get("pieces")),
+                temperature=_opt_dec(l.get("temperature")),
+                expires_on=(str(l["expires_on"]) if l.get("expires_on") else None))
                 for l in lines))
-        return self._atomic([lambda: self._uc["receive"].execute(comando)],
-                            "Recepción registrada: la mercancía entró al destino.")
+
+        def recibir():
+            try:
+                self._uc["receive"].execute(comando)
+            except DuplicateOperationError:
+                return  # ya se aplicó este mismo intento: no hay segunda entrada
+        return self._atomic([recibir], "Recepción registrada: la mercancía entró al destino.")

@@ -238,6 +238,7 @@ class TransferReceiptAdapter(_Base):
                 lineas.append(InventoryMovementLine.create(
                     product_id=line.product_id, quantity=resto, lot_id=observado.lot_id,
                     to_location_id=destino, to_status=estado, reason_code="TRANSFER"))
+            _repartir_peso(lineas, Decimal(str(observado.observed_weight or 0)), cantidad)
             self._post(InventoryMovement.create(
                 movement_type=MovementType.TRANSFER_RECEIPT, branch_id=branch,
                 warehouse_id=warehouse, source_module=SOURCE_MODULE,
@@ -245,6 +246,19 @@ class TransferReceiptAdapter(_Base):
                 operation_id=new_uuid(), created_by_user_id=actor, lines=lineas),
                 actor_id=actor, branch=branch, warehouse=warehouse)
             lineas = []
+
+
+def _repartir_peso(lineas, peso: Decimal, cantidad: Decimal) -> None:
+    """SDLC-TRF-001: el peso neto observado se reparte entre las líneas de lote
+    en proporción a su cantidad (la última absorbe el redondeo)."""
+    if peso <= 0 or not lineas or cantidad <= 0:
+        return
+    resto = peso
+    for i, linea in enumerate(lineas):
+        parte = resto if i == len(lineas) - 1 else (
+            peso * linea.quantity / cantidad).quantize(Decimal("0.001"))
+        object.__setattr__(linea, "weight", parte)
+        resto -= parte
 
 
 class TransferReturnNotWired:

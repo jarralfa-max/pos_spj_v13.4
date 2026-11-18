@@ -4,9 +4,10 @@ Validan antes de cerrar; las reglas (segregación, saldos) las aplica el caso de
 
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 
-from PyQt5.QtWidgets import QLabel
+from PyQt5.QtWidgets import QComboBox, QLabel
 
 from frontend.desktop.components import (
     DecimalInput,
@@ -15,6 +16,7 @@ from frontend.desktop.components import (
     StandardCheckBox,
     StandardLineEdit,
 )
+from backend.shared.ids import new_uuid
 
 
 class _Dialog(FormDialog):
@@ -86,32 +88,95 @@ class DispatchTransferDialog(_Dialog):
 
 class ReceiveTransferDialog(_Dialog):
     """Por renglón pendiente: cuánto llegó y si se acepta. Lo que no llegó queda
-    como diferencia; lo rechazado entra en cuarentena."""
+    como diferencia; lo rechazado entra en cuarentena.
+
+    SDLC-TRF-001: según el perfil del producto pide además peso neto y piezas
+    (peso variable), lote (de los que salieron del origen), caducidad y
+    temperatura. ``operation_id`` se fija al abrir: reintentar la misma
+    recepción no duplica la entrada."""
 
     def __init__(self, parent=None, *, detail: dict, shipment: dict) -> None:
         super().__init__(parent, title=f"Recibir {detail['number']} · {shipment['number']}",
                          ok_text="Confirmar recepción", width=640)
-        self._campos: dict[str, tuple[DecimalInput, StandardCheckBox, Decimal]] = {}
+        self.operation_id = new_uuid()
+        self._cold = bool(detail.get("cold_chain"))
+        self._campos: dict[str, dict] = {}
         for linea in shipment["pending_lines"]:
             cantidad = DecimalInput(self, precision=3, minimum="0", nullable=True)
             cantidad.setPlaceholderText(f"Pendiente {linea['pending']}")
             aceptado = StandardCheckBox("Aceptar", self)
             aceptado.setChecked(True)
-            self._campos[linea["line_id"]] = (cantidad, aceptado, Decimal(str(linea["pending"])))
+            campos = {"linea": linea, "cantidad": cantidad, "aceptado": aceptado,
+                      "pendiente": Decimal(str(linea["pending"]))}
             self.form.addRow(f"{linea['product_name']} (pendiente {linea['pending']}):", cantidad)
+            if linea.get("catch_weight"):
+                campos["peso"] = DecimalInput(self, precision=3, minimum="0", nullable=True,
+                                              suffix=" kg")
+                campos["piezas"] = DecimalInput(self, precision=0, minimum="0", nullable=True)
+                self.form.addRow("  Peso neto observado:", campos["peso"])
+                self.form.addRow("  Piezas:", campos["piezas"])
+            lotes = linea.get("lots") or []
+            if linea.get("lot_required") or linea.get("expiration_required") or lotes:
+                combo = QComboBox(self)
+                for lote in lotes:
+                    combo.addItem(lote["lot_code"] or lote["lot_id"], lote)
+                campos["lote"] = combo
+                self.form.addRow("  Lote:", combo)
+            if linea.get("expiration_required"):
+                campos["caducidad"] = StandardLineEdit(self, placeholder="AAAA-MM-DD")
+                if lotes and lotes[0].get("expires_on"):
+                    campos["caducidad"].setText(lotes[0]["expires_on"])
+                self.form.addRow("  Caducidad:", campos["caducidad"])
+            if linea.get("temperature_required") or self._cold:
+                campos["temperatura"] = DecimalInput(self, precision=1, nullable=True,
+                                                     suffix="°C")
+                self.form.addRow("  Temperatura:", campos["temperatura"])
             self.form.addRow("", aceptado)
+            self._campos[linea["line_id"]] = campos
         self._finish()
 
     def lines(self) -> list[dict]:
-        return [{"line_id": lid, "quantity": c.decimal_value() or Decimal("0"),
-                 "accepted": a.isChecked()} for lid, (c, a, _p) in self._campos.items()
-                if c.decimal_value() is not None]
+        resultado = []
+        for lid, c in self._campos.items():
+            if c["cantidad"].decimal_value() is None:
+                continue
+            fila = {"line_id": lid, "quantity": c["cantidad"].decimal_value(),
+                    "accepted": c["aceptado"].isChecked()}
+            if "peso" in c:
+                fila["weight"] = c["peso"].decimal_value() or Decimal("0")
+                fila["pieces"] = c["piezas"].decimal_value() or Decimal("0")
+            if "lote" in c and c["lote"].currentData():
+                fila["lot_id"] = c["lote"].currentData()["lot_id"]
+            if "caducidad" in c and c["caducidad"].text().strip():
+                fila["expires_on"] = c["caducidad"].text().strip()
+            if "temperatura" in c:
+                fila["temperature"] = c["temperatura"].decimal_value()
+            resultado.append(fila)
+        return resultado
 
     def problem(self) -> str | None:
         if not self.lines():
             return "Captura cuánto llegó de al menos un producto (0 si no llegó nada)."
-        for lid, (cantidad, _a, pendiente) in self._campos.items():
-            valor = cantidad.decimal_value()
-            if valor is not None and valor > pendiente:
-                return f"No se puede recibir más de lo pendiente ({pendiente})."
+        for c in self._campos.values():
+            valor = c["cantidad"].decimal_value()
+            if valor is None:
+                continue
+            nombre = c["linea"]["product_name"]
+            if valor > c["pendiente"]:
+                return f"No se puede recibir más de lo pendiente ({c['pendiente']})."
+            if valor <= 0:
+                continue
+            if "peso" in c and not ((c["peso"].decimal_value() or 0) > 0
+                                    and (c["piezas"].decimal_value() or 0) > 0):
+                return f"{nombre}: captura el peso neto y las piezas que llegaron."
+            if c["linea"].get("lot_required") and not (
+                    "lote" in c and c["lote"].currentData()):
+                return f"{nombre}: el producto exige lote y no salió ninguno con lote."
+            if "caducidad" in c and c["caducidad"].text().strip():
+                try:
+                    date.fromisoformat(c["caducidad"].text().strip())
+                except ValueError:
+                    return f"{nombre}: la caducidad debe ser AAAA-MM-DD."
+            if "temperatura" in c and c["temperatura"].decimal_value() is None:
+                return f"{nombre}: captura la temperatura de llegada."
         return None

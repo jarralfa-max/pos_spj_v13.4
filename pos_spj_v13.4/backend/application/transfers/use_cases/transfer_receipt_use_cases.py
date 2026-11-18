@@ -112,8 +112,9 @@ class ConfirmTransferReceiptUseCase:
         }
         for line in command.lines:
             quantity, weight = remaining[line.transfer_line_id]
+            shipped_weight = shipped[line.transfer_line_id].weight
             if (_decimal(line.observed_quantity) > quantity
-                    or _decimal(line.observed_weight) > weight):
+                    or (shipped_weight > 0 and _decimal(line.observed_weight) > weight)):
                 raise TransferOverReceiptError("Receipt exceeds shipment balance")
         partial = set(line_ids) != set(shipped) or any(
             (_decimal(line.observed_quantity), _decimal(line.observed_weight))
@@ -138,7 +139,10 @@ class ConfirmTransferReceiptUseCase:
         assessments: dict[str, tuple[ProductTransferProfile, ColdChainAssessment]] = {}
         for observed in command.lines:
             transfer_line = transfer_lines[observed.transfer_line_id]
-            requires_profile = (transfer.cold_chain_required or transfer_line.lot_required
+            # SDLC-TRF-001: con perfiles inyectados se evalúa SIEMPRE el perfil del
+            # producto (antes sólo si el renglón venía marcado, y la UI nunca marca).
+            requires_profile = (self._product_profiles is not None
+                                or transfer.cold_chain_required or transfer_line.lot_required
                                 or transfer_line.quality_required
                                 or transfer_line.temperature_required
                                 or _decimal(observed.observed_pieces) > 0)

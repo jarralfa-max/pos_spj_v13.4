@@ -75,8 +75,8 @@ class _Espia:
 
 
 def test_the_screen_path_drops_weight_pieces_lot_and_temperature(mundo):
-    """CARACTERIZACIÓN — CAMBIA: SDLC-TRF-001 (defecto conocido). Aunque la pantalla
-    mandara esos datos, `receive` sólo arma renglón, cantidad y aceptado."""
+    """CAMBIADA por SDLC-TRF-001: `receive` ya pasa peso, piezas, lote,
+    temperatura y caducidad al comando."""
     conn, origen, destino, pollo = mundo
     ciclo, tid, envio, linea = _en_transito(conn, origen, destino, pollo)
     espia = _Espia(ciclo._uc["receive"])
@@ -90,10 +90,10 @@ def test_the_screen_path_drops_weight_pieces_lot_and_temperature(mundo):
     assert ok, mensaje
     (renglon,) = espia.comandos[0].lines
     assert renglon.observed_quantity == Decimal("12") and renglon.accepted is True
-    assert Decimal(str(renglon.observed_weight)) == 0
-    assert Decimal(str(renglon.observed_pieces)) == 0
-    assert renglon.lot_id is None and renglon.temperature is None
-    assert renglon.expires_on is None
+    assert Decimal(str(renglon.observed_weight)) == Decimal("11.8")
+    assert Decimal(str(renglon.observed_pieces)) == Decimal("6")
+    assert renglon.lot_id == "L-CAPTURADO" and renglon.temperature == Decimal("3.5")
+    assert renglon.expires_on == "2099-01-01"
 
 
 def test_an_accepted_receipt_posts_exactly_one_entry(mundo):

@@ -116,7 +116,11 @@ class StockTransferLine:
 
     def receive(self, quantity: Decimal | str | int, weight: Decimal | str | int, *, accepted: bool) -> None:
         quantity, weight = _decimal(quantity), _decimal(weight)
-        if quantity < ZERO or weight < ZERO or quantity > self.receivable_quantity or weight > self.dispatched_weight - self.received_weight:
+        # SDLC-TRF-001: si el origen no pesó (peso despachado 0), el peso neto
+        # observado en destino es el dato; sólo se acota cuando hubo peso.
+        weight_capped = self.dispatched_weight > ZERO
+        if quantity < ZERO or weight < ZERO or quantity > self.receivable_quantity or (
+                weight_capped and weight > self.dispatched_weight - self.received_weight):
             raise TransferOverReceiptError("Receipt exceeds dispatched line values")
         self.received_quantity += quantity
         self.received_weight += weight
@@ -360,14 +364,18 @@ class StockTransfer:
             if observed.transfer_line_id not in lines:
                 raise TransferOverReceiptError("Receipt references a line outside this transfer")
             line = lines[observed.transfer_line_id]
-            if not over_receipt_allowed and (observed.observed_quantity > line.receivable_quantity or observed.observed_weight > line.dispatched_weight - line.received_weight):
+            if not over_receipt_allowed and (observed.observed_quantity > line.receivable_quantity or (
+                    line.dispatched_weight > ZERO
+                    and observed.observed_weight > line.dispatched_weight - line.received_weight)):
                 raise TransferOverReceiptError("Receipt exceeds dispatched line values")
             line.receive(observed.observed_quantity, observed.observed_weight, accepted=observed.accepted)
             if not observed.accepted:
                 expected_quantity, expected_weight = before[line.id]
                 differences.append(TransferDifference(line.id, DifferenceType.SHORT_QUANTITY, line.dispatched_quantity - expected_quantity, observed.observed_quantity, line.dispatched_weight - expected_weight, observed.observed_weight))
         self._receipt_operations.add(receipt.operation_id)
-        complete = all(line.received_quantity == line.dispatched_quantity and line.received_weight == line.dispatched_weight for line in self.lines)
+        complete = all(line.received_quantity == line.dispatched_quantity and (
+            line.dispatched_weight == ZERO or line.received_weight == line.dispatched_weight)
+            for line in self.lines)
         self.status = TransferStatus.WITH_DIFFERENCES if differences else (TransferStatus.RECEIVED if complete else TransferStatus.PARTIALLY_RECEIVED)
         self.updated_at = _now()
         return differences

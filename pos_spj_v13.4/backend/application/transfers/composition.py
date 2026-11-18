@@ -159,9 +159,20 @@ class TransferUseCaseFactory:
         from backend.infrastructure.db.repositories.transfers.transfer_shipment_repository import (
             TransferReceiptRepository,
         )
+        from backend.domain.transfers.policies.cold_chain_transfer_policy import (
+            ColdChainTransferPolicy,
+        )
+        from backend.infrastructure.integrations.transfer_product_profiles import (
+            InventoryHoldQualityGateway,
+            build_transfer_product_profiles,
+        )
+        # SDLC-TRF-001: antes se construía sin perfiles, cadena de frío ni calidad.
         return ConfirmTransferReceiptUseCase(
             self._repository, self._shipments(), TransferReceiptRepository(self._connection),
-            self._gateway(), self._policy)
+            self._gateway(), self._policy,
+            product_profiles=build_transfer_product_profiles(self._connection),
+            cold_chain_policy=ColdChainTransferPolicy(),
+            quality_gateway=InventoryHoldQualityGateway(self._connection))
 
     def shipment_repository(self):
         return self._shipments()

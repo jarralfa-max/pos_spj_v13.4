@@ -28,6 +28,32 @@ class TransferDetailQueryService:
             tuple(ids)).fetchall()
         return {str(r[0]): str(r[1] or "") for r in filas}
 
+    def _profile(self, product_id: str) -> dict:
+        """SDLC-TRF-001: qué exige el perfil del producto al recibir."""
+        from backend.infrastructure.integrations.transfer_product_profiles import (
+            SqliteProductTransferRules,
+        )
+        reglas = SqliteProductTransferRules(self._conn)
+        calidad = reglas.get_transfer_rules(product_id)
+        return {"catch_weight": reglas.is_catch_weight(product_id),
+                "lot_required": calidad.lot_required,
+                "expiration_required": reglas.requires_expiration_tracking(product_id),
+                "temperature_required": calidad.temperature_required}
+
+    def _dispatched_lots(self, line_id: str) -> list[dict]:
+        """Lotes con que salió el renglón del origen (para elegir al recibir)."""
+        try:
+            filas = self._conn.execute(
+                "SELECT DISTINCT l.lot_id, COALESCE(lt.lot_code, ''), COALESCE(lt.expiration_date, '')"
+                " FROM inventory_ledger m JOIN inventory_ledger_lines l ON l.movement_id = m.id"
+                " LEFT JOIN inventory_lots lt ON lt.id = l.lot_id"
+                " WHERE m.source_document_id = ? AND m.movement_type = 'TRANSFER_DISPATCH'"
+                " AND COALESCE(l.lot_id, '') <> '' ORDER BY l.rowid", (line_id,)).fetchall()
+        except Exception:  # base sin inventario canónico
+            return []
+        return [{"lot_id": str(r[0]), "lot_code": str(r[1]), "expires_on": str(r[2])}
+                for r in filas]
+
     def detail(self, transfer_id: str) -> dict | None:
         transfer = TransferWriteRepository(self._conn).get(transfer_id)
         if transfer is None:
@@ -52,8 +78,11 @@ class TransferDetailQueryService:
                                                       (Decimal("0"), Decimal("0")))[0]
                 if resto > 0:
                     base = next(l for l in lineas if l["line_id"] == linea.transfer_line_id)
+                    perfil = self._profile(base["product_id"])
                     pendientes.append({"line_id": linea.transfer_line_id,
-                                       "product_name": base["product_name"], "pending": resto})
+                                       "product_name": base["product_name"], "pending": resto,
+                                       "lots": self._dispatched_lots(linea.transfer_line_id),
+                                       **perfil})
             embarques.append({"shipment_id": shipment_id, "number": envio.shipment_number,
                               "dispatched_by": envio.dispatched_by_user_id,
                               "pending_lines": pendientes})
