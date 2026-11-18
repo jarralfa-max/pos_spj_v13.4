@@ -7,7 +7,7 @@ de intents aprobados (sin spec/plan). Fecha: 2026-11-18.
 |------|--------|--------|
 | SDLC-ASSET-001 | DESCARTADO (decisión) | — |
 | SDLC-ASSET-002 | LISTO | `c99c50ac` |
-| SDLC-ASSET-004 | pendiente | — |
+| SDLC-ASSET-004 | LISTO | `c11e013f` |
 | SDLC-ASSET-005 | pendiente | — |
 | SDLC-ASSET-006 | pendiente | — |
 | SDLC-ASSET-007 | pendiente | — |
@@ -23,10 +23,16 @@ guardia de tablas legacy, rutas (36 + permiso + capacidad), Design System real, 
 Prueba: `tests/architecture/test_assets_guardrails_are_not_vacuous.py` (fallaba al importar: no existían
 `PENDING_ASSET_ROOTS`/`LEGACY_ASSET_TABLES`; la lista de andamiaje apuntaba a rutas inexistentes).
 
+## SDLC-ASSET-004 — LISTO
+Copia de la BD real: 0 filas en las seis tablas. Migración 414: borra las vacías, conserva las que tengan filas
+(decisión: al EAM cuando exista, ASSET-010). m000/060 sin reescribir. MIGRATION_LOG corregido.
+Prueba: `tests/integration/test_asset_legacy_tables_retired.py` (3 de 4 fallaban). Se ajustaron 2 pruebas de
+`test_clean_birth_guardrails.py` que fijaban la existencia de esas tablas.
+
 ## Migraciones
 
-(ninguna aún; rango asignado 414–418)
+- 414 `retire_legacy_asset_tables` (registrada en `engine.py`; probada en memoria y sobre copia de la BD real).
 
 ## Decisiones a confirmar
 
-(ninguna aún)
+- ASSET-004: en bases existentes, ¿borrar las tablas legacy VACÍAS (hecho así) es aceptable? Las que tengan filas se conservan.
