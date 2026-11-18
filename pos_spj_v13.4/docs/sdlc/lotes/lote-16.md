@@ -7,8 +7,8 @@ de intents aprobados (sin spec/plan). Fecha: 2026-11-16.
 |------|--------|--------|
 | SDLC-WA-006 | LISTO | `c12ce804`, `a73b18fa` |
 | SDLC-WA-008 | LISTO | `325dff00`, `6cdb7eac` |
-| SDLC-WA-012 | LISTO (suites pendientes) | `39e6bd08` |
-| SDLC-WA-013 | pendiente | — |
+| SDLC-WA-012 | LISTO | `39e6bd08` |
+| SDLC-WA-013 | PARCIAL: sucursal LISTA; registro canónico y envío por número BLOQUEADOS | `7d29603d` |
 | SDLC-WA-020 | pendiente | — |
 | SDLC-WA-028 | ESPERA: depende de SDLC-WA-003 (bloqueado) | — |
 
@@ -19,3 +19,6 @@ de intents aprobados (sin spec/plan). Fecha: 2026-11-16.
 - WA-008 a confirmar: enmascarado/rotación/estado viven en el `SecretReference` del almacén, no se duplican en `whatsapp_business_accounts`; el entorno sigue como respaldo sin instancia; no se purgaron columnas `meta_token`/`twilio_token`.
 - WA-012 hecho: `backend/shared/phone.py` (E.164 único, 521=52), búsqueda exacta con empate → `AmbiguousCustomerPhoneError`, MP y ajustes comparan exacto. Prueba: `whatsapp_service/tests/test_wa012_customer_identity_exact_phone.py` (7). No hecho: el camino vivo aún no persiste `WhatsAppIdentity` (es del corte WA-019); los validadores E.164 del ERP (HR, notificaciones, caja) no se fusionaron (validan, no normalizan).
 - WA-012 a confirmar: ante empate el canal responde «un asesor confirmará tu cuenta» y se detiene (no hay handoff automático); el mensaje es redacción del corrector.
+- WA-012 suites: canal 864 passed / 13 línea base. `tests/test_wa_bridge.py` (29 errores «ERP database does not exist») y `tests/test_wa_refactor.py` fallan igual por causas previas ajenas.
+- WA-013 hecho: sin `or 1`; pedido/cotización sin sucursal la pide; buscador por sucursal de la conversación. Prueba: `whatsapp_service/tests/test_wa013_no_invented_branch.py` (4).
+- WA-013 BLOQUEADO: registro vivo → `whatsapp_channel_numbers` y envío por el número de la sucursal. Pregunta: ¿se corta el registro de números a la tabla canónica antes de que exista el alta (SDLC-WA-043)? Hoy no hay forma de darla de alta y el corte dejaría el webhook sin números.
