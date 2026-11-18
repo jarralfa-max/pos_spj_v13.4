@@ -74,7 +74,20 @@
 
 ## Resultados finales
 
-_(se completa al terminar la corrida larga)_
+Todas las corridas son sobre `e75abf6d`, el último commit de código.
+
+- **`python -m compileall -q .`:** sin errores.
+- **`tests/architecture` completo:** 935 passed, 1 skipped, 23 xfailed, 1 xpassed, 0 failed (48 min 50 s).
+  - El XPASS es `test_whatsapp_runtime_imports.py::test_import_is_independent_of_desktop_and_does_not_change_python_path`. Figura en `known_failures.txt` (SDLC-WA-016) y no lo arregló este lote, así que su línea se conserva.
+  - No se agregó nada a `known_failures.txt`.
+  - `test_known_failures_only_shrink.py` y `test_standalone_migrations_registered.py` pasan.
+- **Suites de módulo:** 942 passed sobre CRM-001 y CRM-002, y 186 + 211 passed después de los commits de seguimiento:
+  - `tests/integration/crm43`, `tests/integration/customers`, `tests/integration/customer_privacy`, `tests/integration/customer_credit`, `tests/integration/loyalty`;
+  - `tests/unit/customers`, `tests/unit/customer_privacy`, `tests/unit/customer_credit`, `tests/unit/loyalty`, `tests/unit/commercial_instruments`.
+- **Fallos preexistentes:** ninguno nuevo. Las suites de las áreas tocadas no tienen fallos.
+- **Incidente de entorno:** una primera corrida de `tests/architecture` (sin salida por línea) quedó colgada más de 11 h.
+  - Sus dos procesos `python -m pytest tests/architecture` (PID 14308 y 15032) no se pudieron terminar: el clasificador de permisos negó matarlos. Hay que cerrarlos a mano.
+  - La segunda corrida, con `-v`, terminó normal.
 
 ## Decisiones a confirmar
 
