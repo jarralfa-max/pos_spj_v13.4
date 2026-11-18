@@ -149,10 +149,14 @@ class FlowRegistry:
             return await self.router._handle_branch_selection(ctx, intent)
         if ctx.state in (FlowState.REGISTRO_NOMBRE, FlowState.REGISTRO_CONFIRMACION):
             return await self.router.registro_flow.handle(ctx, intent)
+        if (ctx.state.value.startswith("pedido_") or ctx.state.value.startswith("cotizacion_"))                 and not ctx.sucursal_id:
+            # SDLC-WA-013: sin sucursal resuelta no se inventa una; se pregunta
+            # (decisión del responsable para el número global).
+            return await self.router._ask_for_branch(ctx, intent)
         if ctx.state.value.startswith("pedido_"):
             if (ctx.state == FlowState.PEDIDO_CATEGORIA and
-                    not self.router.schedules.esta_abierta(ctx.sucursal_id or 1)):
-                proximo = self.router.schedules.proximo_horario_apertura(ctx.sucursal_id or 1)
+                    not self.router.schedules.esta_abierta(ctx.sucursal_id)):
+                proximo = self.router.schedules.proximo_horario_apertura(ctx.sucursal_id)
                 await interactive.send_fuera_de_horario(ctx.phone, proximo or "mañana")
                 ctx.pedido_programado = True
             return await self.router.pedido_flow.handle(ctx, intent)
@@ -254,6 +258,11 @@ class MessageRouter:
             return
 
         ctx = rc.ctx
+        # SDLC-WA-013: el buscador tarifica y da existencia con la sucursal de
+        # esta conversación, no con la lista base.
+        matcher = getattr(self.parser, "matcher", None)
+        if matcher is not None and hasattr(matcher, "set_sucursal"):
+            matcher.set_sucursal(ctx.sucursal_id or "")
         intent = await self.intent_resolver.resolve(msg, ctx)
         rc.intent = intent
         logger.info("MSG %s → intent=%s, state=%s, products=%d",
@@ -281,7 +290,20 @@ class MessageRouter:
         self.store.save(ctx)
 
     def _intent_requires_branch(self, intent) -> bool:
-        return intent.intent in ("pedido", "cotizacion", "create_order", "create_quote", "schedule_order")
+        return (intent.intent in ("pedido", "cotizacion", "create_order", "create_quote", "schedule_order")
+                or getattr(intent, "action_id", "") in ("menu_pedido", "menu_cotizacion"))
+
+    async def _ask_for_branch(self, ctx, intent):
+        """SDLC-WA-013: guarda la intención y pide la sucursal; el pedido en
+        curso conserva sus productos y sigue al elegirla."""
+        from whatsapp_service.parser.intent_parser import ParsedIntent
+        pending = intent if self._intent_requires_branch(intent) else ParsedIntent(
+            intent="pedido" if ctx.state.value.startswith("pedido_") else "cotizacion",
+            source="branch_required")
+        self._store_pending_intent(ctx, pending)
+        await interactive.send_seleccion_sucursal(ctx.phone, self.erp.get_sucursales())
+        ctx.state = FlowState.SELECTING_BRANCH
+        return FlowResult(FlowState.SELECTING_BRANCH)
 
     def _store_pending_intent(self, ctx, intent) -> None:
         payload = self._intent_to_payload(intent)

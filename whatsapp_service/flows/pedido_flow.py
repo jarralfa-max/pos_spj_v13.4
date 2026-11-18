@@ -261,13 +261,18 @@ class PedidoFlow(BaseFlow):
             return FlowResult(FlowState.IDLE)
 
         if aid == "confirm_pedido" or raw in ("confirmar", "confirmo", "sí", "si", "ok", "va", "adelante"):
+            if not ctx.sucursal_id:
+                # SDLC-WA-013: el router ya lo impide; nunca se confirma sin
+                # sucursal ni se inventa una: se le pregunta al cliente.
+                await interactive.send_seleccion_sucursal(ctx.phone, self.erp.get_sucursales())
+                return FlowResult(FlowState.SELECTING_BRANCH)
             await self._apply_business_hours_policy(ctx)
             items = [i.to_dict() for i in ctx.pedido_items]
             cart_hash = hashlib.sha256(
                 dumps_decimal(items, sort_keys=True, ensure_ascii=False).encode("utf-8")
             ).hexdigest()[:16]
             action_key = (
-                f"confirm_order:{ctx.phone}:{cart_hash}:{ctx.sucursal_id or 1}:{ctx.pedido_tipo_entrega}:{ctx.pedido_programado}:{ctx.pedido_fecha_entrega}"
+                f"confirm_order:{ctx.phone}:{cart_hash}:{ctx.sucursal_id}:{ctx.pedido_tipo_entrega}:{ctx.pedido_programado}:{ctx.pedido_fecha_entrega}"
             )
             idem = BusinessIdempotencyService(self.erp.db)
             use_case = ConfirmWhatsAppOrderUseCase(self.erp, orchestrator=self.orchestrator)
@@ -276,7 +281,7 @@ class PedidoFlow(BaseFlow):
                 uc_result = use_case.execute(ConfirmWhatsAppOrderCommand(
                     phone=ctx.phone,
                     cliente_id=ctx.cliente_id or 0,
-                    sucursal_id=ctx.sucursal_id or 1,
+                    sucursal_id=ctx.sucursal_id,
                     tipo_entrega=ctx.pedido_tipo_entrega,
                     direccion=ctx.pedido_direccion,
                     items=items,

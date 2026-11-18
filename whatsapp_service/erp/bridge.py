@@ -858,7 +858,7 @@ class ERPBridge(CustomerGateway, OrderGateway, QuoteGateway,
                 "precio_unitario": it["precio_unitario"],
             } for it in items],
             cliente_id=cot["cliente_id"],
-            sucursal_id=cot.get("sucursal_id", 1),
+            sucursal_id=cot.get("sucursal_id"),
             tipo_entrega="sucursal",
         )
 
