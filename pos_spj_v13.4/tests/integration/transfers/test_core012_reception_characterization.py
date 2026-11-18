@@ -125,8 +125,8 @@ def test_receiving_a_second_time_posts_no_second_entry(mundo):
 
 
 def test_a_receipt_without_a_destination_warehouse_never_reaches_direct_transformation(mundo):
-    """CARACTERIZACIÓN — CAMBIA: SDLC-TRF-003 (defecto conocido). Sin almacén destino,
-    entra al almacén de compras; el despiece sólo lista almacenes de producción."""
+    """CAMBIADA por SDLC-TRF-003: sin almacén destino, en una sucursal con almacén
+    de producción, lo recibido entra directo a producción y el despiece lo ve."""
     conn, origen, destino, pollo = mundo
     produccion = new_uuid()
     conn.execute(
@@ -148,5 +148,5 @@ def test_a_receipt_without_a_destination_warehouse_never_reaches_direct_transfor
     almacenes = {fila[0] for fila in conn.execute(
         "SELECT warehouse_id FROM inventory_balances WHERE product_id=? AND branch_id=?",
         (pollo, destino.branch))}
-    assert almacenes == {destino.warehouse}
-    assert DirectTransformationQueryService(conn).lots(destino.branch) == []
+    assert almacenes == {produccion}
+    assert len(DirectTransformationQueryService(conn).lots(destino.branch)) == 1

@@ -168,6 +168,6 @@ class TransfersPresenter:
         return self._run("dispatch", transfer_id, self._actor(), **fields)
 
     def receive(self, transfer_id: str, shipment_id: str, lines: list[dict], *,
-                operation_id: str | None = None):
+                operation_id: str | None = None, warehouse_id: str | None = None):
         return self._run("receive", transfer_id, self._actor(), shipment_id, lines,
-                         operation_id=operation_id)
+                         operation_id=operation_id, warehouse_id=warehouse_id)

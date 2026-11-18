@@ -54,6 +54,28 @@ class TransferDetailQueryService:
         return [{"lot_id": str(r[0]), "lot_code": str(r[1]), "expires_on": str(r[2])}
                 for r in filas]
 
+    def _destination_warehouses(self, transfer) -> dict:
+        """SDLC-TRF-003: almacenes activos de la sucursal destino y el que propone la
+        política (producción si la sucursal despieza)."""
+        from backend.infrastructure.integrations.transfers_inventory_gateway import (
+            default_receipt_warehouse,
+        )
+        branch = transfer.destination_node.branch_id
+        fijo = transfer.destination_node.warehouse_id
+        try:
+            opciones = [(str(r[0]), str(r[1])) for r in self._conn.execute(
+                "SELECT id, code || ' · ' || name FROM warehouses"
+                " WHERE branch_id=? AND status='ACTIVE' ORDER BY name", (branch,))]
+        except Exception:  # base sin almacenes
+            opciones = []
+        try:
+            omision = fijo or default_receipt_warehouse(self._conn, branch)
+        except Exception:  # varios sin marcar: se pide elegir
+            omision = None
+        return {"destination_warehouses": opciones,
+                "default_destination_warehouse_id": omision,
+                "destination_warehouse_fixed": bool(fijo)}
+
     def detail(self, transfer_id: str) -> dict | None:
         transfer = TransferWriteRepository(self._conn).get(transfer_id)
         if transfer is None:
@@ -86,7 +108,8 @@ class TransferDetailQueryService:
             embarques.append({"shipment_id": shipment_id, "number": envio.shipment_number,
                               "dispatched_by": envio.dispatched_by_user_id,
                               "pending_lines": pendientes})
-        return {"transfer_id": transfer.id, "number": transfer.transfer_number,
+        destino = self._destination_warehouses(transfer)
+        return {**destino, "transfer_id": transfer.id, "number": transfer.transfer_number,
                 "status": transfer.status.value, "cold_chain": transfer.cold_chain_required,
                 "requested_by": transfer.requested_by_user_id, "lines": lineas,
                 "shipments": embarques}

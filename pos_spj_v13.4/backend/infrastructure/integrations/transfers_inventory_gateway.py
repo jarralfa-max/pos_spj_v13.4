@@ -62,6 +62,20 @@ def resolve_branch_warehouse(connection, branch_id: str, purpose: str) -> str:
         "Inventario → Almacenes (venta para el origen, compra/recepción para el destino).")
 
 
+def default_receipt_warehouse(connection, branch_id: str) -> str:
+    """SDLC-TRF-003 (decisión 2026-11-02): en una sucursal con despiece (un único
+    almacén de PRODUCCIÓN activo) lo recibido entra directo a producción; si no,
+    el almacén de recepción de la sucursal."""
+    from backend.application.logistics.warehouse_directory import (
+        WarehouseDirectoryQueryService,
+    )
+    produccion = WarehouseDirectoryQueryService(connection).warehouses_for_purpose(
+        branch_id, "PRODUCTION")
+    if len(produccion) == 1:
+        return produccion[0]
+    return resolve_branch_warehouse(connection, branch_id, "PURCHASE")
+
+
 class _Base:
     def __init__(self, connection) -> None:
         self._conn = connection
@@ -78,10 +92,19 @@ class _Base:
         return branch, (transfer.origin_node.warehouse_id
                         or resolve_branch_warehouse(self._conn, branch, "SALES"))
 
-    def _destination(self, transfer):
+    def _destination(self, transfer, chosen: str | None = None):
         branch = transfer.destination_node.branch_id
-        return branch, (transfer.destination_node.warehouse_id
-                        or resolve_branch_warehouse(self._conn, branch, "PURCHASE"))
+        if transfer.destination_node.warehouse_id:
+            return branch, transfer.destination_node.warehouse_id
+        if chosen:
+            fila = self._conn.execute(
+                "SELECT 1 FROM warehouses WHERE id=? AND branch_id=? AND status='ACTIVE'",
+                (chosen, branch)).fetchone()
+            if fila is None:
+                raise TransferInventoryError(
+                    "El almacén elegido no es un almacén activo de la sucursal destino.")
+            return branch, chosen
+        return branch, default_receipt_warehouse(self._conn, branch)
 
     def _active_reservations(self, line_id: str):
         from backend.infrastructure.db.repositories.inventory.unit_of_work import (
@@ -200,7 +223,7 @@ class TransferReceiptAdapter(_Base):
         )
         from backend.domain.inventory.enums import InventoryStatus, MovementType
         transfer, receipt, actor = request.transfer, request.receipt, request.actor_id
-        branch, warehouse = self._destination(transfer)
+        branch, warehouse = self._destination(transfer, getattr(request, "warehouse_id", None))
         lineas_transfer = {line.id: line for line in transfer.lines}
         resolver = StockLocationResolver(self._conn)
         lineas = []

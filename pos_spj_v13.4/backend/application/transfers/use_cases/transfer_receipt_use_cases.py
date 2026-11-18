@@ -126,7 +126,8 @@ class ConfirmTransferReceiptUseCase:
             permission_code=(TransferPermissions.PARTIAL_RECEIVE if partial
                              else TransferPermissions.RECEIVE),
             branch_id=transfer.destination_node.branch_id,
-            warehouse_id=transfer.destination_node.warehouse_id,
+            warehouse_id=(command.destination_warehouse_id
+                          or transfer.destination_node.warehouse_id),
             location_id=transfer.destination_node.location_id,
         )
         if command.qr_payload is not None:
@@ -190,11 +191,14 @@ class ConfirmTransferReceiptUseCase:
             qr_reference=command.qr_payload,
         )
         differences = tuple(transfer.receive(receipt))
+        elegido = ({"warehouse_id": command.destination_warehouse_id}
+                   if command.destination_warehouse_id else {})
         self._inventory_gateway.receive(
             transfer=transfer,
             receipt=receipt,
             operation_id=command.operation_id,
             actor_id=command.received_by_user_id,
+            **elegido,
         )
         self._transfer_repository.save(transfer)
         self._receipt_repository.save(receipt, differences)

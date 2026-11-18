@@ -147,5 +147,6 @@ class TransferWorkspacePage(QWidget):
         dialogo = ReceiveTransferDialog(self, detail=detalle, shipment=envio)
         if dialogo.exec_() == QDialog.Accepted:
             self._report(self._presenter.receive(tid, envio["shipment_id"], dialogo.lines(),
-                                                 operation_id=dialogo.operation_id))
+                                                 operation_id=dialogo.operation_id,
+                                                 warehouse_id=dialogo.warehouse_id()))
 

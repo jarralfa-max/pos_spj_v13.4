@@ -130,13 +130,15 @@ class TransferCycleService:
             f"Embarque {numero} despachado: la mercancía salió del origen.")
 
     def receive(self, transfer_id: str, actor: str, shipment_id: str, lines: list[dict], *,
-                operation_id: str | None = None):
+                operation_id: str | None = None, warehouse_id: str | None = None):
         """SDLC-TRF-001: pasa peso neto, piezas, lote, caducidad y temperatura
         observados; ``operation_id`` lo fija la pantalla por intento lógico, así
         que reintentar la misma recepción no duplica la entrada."""
         comando = ConfirmTransferReceiptCommand(
             transfer_id=transfer_id, shipment_id=shipment_id, received_by_user_id=actor,
-            operation_id=operation_id or new_uuid(), lines=tuple(ReceiveTransferLineCommand(
+            operation_id=operation_id or new_uuid(),
+            destination_warehouse_id=warehouse_id or None,
+            lines=tuple(ReceiveTransferLineCommand(
                 l["line_id"], Decimal(str(l["quantity"])),
                 observed_weight=_dec(l.get("weight")), accepted=bool(l["accepted"]),
                 lot_id=l.get("lot_id") or None, observed_pieces=_dec(l.get("pieces")),

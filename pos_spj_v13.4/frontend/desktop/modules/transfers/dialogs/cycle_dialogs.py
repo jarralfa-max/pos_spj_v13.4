@@ -101,6 +101,16 @@ class ReceiveTransferDialog(_Dialog):
         self.operation_id = new_uuid()
         self._cold = bool(detail.get("cold_chain"))
         self._campos: dict[str, dict] = {}
+        # SDLC-TRF-003: el almacén destino se confirma (o elige) al recibir.
+        self.warehouse = QComboBox(self)
+        for almacen_id, nombre in detail.get("destination_warehouses") or ():
+            self.warehouse.addItem(nombre, almacen_id)
+        omision = detail.get("default_destination_warehouse_id")
+        if omision is not None and self.warehouse.findData(omision) >= 0:
+            self.warehouse.setCurrentIndex(self.warehouse.findData(omision))
+        self.warehouse.setEnabled(not detail.get("destination_warehouse_fixed"))
+        if self.warehouse.count():
+            self.form.addRow("Almacén destino:", self.warehouse)
         for linea in shipment["pending_lines"]:
             cantidad = DecimalInput(self, precision=3, minimum="0", nullable=True)
             cantidad.setPlaceholderText(f"Pendiente {linea['pending']}")
@@ -154,7 +164,12 @@ class ReceiveTransferDialog(_Dialog):
             resultado.append(fila)
         return resultado
 
+    def warehouse_id(self) -> str | None:
+        return self.warehouse.currentData() if self.warehouse.isEnabled() else None
+
     def problem(self) -> str | None:
+        if self.warehouse.count() and self.warehouse.isEnabled() and not self.warehouse_id():
+            return "Elige el almacén donde entra la mercancía."
         if not self.lines():
             return "Captura cuánto llegó de al menos un producto (0 si no llegó nada)."
         for c in self._campos.values():
