@@ -34,8 +34,10 @@ devuelven `True`/`False` según si el microservicio confirmó el envío.
 
 CONFIGURACIÓN
 -------------
-Los secretos viven en `configuraciones` bajo el prefijo `wa_`, con respaldo en
-variables de entorno — el mismo esquema que usa el microservicio para leerlos.
+La configuración vive en la instancia WHATSAPP de Integraciones (los secretos,
+como referencia al almacén de secretos), con respaldo en variables de entorno
+sólo cuando no hay instancia — el mismo resolvedor que usa el microservicio.
+SDLC-WA-008: `configuraciones.wa_*` en claro ya no se lee.
 
 `wa_base_url` es una elección de este archivo: la clave que usaba el cliente
 anterior se fue con él y no quedó rastro de su nombre. El valor por omisión
@@ -103,7 +105,7 @@ class WhatsAppClient:
 
     # ── configuración ────────────────────────────────────────────────────
     def _setting(self, key: str, *env_names: str) -> str:
-        """`configuraciones.wa_<key>`, con respaldo en variables de entorno.
+        """Instancia WHATSAPP de Integraciones, con respaldo en variables de entorno.
 
         La base de datos manda sobre el entorno a propósito: es lo que el
         usuario configura desde la pantalla de Integraciones, y sería
