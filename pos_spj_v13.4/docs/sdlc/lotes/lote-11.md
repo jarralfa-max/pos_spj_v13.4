@@ -64,3 +64,13 @@ _(en curso — se actualiza por ítem)_
   «completa» (reserva/surtido/despacho hoy registran peso 0); (2) retención = bucket PENDING_INSPECTION de
   Inventario (Calidad sólo concede a Procesamiento); (3) límites de temperatura = `product_logistics_profiles`
   transport_temp_min/max; (4) piezas no se guardan en el libro (sólo en el recibo).
+
+## SDLC-TRF-003 — LISTO (sin movimiento interno)
+
+- Commit `2ea64e09`. Almacén destino se confirma/elige en el diálogo; por omisión el único almacén de
+  PRODUCCIÓN activo de la sucursal (decisión «directamente PRODUCTION»), si no el de recepción. Validado contra
+  la sucursal destino. Prueba: `tests/integration/transfers/test_sdlc_trf003_receipt_warehouse.py`;
+  caracterización `test_a_receipt_without_a_destination_warehouse_...` actualizada.
+- **No hecho:** movimiento interno recepción → producción (no existe tipo de movimiento de reubicación entre
+  almacenes en Inventario; con la omisión directa a producción sólo hace falta si se elige otro almacén).
+- Decisiones a confirmar: «sucursal con despiece» = tiene exactamente un almacén activo con `allow_production`.
