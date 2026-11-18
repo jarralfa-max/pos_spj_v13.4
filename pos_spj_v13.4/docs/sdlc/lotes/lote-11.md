@@ -42,3 +42,25 @@ _(en curso — se actualiza por ítem)_
 - Decisiones a confirmar: la fuente única medida es el maestro de Productos; `product_catch_weight_config`
   no se usa aquí (sólo define rangos de peso). LB no se convierte (no hay factor aprobado).
 - No incluido: «unidad inventariable» como campo nuevo por producto (hoy coincide con la unidad base).
+
+## SDLC-INV-001 — LISTO
+
+- Commits `c7f52a7c` y `6f4ab517`. Ajuste posteado → `INVENTORY_ADJUSTMENT_REGISTERED` (valuado al costo vigente, neto)
+  → `dispatch_inventory_outbox` en `finance_periodic_tick` → `InventoryAdjustmentHandler` (5120 vs 1150).
+  Reverso → `INVENTORY_ADJUSTMENT_REVERSED` → reverso del asiento. Conteos: entran por el mismo ajuste.
+- Prueba: `tests/integration/inventory/test_sdlc_inv001_adjustment_finance.py` (6).
+- **No hecho:** disposición de cuarentena → Mermas (decisión «merma»): requiere el flujo de aprobación de
+  LOSS-001 y crear expediente desde Inventario; queda pendiente como siguiente paso del ítem.
+- Decisiones a confirmar: (1) ajuste positivo (sobrante) = Dr 1150 Inventario / Cr 5120 Ajustes (pregunta
+  abierta en BACKLOG, se usó el perfil INVENTORY existente); (2) valuación al costo vigente de Costos/Precios;
+  (3) `6f4ab517` re-valúa al despachar un ajuste posteado sin costo (fuera de la evidencia literal: revertible).
+
+## SDLC-TRF-001 — LISTO
+
+- Commit `c8ce16f5`. Ver mensaje. Prueba: `tests/integration/transfers/test_sdlc_trf001_receipt_capture.py`
+  (canal 100 kg completa con reintento, parcial, lote obligatorio, temperatura fuera de rango retenida,
+  peso variable 1 pza/100.250 kg, diálogo); caracterización `test_the_screen_path_drops_...` actualizada.
+- Decisiones a confirmar: (1) si el origen no pesó, el peso observado en destino no se acota ni cuenta para
+  «completa» (reserva/surtido/despacho hoy registran peso 0); (2) retención = bucket PENDING_INSPECTION de
+  Inventario (Calidad sólo concede a Procesamiento); (3) límites de temperatura = `product_logistics_profiles`
+  transport_temp_min/max; (4) piezas no se guardan en el libro (sólo en el recibo).
