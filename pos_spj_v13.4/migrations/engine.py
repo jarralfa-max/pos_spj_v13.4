@@ -370,6 +370,7 @@ MIGRATIONS = [
     _Migration("385",  "migrations.standalone.385_single_processor_account"),
     _Migration("388",  "migrations.standalone.388_driver_cash_account"),
     _Migration("392",  "migrations.standalone.392_terminal_identity"),
+    _Migration("414",  "migrations.standalone.414_retire_legacy_asset_tables"),
 ]
 
 def _ensure_tracking_table(conn):
