@@ -151,10 +151,6 @@ class _RetryLater(Exception):
     """Otro intento del mismo pago sigue en curso."""
 
 
-def _digits(value) -> str:
-    return "".join(ch for ch in str(value or "") if ch.isdigit())
-
-
 def _match_sale(external_ref: str, amount: Decimal, currency: str):
     """Devuelve `(venta, None)` si el pago casa, o `(None, motivo)`."""
     sale_ref, separator, ref_phone = str(external_ref or "").partition(":")
@@ -171,8 +167,9 @@ def _match_sale(external_ref: str, amount: Decimal, currency: str):
     sale_id, folio, total, estado, sale_phone = row[0], row[1], row[2], row[3], row[4]
     if estado != "pendiente_wa":
         return None, f"venta no pendiente ({estado})"
-    phone_digits = _digits(ref_phone)[-10:]
-    if not phone_digits or phone_digits != _digits(sale_phone)[-10:]:
+    # SDLC-WA-012: el teléfono se compara completo en E.164, no por sufijo.
+    from backend.shared.phone import same_phone
+    if not same_phone(ref_phone, sale_phone):
         return None, "teléfono no coincide"
     if currency != _EXPECTED_CURRENCY:
         return None, f"moneda no esperada ({currency})"

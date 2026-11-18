@@ -32,6 +32,7 @@ from abc import ABC, abstractmethod
 from typing import Optional, List, Dict, Any
 from whatsapp_service.config.settings import is_production
 from whatsapp_service.phone_number import possible_match_key
+from backend.shared.phone import same_phone
 from whatsapp_service.erp.catalog_sql import (
     CATALOG_SELECT, OFFERABLE, catalog_params, catalog_row, product_category_name,
 )
@@ -67,6 +68,34 @@ def _new_customer_id() -> str:
         import uuid as _uuid
         logger.warning("ERP backend.shared.ids not importable — using uuid4 fallback")
         return str(_uuid.uuid4())
+
+
+class AmbiguousCustomerPhoneError(LookupError):
+    """SDLC-WA-012: más de un cliente activo tiene exactamente este teléfono.
+    La identidad queda sin resolver: no se le carga nada a ninguno."""
+
+    def __init__(self, phone: str, customer_ids) -> None:
+        self.phone = phone
+        self.customer_ids = [str(c) for c in customer_ids]
+        super().__init__(
+            f"{len(self.customer_ids)} clientes activos comparten el teléfono; "
+            "identidad sin resolver")
+
+
+# Dígitos de `clientes.telefono` sin separadores comunes, para acotar en SQL.
+_SQL_PHONE_DIGITS = (
+    "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(telefono,''),"
+    " '+',''), ' ',''), '-',''), '(',''), ')',''), '.','')"
+)
+
+
+def _single_exact_phone_match(phone: str, candidates) -> Optional[Dict]:
+    exact = [c for c in candidates if same_phone(phone, c.get("telefono"))]
+    if not exact:
+        return None
+    if len(exact) > 1:
+        raise AmbiguousCustomerPhoneError(phone, [c.get("id") for c in exact])
+    return exact[0]
 
 
 # ── Gateway interfaces ────────────────────────────────────────────────────────
@@ -283,33 +312,37 @@ class ERPBridge(CustomerGateway, OrderGateway, QuoteGateway,
         return self.customer_gateway.find_by_phone(phone)
 
     def _find_cliente_by_phone_impl(self, phone: str) -> Optional[Dict]:
+        """SDLC-WA-012: los últimos 10 dígitos sólo acotan candidatos; el cliente
+        es el que tiene EXACTAMENTE el mismo E.164. Un empate no se adivina."""
         phone_clean = possible_match_key(phone)
+        if not phone_clean:
+            return None
 
         if self._use_api:
             try:
-                data = self._api_get("/api/v1/clientes", q=phone_clean, limit=1)
+                data = self._api_get("/api/v1/clientes", q=phone_clean, limit=50)
                 clientes = data.get("clientes", [])
-                if not clientes:
+                cliente = _single_exact_phone_match(phone, clientes)
+                if cliente is None:
                     return None
-                cliente = clientes[0]
                 cliente["credito_disponible"] = (
                     cliente.get("credit_limit", 0) - cliente.get("credit_balance", 0)
                 )
                 return cliente
+            except AmbiguousCustomerPhoneError:
+                raise
             except Exception as exc:
                 logger.warning("find_cliente_by_phone via API failed: %s — fallback to DB", exc)
 
-        row = self.db.execute("""
+        rows = self.db.execute(f"""
             SELECT *
             FROM clientes
-            WHERE telefono LIKE ? AND activo=1
-            LIMIT 1
-        """, (f"%{phone_clean}",)).fetchone()
+            WHERE {_SQL_PHONE_DIGITS} LIKE ? AND activo=1
+        """, (f"%{phone_clean}",)).fetchall()
 
-        if not row:
+        cliente = _single_exact_phone_match(phone, [dict(r) for r in rows])
+        if cliente is None:
             return None
-
-        cliente = dict(row)
         cliente["credito_disponible"] = (
             cliente.get("credit_limit", 0) - cliente.get("credit_balance", 0)
         )

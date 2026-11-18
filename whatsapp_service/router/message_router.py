@@ -26,7 +26,7 @@ from whatsapp_service.parser.intent_parser import IntentParser
 from whatsapp_service.config.numbers import NumeroConfig, NumeroTipo
 from whatsapp_service.config.schedules import ScheduleService
 from whatsapp_service.state.conversation import ConversationStore
-from whatsapp_service.erp.bridge import ERPBridge
+from whatsapp_service.erp.bridge import AmbiguousCustomerPhoneError, ERPBridge
 from whatsapp_service.erp.events import WAEventEmitter
 from whatsapp_service.flows.sucursal_flow import SucursalFlow
 from whatsapp_service.flows.registro_flow import RegistroFlow
@@ -107,7 +107,17 @@ class CustomerIdentificationMiddleware(MessageMiddleware):
     async def handle(self, rc: RouteContext) -> bool:
         if rc.ctx.cliente_id:
             return False
-        cliente = rc.router.erp.find_cliente_by_phone(rc.msg.from_number)
+        try:
+            cliente = rc.router.erp.find_cliente_by_phone(rc.msg.from_number)
+        except AmbiguousCustomerPhoneError as exc:
+            # SDLC-WA-012: dos clientes con el mismo teléfono. No se adivina a
+            # quién cargarle el pedido ni se da de alta un tercero.
+            logger.warning("Identidad sin resolver: %s", exc)
+            await send_text(
+                rc.msg.from_number,
+                "Tu número está registrado en más de una cuenta. Para cuidar tus "
+                "pedidos y tu saldo, un asesor confirmará tu cuenta antes de continuar.")
+            return True
         if cliente:
             rc.ctx.cliente_id = cliente["id"]
             rc.ctx.cliente_nombre = cliente["nombre"]
