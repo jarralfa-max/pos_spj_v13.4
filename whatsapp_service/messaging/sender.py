@@ -3,11 +3,9 @@
 Cliente HTTP para enviar mensajes, botones, listas y templates.
 Configuración dinámica desde ERP (multi-sucursal) con fallback a .env.
 
-Orden correcto de credenciales:
-1. Configuración global capturada desde el módulo WhatsApp:
-   configuraciones.wa_meta_token / configuraciones.wa_meta_phone_id
-2. Configuración por número/sucursal en whatsapp_numeros, cuando aplique.
-3. Variables .env como respaldo técnico.
+Credenciales: la instancia WHATSAPP de Integraciones (referencia) y el
+almacén de secretos (valor); sin instancia, variables .env como respaldo
+técnico (SDLC-WA-008: ya no se lee configuraciones.wa_* en claro).
 """
 from __future__ import annotations
 

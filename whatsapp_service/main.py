@@ -53,7 +53,7 @@ def _assert_production_secrets_configured() -> None:
         get_app_secret,
         get_internal_api_key,
         get_mp_webhook_secret,
-        MP_ACCESS_TOKEN,
+        get_mp_access_token,
     )
 
     if not is_production():
@@ -66,7 +66,7 @@ def _assert_production_secrets_configured() -> None:
         "WA_APP_SECRET (get_app_secret)": get_app_secret(),
         "WA_INTERNAL_API_KEY (get_internal_api_key)": get_internal_api_key(),
     }
-    if MP_ACCESS_TOKEN:
+    if get_mp_access_token():
         required["MP_WEBHOOK_SECRET (get_mp_webhook_secret)"] = get_mp_webhook_secret()
 
     missing = [name for name, value in required.items() if not value]

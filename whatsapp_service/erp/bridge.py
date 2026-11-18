@@ -146,7 +146,7 @@ class ERPBridge(CustomerGateway, OrderGateway, QuoteGateway,
 
         # REST API settings (override with env vars)
         self._api_url = (api_url or os.environ.get("ERP_API_URL", "")).rstrip("/")
-        self._api_key = api_key or os.environ.get("ERP_API_KEY", "")
+        self._explicit_api_key = api_key
         self._http: Any = None  # httpx.Client, lazy
         self.api_client = ERPApiClient(self)
         self.sqlite = ERPSqliteConnection(self)
@@ -178,6 +178,17 @@ class ERPBridge(CustomerGateway, OrderGateway, QuoteGateway,
                 self.db, legacy_customer_id=str(legacy_customer_id))
         except Exception as exc:
             logger.debug("CRM legacy customer bridge (eager, WA fallback): %s", exc)
+
+    @property
+    def _api_key(self) -> str:
+        """SDLC-WA-008: la llave se resuelve por el almacén de secretos (con
+        `ERP_API_KEY` sólo como respaldo) y sólo cuando hay URL de la API."""
+        if self._explicit_api_key:
+            return self._explicit_api_key
+        if not self._api_url:
+            return ""
+        from whatsapp_service.config.settings import get_erp_api_key
+        return get_erp_api_key()
 
     @property
     def _use_api(self) -> bool:

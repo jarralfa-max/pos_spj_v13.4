@@ -11,7 +11,7 @@ from whatsapp_service.flows.base_flow import BaseFlow, FlowResult
 from whatsapp_service.erp.events import WA_ANTICIPO_PAGADO, PAYMENT_RECEIVED
 from whatsapp_service.messaging.sender import send_text, send_buttons
 from whatsapp_service.messaging import interactive
-from whatsapp_service.config.settings import MP_ACCESS_TOKEN
+from whatsapp_service.config.settings import get_mp_access_token
 
 
 class PagoFlow(BaseFlow):
@@ -73,7 +73,8 @@ class PagoFlow(BaseFlow):
 
     async def _generar_link_pago(self, ctx) -> str:
         """Genera link de pago de MercadoPago."""
-        if not MP_ACCESS_TOKEN:
+        mp_access_token = get_mp_access_token()
+        if not mp_access_token:
             return ""
         try:
             import httpx
@@ -112,7 +113,7 @@ class PagoFlow(BaseFlow):
                     "https://api.mercadopago.com/checkout/preferences",
                     content=dumps_decimal(payload),
                     headers={
-                        "Authorization": f"Bearer {MP_ACCESS_TOKEN}",
+                        "Authorization": f"Bearer {mp_access_token}",
                         "Content-Type": "application/json",
                     })
                 if resp.status_code in (200, 201):
