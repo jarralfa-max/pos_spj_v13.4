@@ -130,11 +130,11 @@ class IntentResolver:
 
             products.extend(self.entity_extractor.extract_products(raw_text))
 
-        merged: Dict[int, Dict[str, Any]] = {}
+        merged: Dict[str, Dict[str, Any]] = {}
         for prod in products:
-            try:
-                product_id = int(prod["id"])
-            except Exception:
+            # SDLC-WA-020: id UUIDv7 del catálogo canónico; nunca int().
+            product_id = str(prod.get("id") or "").strip()
+            if not product_id:
                 continue
             if product_id in merged:
                 merged[product_id]["cantidad_solicitada"] += to_decimal(prod.get("cantidad_solicitada", 0) or 0)

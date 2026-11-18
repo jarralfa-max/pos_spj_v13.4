@@ -368,7 +368,7 @@ class MessageRouter:
         for prod in getattr(intent, "products", []) or []:
             try:
                 ctx.pedido_items.append(PedidoItem(
-                    producto_id=int(prod["id"]),
+                    producto_id=str(prod["id"]),  # SDLC-WA-020: UUIDv7
                     nombre=prod["nombre"],
                     cantidad=to_decimal(prod.get("cantidad_solicitada", 1) or 1),
                     unidad=prod.get("unidad_solicitada") or prod.get("unidad", "kg"),

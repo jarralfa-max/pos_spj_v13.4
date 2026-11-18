@@ -98,7 +98,7 @@ class PedidoFlow(BaseFlow):
         if intent.intent == "select_product" and intent.action_id:
             # action_id = "prod_15"
             try:
-                prod_id = int(intent.action_id.split("_", 1)[1])
+                prod_id = intent.action_id.split("_", 1)[1]  # SDLC-WA-020: UUIDv7
                 prod = self.erp.get_producto(prod_id, ctx.sucursal_id)
                 if prod:
                     ctx._producto_temp = prod

@@ -48,7 +48,7 @@ class CotizacionFlow(BaseFlow):
 
         if aid and aid.startswith("prod_"):
             try:
-                prod_id = int(aid.split("_", 1)[1])
+                prod_id = aid.split("_", 1)[1]  # SDLC-WA-020: UUIDv7
                 prod = self.erp.get_producto(prod_id, ctx.sucursal_id)
                 if prod:
                     ctx._producto_temp = prod
