@@ -9,7 +9,7 @@ de intents aprobados (sin spec/plan). Fecha: 2026-11-16.
 | SDLC-WA-008 | LISTO | `325dff00`, `6cdb7eac` |
 | SDLC-WA-012 | LISTO | `39e6bd08` |
 | SDLC-WA-013 | PARCIAL: sucursal LISTA; registro canónico y envío por número BLOQUEADOS | `7d29603d` |
-| SDLC-WA-020 | pendiente | — |
+| SDLC-WA-020 | LISTO (suites pendientes) | ver log |
 | SDLC-WA-028 | ESPERA: depende de SDLC-WA-003 (bloqueado) | — |
 
 - WA-006 hecho: despachador de salida en el ciclo de vida, reclamo exclusivo, webhook 500 + reentrega, lote completo, recordatorios retirados. Prueba: `whatsapp_service/tests/test_wa006_workers_and_webhook_retry.py` (8).
@@ -22,3 +22,4 @@ de intents aprobados (sin spec/plan). Fecha: 2026-11-16.
 - WA-012 suites: canal 864 passed / 13 línea base. `tests/test_wa_bridge.py` (29 errores «ERP database does not exist») y `tests/test_wa_refactor.py` fallan igual por causas previas ajenas.
 - WA-013 hecho: sin `or 1`; pedido/cotización sin sucursal la pide; buscador por sucursal de la conversación. Prueba: `whatsapp_service/tests/test_wa013_no_invented_branch.py` (4).
 - WA-013 BLOQUEADO: registro vivo → `whatsapp_channel_numbers` y envío por el número de la sucursal. Pregunta: ¿se corta el registro de números a la tabla canónica antes de que exista el alta (SDLC-WA-043)? Hoy no hay forma de darla de alta y el corte dejaría el webhook sin números.
+- WA-020 hecho: 9 `int()` sobre ids retirados (incluye `sucursal_flow` y `delivery_router`, que la prueba de arquitectura también atrapa) y `DeliveryStatusRequest.venta_id` a `str`. Prueba: `whatsapp_service/tests/test_wa020_uuid_product_selection.py` (6). Quedan anotaciones `: int` en firmas (sólo pistas, sin conversión).
