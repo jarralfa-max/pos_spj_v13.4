@@ -93,4 +93,16 @@ Migraciones: **396** (`396_losses_approval_threshold`, sólo catálogo gobernado
 
 ## Pruebas finales
 
-_(se completa al terminar la corrida)_
+- `python -m compileall -q .`: OK.
+- `tests/architecture`, archivo por archivo (272): 0 failed tras subir el trinquete
+  `test_placeholder_routes_ratchet.py` (`losses` 5 → 6 rutas reales, por la página Pendientes). Los xfailed son
+  los de `known_failures.txt`. `test_clean_birth_guardrails.py` se corrió aparte (37 passed, 1 xfailed; 9 min).
+- Módulos: integration/transfers 75 · unit/transfers 10 · integration/losses 62 + **1 failed** · unit/losses 99 ·
+  integration/inventory 608 · unit/inventory 251 · integration/meat_processing 613 · unit/meat_processing 200 ·
+  integration/finance 314 · unit/finance 80 · integration/settings 65.
+
+## Fallos preexistentes
+
+- `tests/integration/losses/test_losses_schema_born_clean.py::test_operation_id_is_unique_and_distinct_from_entity_id`:
+  la prueba inserta `loss_reasons` sin `created_at` (`NOT NULL constraint failed: loss_reasons.created_at`).
+  Ni la prueba ni la migración 174 se tocaron en este lote; no está en `known_failures.txt` ni en la línea base.

@@ -59,7 +59,7 @@ ROUTE_COVERAGE: dict[str, tuple[int, int]] = {
     "configuracion": (12, 12),
     "business_intelligence": (16, 17),
     "pricing": (6, 6),
-    "losses": (5, 16),
+    "losses": (6, 16),  # SDLC-LOSS-001: «Pendientes» (aprobación) ya es real
     "orders_delivery": (23, 23),
     "products": (2, 21),
     "meat_processing": (18, 30),
