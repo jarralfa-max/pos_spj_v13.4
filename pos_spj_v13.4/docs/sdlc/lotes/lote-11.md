@@ -3,74 +3,94 @@
 Rama `fix/lote-11` desde `claude/erp-financial-bounded-context-uqxz6b` @ `a6ae261a`.
 Orden: SDLC-INV-001, SDLC-LOSS-001, SDLC-PROC-002, SDLC-TRF-001, SDLC-TRF-003, SDLC-INV-003.
 
-_(en curso — se actualiza por ítem)_
+| Ítem | Estado | Commits |
+|------|--------|---------|
+| SDLC-INV-001 | LISTO parcial (ajustes/conteos sí; cuarentena → Mermas no) | `c7f52a7c`, `6f4ab517` |
+| SDLC-LOSS-001 | LISTO | `2efbf1c8`, `df81f7f4` |
+| SDLC-PROC-002 | LISTO | `8b470aa9`, `64a29a8f` |
+| SDLC-TRF-001 | LISTO | `c8ce16f5` |
+| SDLC-TRF-003 | LISTO parcial (sin movimiento interno) | `2ea64e09` |
+| SDLC-INV-003 | BLOQUEADO | — |
 
-## SDLC-INV-001 — parcial (ajustes y conteos)
+Migraciones: **396** (`396_losses_approval_threshold`, sólo catálogo gobernado). Registrada en `engine.py` y
+`MIGRATION_LOG.md`; probada con el motor sobre base en memoria, no sobre copia de la base real.
 
-- Ajuste posteado → `INVENTORY_ADJUSTMENT_REGISTERED` en `inventory_outbox` (valuado con
-  `PricingReadFacade.unit_cost`, neto) → `dispatch_inventory_outbox` en `finance_periodic_tick`
-  → `InventoryAdjustmentHandler` (ahora suscrito en `wire_finance`).
-- Reverso del ajuste → `INVENTORY_ADJUSTMENT_REVERSED` → `InventoryAdjustmentReversedHandler`.
-- Prueba: `tests/integration/inventory/test_sdlc_inv001_adjustment_finance.py`.
-- Cuarentena → Mermas: pendiente (depende de SDLC-LOSS-001).
+## SDLC-INV-001 — LISTO parcial
 
-## SDLC-LOSS-001 — LISTO (pendiente: suites del módulo)
+- Ajuste posteado → `INVENTORY_ADJUSTMENT_REGISTERED` en `inventory_outbox` (valuado al costo vigente de
+  Costos/Precios, neto) → `dispatch_inventory_outbox` (nuevo, sólo esos eventos) dentro de
+  `finance_periodic_tick` → `InventoryAdjustmentHandler`, ahora suscrito en `wire_finance` (Dr 5120/Cr 1150
+  faltante; Dr 1150/Cr 5120 sobrante). Reverso del ajuste → `INVENTORY_ADJUSTMENT_REVERSED` →
+  `InventoryAdjustmentReversedHandler`. Idempotente por `event_id` y referencia contable. Sin costo: queda
+  pendiente y visible; `6f4ab517` lo re-valúa al despachar cuando ya hay costo.
+- Conteos: la diferencia aprobada se vuelve ajuste (`CreateAdjustmentFromCount`) y sigue la misma vía.
+- Prueba: `tests/integration/inventory/test_sdlc_inv001_adjustment_finance.py` (6). Trinquete
+  `test_erp_chain_wiring_ratchet.py`: `InventoryAdjustmentHandler` sale de `DARK_HANDLERS`.
+- **Pendiente:** disposición de cuarentena por Mermas. La decisión dice «merma», pero no el cómo: ¿la
+  disposición desde Inventario → Cuarentena abre un expediente EXPIRY que pasa por la aprobación de LOSS-001 (y
+  la página deja de disponer directo), o se retira el botón y sólo Mermas (`LossDispositionService`) dispone?
 
-- Commits `2efbf1c8` (contable) y `df81f7f4` (aprobación + página Pendientes); migración 396.
-- Revaluar: la valuación nueva lleva `previous_valuation_id`; Finanzas reversa ese asiento y asienta el
-  nuevo (decisión «reversa + asiento»). `LOSS_INVENTORY_REVERSED` lo consume `LossInventoryReversedHandler`.
-- Aprobación: `LossApprovalService` (MERMA.aprobar, segregación reportante ≠ aprobador, umbral 5 % ajustable →
-  MERMA.aprobar_sobre_limite), descarga + valuación al costo vigente en la misma transacción, idempotente.
-- Pruebas: `tests/integration/finance/test_sdlc_loss001_revaluation_and_reversal.py`,
-  `tests/integration/losses/test_sdlc_loss001_producers.py`, `tests/integration/losses/test_sdlc_loss001_approval_flow.py`,
+## SDLC-LOSS-001 — LISTO
+
+- Revaluar: la valuación nueva lleva `previous_valuation_id`; `LossRecognitionHandler` reversa ese asiento y
+  su hecho de rentabilidad y asienta el nuevo total (decisión «reversa + asiento»). `LOSS_INVENTORY_REVERSED`
+  lleva la última valuación y lo consume `LossInventoryReversedHandler`; en `loss_outbox` exige consumidor.
+- Aprobación: `LossApprovalService` (`backend/application/losses/approval.py`) + `LossApprovalRepository`;
+  `MERMA.aprobar`, reportante ≠ aprobador, umbral `losses.approval.manager_threshold_pct` (5 %, ajustable por
+  sucursal) → `MERMA.aprobar_sobre_limite`; registra `loss_approvals` y auditoría; descarga y valúa en la misma
+  transacción; idempotente. Rechazo con motivo. Página «Pendientes» real (antes placeholder).
+- Pruebas: `tests/integration/finance/test_sdlc_loss001_revaluation_and_reversal.py` (3),
+  `tests/integration/losses/test_sdlc_loss001_producers.py` (2), `tests/integration/losses/test_sdlc_loss001_approval_flow.py` (6),
   ruta `losses_pending` en `test_every_losses_page_opens.py`.
-- Decisiones a confirmar: (1) «5 % del stock» se leyó como cantidad/peso de la línea vs existencia AVAILABLE del
-  producto en el almacén del expediente; (2) el aprobador debe tener también MERMA.inventario.aplicar y
-  MERMA.valorizar; (3) ningún rol se sembró con MERMA.aprobar/aprobar_sobre_limite (sólo el dueño; se otorgan en
-  Configuración); (4) costo = costo vigente de Costos/Precios; sin costo no se aprueba; (5) valuación usa el
-  `product_id` como `reference_id` (exige UUIDv7).
 
-## SDLC-PROC-002 — LISTO (pendiente: suite de meat_processing)
+## SDLC-PROC-002 — LISTO
 
-- Commit `8b470aa9`. `lots()` suma con Decimal (sin `CAST AS REAL`); unidad base = perfil del producto
-  (`products.base_unit_id` → `units_of_measure.dimension`, mismo criterio que el POS `sold_by_weight`).
-  Peso → kg con factor explícito (KG/G/TON; otra unidad de peso bloquea). Piezas → peso neto observado
-  (`inventory_balances.weight`); sin él, bloqueado «pesa el lote». Sin unidad definida → bloqueado.
-- Error de consulta → `DirectTransformationQueryError`; `unavailable_reason` lo muestra.
-- Prueba: `tests/integration/meat_processing/test_sdlc_proc002_availability_units.py`; caracterización
-  `test_pieces_are_reported_as_kilograms` actualizada (CAMBIA: PROC-002).
-- Decisiones a confirmar: la fuente única medida es el maestro de Productos; `product_catch_weight_config`
-  no se usa aquí (sólo define rangos de peso). LB no se convierte (no hay factor aprobado).
-- No incluido: «unidad inventariable» como campo nuevo por producto (hoy coincide con la unidad base).
-
-## SDLC-INV-001 — LISTO
-
-- Commits `c7f52a7c` y `6f4ab517`. Ajuste posteado → `INVENTORY_ADJUSTMENT_REGISTERED` (valuado al costo vigente, neto)
-  → `dispatch_inventory_outbox` en `finance_periodic_tick` → `InventoryAdjustmentHandler` (5120 vs 1150).
-  Reverso → `INVENTORY_ADJUSTMENT_REVERSED` → reverso del asiento. Conteos: entran por el mismo ajuste.
-- Prueba: `tests/integration/inventory/test_sdlc_inv001_adjustment_finance.py` (6).
-- **No hecho:** disposición de cuarentena → Mermas (decisión «merma»): requiere el flujo de aprobación de
-  LOSS-001 y crear expediente desde Inventario; queda pendiente como siguiente paso del ítem.
-- Decisiones a confirmar: (1) ajuste positivo (sobrante) = Dr 1150 Inventario / Cr 5120 Ajustes (pregunta
-  abierta en BACKLOG, se usó el perfil INVENTORY existente); (2) valuación al costo vigente de Costos/Precios;
-  (3) `6f4ab517` re-valúa al despachar un ajuste posteado sin costo (fuera de la evidencia literal: revertible).
+- `DirectTransformationQueryService.lots` suma con Decimal (sin `CAST AS REAL`); unidad base = perfil del
+  producto (`products.base_unit_id` → `units_of_measure.dimension`, mismo criterio que el POS). Peso → kg con
+  factor explícito (KG/G/TON); piezas → peso neto observado del saldo; sin peso → bloqueado «pesa el lote».
+  Error de consulta → `DirectTransformationQueryError`, mostrado por `unavailable_reason` y el caso de uso.
+- Prueba: `tests/integration/meat_processing/test_sdlc_proc002_availability_units.py` (4); caracterización
+  `test_pieces_are_reported_as_kilograms` actualizada.
 
 ## SDLC-TRF-001 — LISTO
 
-- Commit `c8ce16f5`. Ver mensaje. Prueba: `tests/integration/transfers/test_sdlc_trf001_receipt_capture.py`
-  (canal 100 kg completa con reintento, parcial, lote obligatorio, temperatura fuera de rango retenida,
-  peso variable 1 pza/100.250 kg, diálogo); caracterización `test_the_screen_path_drops_...` actualizada.
-- Decisiones a confirmar: (1) si el origen no pesó, el peso observado en destino no se acota ni cuenta para
-  «completa» (reserva/surtido/despacho hoy registran peso 0); (2) retención = bucket PENDING_INSPECTION de
-  Inventario (Calidad sólo concede a Procesamiento); (3) límites de temperatura = `product_logistics_profiles`
-  transport_temp_min/max; (4) piezas no se guardan en el libro (sólo en el recibo).
+- `cycle_service.receive` pasa peso, piezas, lote, caducidad y temperatura; `operation_id` por intento lógico
+  (lo fija el diálogo); reintento → sin segunda entrada. Composición con perfiles (maestro de Productos,
+  `backend/infrastructure/integrations/transfer_product_profiles.py`), cadena de frío y retención
+  (`PENDING_INSPECTION`). El peso observado llega al libro. Diálogo pide los campos según el perfil.
+- Prueba: `tests/integration/transfers/test_sdlc_trf001_receipt_capture.py` (6, incluye canal de 100 kg y
+  diálogo); caracterización `test_the_screen_path_drops_...` actualizada.
 
-## SDLC-TRF-003 — LISTO (sin movimiento interno)
+## SDLC-TRF-003 — LISTO parcial
 
-- Commit `2ea64e09`. Almacén destino se confirma/elige en el diálogo; por omisión el único almacén de
-  PRODUCCIÓN activo de la sucursal (decisión «directamente PRODUCTION»), si no el de recepción. Validado contra
-  la sucursal destino. Prueba: `tests/integration/transfers/test_sdlc_trf003_receipt_warehouse.py`;
-  caracterización `test_a_receipt_without_a_destination_warehouse_...` actualizada.
-- **No hecho:** movimiento interno recepción → producción (no existe tipo de movimiento de reubicación entre
-  almacenes en Inventario; con la omisión directa a producción sólo hace falta si se elige otro almacén).
-- Decisiones a confirmar: «sucursal con despiece» = tiene exactamente un almacén activo con `allow_production`.
+- Almacén destino elegible en el diálogo; por omisión el único almacén de PRODUCCIÓN activo de la sucursal
+  (decisión «directamente PRODUCTION»), si no el de recepción; uno de otra sucursal se rechaza.
+- Prueba: `tests/integration/transfers/test_sdlc_trf003_receipt_warehouse.py` (3); caracterización actualizada.
+- **Pendiente:** movimiento interno recepción → producción: Inventario no tiene tipo de movimiento de
+  reubicación entre almacenes; con la omisión directa sólo hace falta si se elige otro almacén.
+
+## SDLC-INV-003 — BLOQUEADO
+
+- Evidencia sigue: `adjustment_use_cases.py:87` (`location_id or warehouse_id`),
+  `purchase_stock_entry_bridge.py:52-57` (sucursal como ubicación/almacén).
+- Pregunta abierta del BACKLOG sin responder: «Probablemente requiera dividirse en Design (resolver +
+  migración por flujo)». Pregunta exacta: ¿se divide en (a) resolvedor único + adopción por flujo y (b)
+  migración que reubica saldos, y sobre qué copia de la base real se prueba que los totales por
+  producto/almacén no cambian? Sin eso la migración de saldos no se puede validar.
+
+## Decisiones a confirmar
+
+1. INV-001: sobrante = Dr 1150 / Cr 5120 (pregunta abierta «¿qué cuentas usa un ajuste positivo?»); valuación
+   al costo vigente de Costos/Precios; re-valuación al despachar (`6f4ab517`, revertible).
+2. LOSS-001: «5 % del stock» = cantidad/peso de la línea vs existencia AVAILABLE del producto en el almacén del
+   expediente; el aprobador necesita también `MERMA.inventario.aplicar` y `MERMA.valorizar`; ningún rol se
+   sembró con `MERMA.aprobar`/`aprobar_sobre_limite`; sin costo vigente no se aprueba.
+3. PROC-002: fuente única = maestro de Productos; LB no se convierte; no se crea «unidad inventariable» aparte.
+4. TRF-001: si el origen no pesó (peso despachado 0) el peso observado en destino no se acota ni cuenta para
+   «completa»; retención = bucket de Inventario (Calidad sólo concede a Procesamiento); límites de temperatura
+   = `product_logistics_profiles.transport_temp_*`; las piezas no se guardan en el libro.
+5. TRF-003: «sucursal con despiece» = exactamente un almacén activo con `allow_production`.
+
+## Pruebas finales
+
+_(se completa al terminar la corrida)_
