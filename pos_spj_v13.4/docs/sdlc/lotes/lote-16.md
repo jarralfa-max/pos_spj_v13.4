@@ -5,7 +5,7 @@ de intents aprobados (sin spec/plan). Fecha: 2026-11-16.
 
 | Ítem | Estado | Commit |
 |------|--------|--------|
-| SDLC-WA-006 | LISTO (parcial, ver pendientes) | `c12ce804` |
+| SDLC-WA-006 | LISTO | `c12ce804`, `a73b18fa` |
 | SDLC-WA-008 | en curso | — |
 | SDLC-WA-012 | pendiente | — |
 | SDLC-WA-013 | pendiente | — |
@@ -13,5 +13,5 @@ de intents aprobados (sin spec/plan). Fecha: 2026-11-16.
 | SDLC-WA-028 | ESPERA: depende de SDLC-WA-003 (bloqueado) | — |
 
 - WA-006 hecho: despachador de salida en el ciclo de vida, reclamo exclusivo, webhook 500 + reentrega, lote completo, recordatorios retirados. Prueba: `whatsapp_service/tests/test_wa006_workers_and_webhook_retry.py` (8).
-- WA-006 falta: suites completas; estados sent/delivered/read y mensajes cortados por el limitador siguen sin persistirse (WA-019/WA-039).
+- WA-006 suite del canal: 851 passed, 13 failed (las 13 preexistentes de la línea base); la guarda sin-float se corrigió en `a73b18fa`. Fuera de alcance: estados sent/delivered/read y mensajes cortados por el limitador siguen sin persistirse (WA-019/WA-039).
 - Decisiones a confirmar: recordatorios retirados (no activados); el canal no drena filas del outbox con `$.source` (las drena el ERP); la «bandeja reintentable» es la reentrega de Meta, no `whatsapp_inbox`.
