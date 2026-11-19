@@ -44,15 +44,17 @@ RETAINED: tuple[tuple[str, str], ...] = (
     ("whatsapp_queue, wa_reminder_queue, wa_event_log",
      "colas del servicio WhatsApp legacy, por número y sin id de cliente: pendiente de "
      "decisión"),
-    ("customer_orders, order_addresses, leads, cotizaciones",
-     "fuera del alcance de SDLC-CRM-002 (la evidencia nombra clientes, WhatsApp y ventas); "
-     "pendiente de decisión"),
+    ("customer_orders (contacto), leads, cotizaciones, crm_notes, colas legacy de WhatsApp",
+     "decisión del responsable 2026-11-19: «solo direcciones»; se conservan"),
 )
 
 
 def default_erasers() -> tuple[PersonalDataEraser, ...]:
     from backend.infrastructure.db.repositories.customers.legacy_personal_data_eraser import (
         LegacyCustomerPersonalDataEraser,
+    )
+    from backend.infrastructure.db.repositories.orders_delivery.personal_data_eraser import (
+        CustomerOrderAddressEraser,
     )
     from backend.infrastructure.db.repositories.sales.personal_data_eraser import (
         SalesPersonalDataEraser,
@@ -61,4 +63,4 @@ def default_erasers() -> tuple[PersonalDataEraser, ...]:
         WhatsAppPersonalDataEraser,
     )
     return (LegacyCustomerPersonalDataEraser(), WhatsAppPersonalDataEraser(),
-            SalesPersonalDataEraser())
+            SalesPersonalDataEraser(), CustomerOrderAddressEraser())
