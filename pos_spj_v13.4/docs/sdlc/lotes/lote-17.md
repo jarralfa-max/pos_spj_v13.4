@@ -10,7 +10,7 @@ de intents aprobados (sin spec/plan). Fecha: 2026-11-18.
 | SDLC-ASSET-004 | LISTO | `c11e013f` |
 | SDLC-ASSET-005 | LISTO | `d0ed62d7` |
 | SDLC-ASSET-006 | LISTO | `51229614` |
-| SDLC-ASSET-007 | pendiente | — |
+| SDLC-ASSET-007 | LISTO | `48add6e8` |
 
 ## SDLC-ASSET-001 — DESCARTADO por decisión
 Respuesta del responsable: «construir la capa de escritura» (no ocultar). El módulo sigue visible
@@ -37,6 +37,12 @@ Prueba: `tests/unit/assets/test_assets_route_permissions.py` (por ruta, usuario 
 Decisión «igual que Finanzas» = patrón de la 333: migración 415 siembra los 83 `ACTIVOS.*` en `system_owner` y `admin`;
 no crea roles de §82. Copia BD real: 83 por rol. Prueba: `tests/integration/test_asset_permissions_seed.py` (6; fallaban).
 
+## SDLC-ASSET-007 — LISTO
+`AssetScopeResolver` sobre `BranchScopeQueryService` (escape `ACTIVOS.ver.empresa`); niveles COMPANY / BRANCH / vacío.
+Todo método de consulta exige `scope`; tablero sin sucursal = sólo el alcance; OT/garantías/bajas por sucursal del activo.
+Presentador resuelve por permiso; sin resolvedor, vacío. Prueba: `tests/unit/assets/test_asset_scope_enforcement.py`
+(fallaba al importar) + guardia de §110 sin xfail. Pendiente: prueba de integración del resolvedor sobre esquema real.
+
 ## Migraciones
 
 - 415 `seed_asset_granular_permissions` (registrada; probada en memoria y sobre copia de la BD real).
@@ -46,3 +52,4 @@ no crea roles de §82. Copia BD real: 83 por rol. Prueba: `tests/integration/tes
 
 - ASSET-004: en bases existentes, ¿borrar las tablas legacy VACÍAS (hecho así) es aceptable? Las que tengan filas se conservan.
 - ASSET-006: «igual que Finanzas» se leyó como el patrón de la 333 (sólo `system_owner`/`admin`, sin roles de §82). ¿Se quieren además roles de §82 o gerente?
+- ASSET-007: OWN y REGION no se emiten (REGION cae en BRANCH vía jerarquía del resolvedor común); ASSIGNED llega con ASSET-016.
