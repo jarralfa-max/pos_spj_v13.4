@@ -6,8 +6,9 @@ promedio móvil propio sobre el ingreso en float, y la página de Pronóstico us
 para la misma semana. Ahora el tablero pide la serie `daily_revenue` al mismo
 `DemandPlanningService`; aquí sólo se adapta el resultado a la forma del tablero.
 
-Sin historial suficiente (`minimum_history_days` de la serie) el resultado dice
-`disponible=False` y el motivo, en vez de inventar una proyección.
+Si el motor no puede pronosticar (historial insuficiente, sin ventas para el
+backtest…) el resultado dice `disponible=False` y el motivo, en vez de inventar
+una proyección. Un fallo de la base sí es `AnalyticsQueryError`.
 """
 from __future__ import annotations
 
@@ -19,7 +20,7 @@ from backend.application.forecasting.services.demand_planning_factory import (
     build_demand_planning_service,
 )
 from backend.domain.analytics.exceptions import AnalyticsQueryError
-from backend.domain.forecasting.exceptions import InsufficientHistoryError
+from backend.domain.forecasting.exceptions import ForecastingDomainError
 from backend.infrastructure.db.sales_read_source import sales_source
 
 logger = logging.getLogger("spj.bi.forecast")
@@ -49,7 +50,9 @@ class BiForecastQueryService:
                     branch_id=branch_id or None, horizon_days=int(horizon_days),
                     as_of=date.today())
                 self._cache[key] = (result.points, "")
-            except InsufficientHistoryError as exc:
+            except ForecastingDomainError as exc:
+                # Sin historial suficiente, sin ventas para el backtest, etc.: no
+                # hay pronóstico, y el tablero lo dice. No es un fallo de consulta.
                 self._cache[key] = ((), str(exc))
             except Exception as exc:  # noqa: BLE001 - se informa como error de consulta
                 logger.warning("forecast_daily_revenue: %s", exc)

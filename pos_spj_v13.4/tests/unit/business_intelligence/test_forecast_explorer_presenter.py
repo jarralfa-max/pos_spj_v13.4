@@ -88,6 +88,9 @@ def conn():
         "purchasable INTEGER, producible INTEGER, internal_only INTEGER, "
         "lifecycle_status TEXT)")
     connection.execute("CREATE TABLE sucursales (id TEXT PRIMARY KEY, nombre TEXT, activa INTEGER)")
+    # filtros de BI: catálogos que `filter_options` consulta (SDLC-BI-002)
+    connection.execute("CREATE TABLE product_categories (id TEXT PRIMARY KEY, name TEXT, active INTEGER)")
+    connection.execute("ALTER TABLE ventas ADD COLUMN forma_pago TEXT")
     create_forecasting_schema(connection)
     yield connection
     connection.close()

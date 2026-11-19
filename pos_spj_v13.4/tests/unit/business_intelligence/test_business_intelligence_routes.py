@@ -30,7 +30,7 @@ def test_executive_route_without_connection_also_falls_back_to_placeholder(qapp)
     assert isinstance(page, BusinessIntelligencePlaceholderPage)
 
 
-def test_only_production_stays_a_placeholder_with_a_connection(qapp):
+def test_only_production_stays_a_placeholder_with_a_connection(qapp, migrated_conn):
     """Eran tres; queda una.
 
     Esta prueba fijaba que Produccion, Precios y Sucursales siguieran vacias
@@ -45,8 +45,7 @@ def test_only_production_stays_a_placeholder_with_a_connection(qapp):
     `QueryFilters` en vez de `DashboardFilters`, asi que conectarlo es adaptar
     un contrato, no anadir una clave.
     """
-    import sqlite3
-    conn = sqlite3.connect(":memory:")
+    conn = migrated_conn  # SDLC-BI-002: sin esquema, una consulta es un error
     try:
         assert isinstance(build_page("bi_production", conn, access=BiAccess.permissive_for_tests()),
                           BusinessIntelligencePlaceholderPage)
