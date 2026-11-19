@@ -89,10 +89,24 @@ class LossInventoryIntegrationService:
         if not self._repository.has_posting_request(case["id"]):
             raise LossInvariantError("El posteo requiere una solicitud previa")
         classification = LossClassificationCode(case["classification"])
-        available_location = self._repository.get_available_location(case["warehouse_id"])
-        if not available_location:
+        # SDLC-INV-003: la ubicación sale de la regla única de Inventario.
+        resolve = getattr(self._repository, "resolve_location", None)
+        available_location = (None if resolve is not None
+                              else self._repository.get_available_location(case["warehouse_id"]))
+        if resolve is None and not available_location:
             raise LossInvariantError(
                 "El almacén no tiene una ubicación técnica AVAILABLE configurada")
+
+        def _location(row):
+            if row.get("location_id"):
+                return row["location_id"]
+            if resolve is None:
+                return available_location
+            try:
+                return resolve(product_id=row["product_id"], branch_id=case["branch_id"],
+                               warehouse_id=case["warehouse_id"], lot_id=row["lot_id"])
+            except Exception as exc:  # almacén sin ubicación configurada
+                raise LossInvariantError(str(exc)) from exc
         movement = InventoryMovement.create(
             movement_type=_MOVEMENT_TYPE.get(classification, MovementType.WASTE),
             branch_id=case["branch_id"], warehouse_id=case["warehouse_id"],
@@ -102,7 +116,7 @@ class LossInventoryIntegrationService:
             lines=[InventoryMovementLine.create(
                 product_id=row["product_id"], lot_id=row["lot_id"],
                 quantity=row["quantity"], weight=row["weight"], unit=row["unit"],
-                from_location_id=row.get("location_id") or available_location,
+                from_location_id=_location(row),
                 from_status=InventoryStatus.AVAILABLE,
                 reason_code=classification.value,
             ) for row in self._repository.get_lines(case["id"])])

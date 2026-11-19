@@ -66,6 +66,17 @@ class LossInventoryRepository:
             "ORDER BY valuation_version DESC LIMIT 1", (case_id,)).fetchone()
         return (str(row[0]), str(row[1])) if row else None
 
+    def resolve_location(self, *, product_id: str, branch_id: str, warehouse_id: str,
+                         lot_id: str | None = None) -> str:
+        """SDLC-INV-003: la regla única de Inventario (antes, siempre la ubicación
+        técnica AVAILABLE aunque el producto estuviera en otra)."""
+        from backend.application.inventory.queries.stock_location_resolver import (
+            StockLocationResolver,
+        )
+        return StockLocationResolver(self._db).resolve(
+            product_id=product_id, branch_id=branch_id, warehouse_id=warehouse_id,
+            lot_id=lot_id)
+
     def has_posting_request(self, case_id: str) -> bool:
         return self._db.execute(
             "SELECT 1 FROM loss_outbox WHERE aggregate_id=? "

@@ -24,6 +24,9 @@ writes. Idempotent by event_id.
 
 from __future__ import annotations
 
+from backend.application.inventory.queries.stock_location_resolver import (
+    StockLocationResolver,
+)
 from backend.application.event_handlers.inventory.purchase_receipt_handler import (
     PurchaseReceiptHandler,
 )
@@ -51,11 +54,19 @@ class CanonicalPurchaseStockEntryHandler(PurchaseReceiptHandler):
                        or str(payload.get("event_id") or "")[:8])
         mapped = dict(payload)
         mapped["branch_id"] = branch
-        mapped.setdefault("warehouse_id", branch)
+        # SDLC-INV-003: ni el almacén ni la ubicación son la sucursal. El almacén
+        # es el del evento o el único de compra; la ubicación, la regla única.
+        resolver = StockLocationResolver(self._conn)
+        warehouse = resolver.receiving_warehouse(
+            branch, str(payload.get("warehouse_id") or "").strip() or None)
+        mapped["warehouse_id"] = warehouse
         lines = []
         for ln in payload.get("lines") or []:
             line = dict(ln)
-            line.setdefault("to_location_id", branch)
+            if not (line.get("to_location_id") or line.get("location_id")):
+                line["to_location_id"] = resolver.resolve(
+                    product_id=str(line.get("product_id") or ""), branch_id=branch,
+                    warehouse_id=warehouse)
             # Derive lot_code for lot-tracked lines so the inherited _ensure_lot
             # creates a canonical inventory_lots lot (legacy parity).
             if (not line.get("lot_code") and not line.get("lot_id")

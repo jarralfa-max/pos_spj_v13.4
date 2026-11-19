@@ -82,11 +82,18 @@ def _evaluate(uow, adjustment, actor_user_id) -> LimitDecision:
 
 
 def _post_deltas(uow, adjustment, *, base_op, actor_user_id, invert=False) -> None:
+    from backend.application.inventory.queries.stock_location_resolver import (
+        StockLocationResolver,
+    )
+    resolver = StockLocationResolver(uow.connection)
     pos, neg = [], []
     for line in adjustment.lines:
         q = line.quantity_delta * (-1 if invert else 1)
         w = line.weight_delta * (-1 if invert else 1)
-        loc = line.location_id or adjustment.warehouse_id
+        # SDLC-INV-003: sin ubicación, la regla única (nunca el id del almacén).
+        loc = resolver.resolve(product_id=line.product_id, branch_id=adjustment.branch_id,
+                               warehouse_id=adjustment.warehouse_id,
+                               location_id=line.location_id, lot_id=line.lot_id)
         direction = q if q != 0 else w
         ml = InventoryMovementLine.create(
             product_id=line.product_id, quantity=abs(q), weight=abs(w), lot_id=line.lot_id,
