@@ -10,7 +10,7 @@ Orden: SDLC-INV-001, SDLC-LOSS-001, SDLC-PROC-002, SDLC-TRF-001, SDLC-TRF-003, S
 | SDLC-PROC-002 | LISTO | `8b470aa9`, `64a29a8f` |
 | SDLC-TRF-001 | LISTO | `c8ce16f5` |
 | SDLC-TRF-003 | LISTO parcial (sin movimiento interno) | `2ea64e09` |
-| SDLC-INV-003 | BLOQUEADO | — |
+| SDLC-INV-003 | LISTO | `aa0447c8` |
 
 Migraciones: **396** (`396_losses_approval_threshold`, sólo catálogo gobernado). Registrada en `engine.py` y
 `MIGRATION_LOG.md`; probada con el motor sobre base en memoria, no sobre copia de la base real.
@@ -114,3 +114,11 @@ Migraciones: **396** (`396_losses_approval_threshold`, sólo catálogo gobernado
   `LossDispositionService` → `LossesInventoryGateway.dispose_quarantine` → `DisposeQuarantineUseCase`.
   Prueba: `tests/integration/inventory/test_sdlc_inv001_quarantine_disposal_only_losses.py` (4). INV-001 → LISTO.
 - **SDLC-INV-003** — «No hay datos, estamos en fase de desarrollo»: sin migración de saldos; sólo resolvedor único.
+- **SDLC-INV-003** aplicado → `aa0447c8`: `StockLocationResolver.resolve` (explícita → la del lote → la de más
+  existencia DISPONIBLE en el almacén → técnica AVAILABLE) y `receiving_warehouse` (almacén de compra del evento
+  o el único marcado para compra). Adoptado en compra, ajuste, cuarentena (entrar/liberar/disponer), inspección
+  de recepción, venta sin existencia, devolución sin origen y merma; transferencias y producción ya lo usaban.
+  Prueba: `tests/integration/inventory/test_sdlc_inv003_single_location_resolver.py` (7). INV-003 → LISTO.
+  Decisiones a confirmar: (1) con lote gana la ubicación del lote, si no la de más existencia; (2) compra sin
+  almacén → único almacén con `allow_purchase_receipt`, varios o ninguno → error (antes caía en la sucursal);
+  (3) una sucursal sin almacén de venta conserva la convención anterior (almacén = sucursal) en ventas.
