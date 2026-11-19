@@ -48,6 +48,17 @@ Presentador resuelve por permiso; sin resolvedor, vacío. Prueba: `tests/unit/as
 - 415 `seed_asset_granular_permissions` (registrada; probada en memoria y sobre copia de la BD real).
 - 414 `retire_legacy_asset_tables` (registrada en `engine.py`; probada en memoria y sobre copia de la BD real).
 
+## Resultados
+
+- `python -m compileall -q .`: sin errores.
+- `tests/unit/assets tests/unit/security tests/unit/shell tests/integration/security tests/integration/shell`
+  + 3 pruebas de integración de Activos + `tests/ui/test_route_sidebar_icons.py`: **1018 passed**.
+- Preexistentes (comprobados sobre la base `a6ae261a`, no en `known_failures.txt`):
+  `tests/integration/test_uuid_cutover_full_schema.py::test_full_schema_cut_is_referentially_sound`
+  (`bi_branch_ranking: pk column 'id' not found`) y 2 de `tests/test_fase3_plan_cuentas.py`
+  (`TestMigracion060…::test_unique_activo_periodo`, `test_insert_basico`: insertan sin `id`).
+- `tests/architecture` por archivo: en curso.
+
 ## Decisiones a confirmar
 
 - ASSET-004: en bases existentes, ¿borrar las tablas legacy VACÍAS (hecho así) es aceptable? Las que tengan filas se conservan.
