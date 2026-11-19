@@ -157,7 +157,12 @@ class ValidateAndReserveCouponUseCase(_CommercialInstrumentBaseUseCase):
                         f"El cupón {code} está asignado a otro cliente"),
                     operation_id=operation_id)
             if now_iso is not None and definition is not None and definition.valid_to is not None:
-                if now_iso > definition.valid_to:
+                from backend.application.commercial_instruments.coupon_clock import local_now
+                from backend.domain.commercial_instruments.policies.coupon_validity_policy import (
+                    is_expired,
+                )
+                if is_expired(definition.valid_to,
+                              local_now(uow.connection, actor_branch_id, at=now_iso)):
                     return fail_from_domain_error(
                         CouponExpiredError(f"El cupón {code} ya venció"),
                         operation_id=operation_id)
@@ -274,14 +279,18 @@ class ExpireCouponsUseCase(_CommercialInstrumentBaseUseCase):
 
         with CommercialInstrumentsUnitOfWork(connection) as uow:
             expired_ids: list[str] = []
-            # SDLC-LOY-001: misma regla que el POS (`customer_benefits_query`):
-            # se compara con la precisión de `valid_to`, así un cupón «válido
-            # hasta» una fecha sirve todo ese día.
+            # SDLC-LOY-001 (decisión 2026-11-19): la misma regla que el POS, en
+            # hora LOCAL del negocio (`CouponValidityPolicy`); un cupón «válido
+            # hasta» una fecha sirve todo ese día local.
+            from backend.application.commercial_instruments.coupon_clock import local_now
+            from backend.domain.commercial_instruments.policies.coupon_validity_policy import (
+                is_expired,
+            )
+            now = local_now(uow.connection, at=now_iso)
             rows = uow.connection.execute(
-                "SELECT id FROM coupon_definitions WHERE valid_to IS NOT NULL"
-                " AND valid_to <> '' AND valid_to < substr(?, 1, length(valid_to))",
-                (now_iso,)).fetchall()
-            expired_definition_ids = [row[0] for row in rows]
+                "SELECT id, valid_to FROM coupon_definitions WHERE valid_to IS NOT NULL"
+                " AND valid_to <> ''").fetchall()
+            expired_definition_ids = [row[0] for row in rows if is_expired(row[1], now)]
             for instance in uow.coupon_instances.list_expirable(
                     definition_ids=expired_definition_ids, limit=limit):
                 instance.expire()
