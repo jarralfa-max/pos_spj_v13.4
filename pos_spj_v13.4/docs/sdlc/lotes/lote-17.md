@@ -8,7 +8,7 @@ de intents aprobados (sin spec/plan). Fecha: 2026-11-18.
 | SDLC-ASSET-001 | DESCARTADO (decisión) | — |
 | SDLC-ASSET-002 | LISTO | `c99c50ac` |
 | SDLC-ASSET-004 | LISTO | `c11e013f` |
-| SDLC-ASSET-005 | pendiente | — |
+| SDLC-ASSET-005 | LISTO | `d0ed62d7` |
 | SDLC-ASSET-006 | pendiente | — |
 | SDLC-ASSET-007 | pendiente | — |
 
@@ -28,6 +28,10 @@ Copia de la BD real: 0 filas en las seis tablas. Migración 414: borra las vací
 (decisión: al EAM cuando exista, ASSET-010). m000/060 sin reescribir. MIGRATION_LOG corregido.
 Prueba: `tests/integration/test_asset_legacy_tables_retired.py` (3 de 4 fallaban). Se ajustaron 2 pruebas de
 `test_clean_birth_guardrails.py` que fijaban la existencia de esas tablas.
+
+## SDLC-ASSET-005 — LISTO
+`visible_routes(capabilities, can)` exige el permiso propio de cada ruta (contrato de CRM) y el workspace pasa `presenter.can`.
+Prueba: `tests/unit/assets/test_assets_route_permissions.py` (por ruta, usuario sólo con `ACTIVOS.ver`; 39 fallaban).
 
 ## Migraciones
 
