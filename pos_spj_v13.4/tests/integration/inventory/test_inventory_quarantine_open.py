@@ -272,14 +272,16 @@ class TestOpenQuarantineWithRealLocation:
         PostInventoryMovementUseCase().execute(conn, mv, actor_user_id="u1")
         return wid, lid
 
-    def test_without_location_id_fails_when_stock_lives_elsewhere(self, conn):
+    def test_without_location_id_finds_where_the_stock_lives(self, conn):
+        """CAMBIADA por SDLC-INV-003: sin ``location_id`` ya no cae al id del
+        almacén (y fallaba por negativo); el resolvedor único encuentra la
+        ubicación que guarda la existencia."""
         wid, _lid = self._stock_at_real_location(conn)
         pres = _presenter(conn)
         ok, message, _ = pres.open_quarantine(
             product_id="p1", reason="QUALITY_FAILURE", quantity=Decimal("2"),
-            warehouse_id=wid)  # sin location_id: cae al almacén completo, no ahí
-        assert not ok
-        assert "negativo" in message.lower()
+            warehouse_id=wid)
+        assert ok, message
 
     def test_with_location_id_finds_the_real_balance(self, conn):
         wid, lid = self._stock_at_real_location(conn)
