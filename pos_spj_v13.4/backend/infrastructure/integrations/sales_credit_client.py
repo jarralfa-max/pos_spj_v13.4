@@ -49,6 +49,7 @@ from backend.application.use_cases.finance.register_sale_credit_charge_use_case 
     RegisterSaleCreditChargeUseCase,
     VoidSaleCreditChargeUseCase,
 )
+from backend.shared.ids import derived_uuidv7
 
 
 class SalesCreditClient:
@@ -75,7 +76,7 @@ class SalesCreditClient:
         result = CheckCreditSaleEligibilityUseCase(self._authorization).execute(
             self._connection, actor_user_id=self._actor_user_id, customer_id=customer_id,
             amount=Decimal(str(amount)),
-            operation_id=f"{customer_id}:credit-check:{amount}",
+            operation_id=derived_uuidv7(customer_id, f"credit-check:{amount}"),
         )
         if result.success:
             return True, ""

@@ -61,6 +61,7 @@ from backend.infrastructure.db.repositories.inventory.inventory_ledger_repositor
 from backend.infrastructure.db.repositories.inventory.reservation_repository import (
     ReservationRepository,
 )
+from backend.shared.ids import derived_uuidv7
 
 _SOURCE_MODULE = "orders_delivery"
 
@@ -117,7 +118,7 @@ class OrdersDeliveryInventoryClient:
         for reservation in self._active_reservations(reservation_handle):
             result = use_case.execute(
                 self._connection, reservation_id=reservation.id,
-                operation_id=f"{operation_id}:{reservation.id}",
+                operation_id=derived_uuidv7(operation_id, f"{reservation.id}"),
                 actor_user_id=actor_user_id, reason=reason,
                 owns_transaction=owns_transaction)
             if not result.success:
@@ -164,7 +165,8 @@ class OrdersDeliveryInventoryClient:
             self._post(
                 MovementType.SALE_ISSUE, lineas, source_document_type="CUSTOMER_ORDER",
                 document_id=order.id, warehouse_id=self.warehouse_id,
-                operation_id=f"{order.id}:order-issue:{self._issue_count(order.id) + 1}",
+                operation_id=derived_uuidv7(
+                    order.id, f"order-issue:{self._issue_count(order.id) + 1}"),
                 actor_user_id=actor_user_id)
         self._fulfill(cumplir, operation_id=operation_id, actor_user_id=actor_user_id)
         release = integration_use_case(
@@ -172,7 +174,7 @@ class OrdersDeliveryInventoryClient:
         for reserva in soltar:
             result = release.execute(
                 self._connection, reservation_id=reserva.id,
-                operation_id=f"{operation_id}:{reserva.id}", actor_user_id=actor_user_id,
+                operation_id=derived_uuidv7(operation_id, f"{reserva.id}"), actor_user_id=actor_user_id,
                 reason="La línea no salió como se reservó", owns_transaction=False)
             if not result.success:
                 raise OrderInventoryCommitFailedError(result.message)
@@ -216,7 +218,7 @@ class OrdersDeliveryInventoryClient:
         for reservation in reservations:
             result = use_case.execute(
                 self._connection, reservation_id=reservation.id,
-                operation_id=f"{operation_id}:{reservation.id}",
+                operation_id=derived_uuidv7(operation_id, f"{reservation.id}"),
                 actor_user_id=actor_user_id, owns_transaction=False)
             if not result.success:
                 raise OrderInventoryCommitFailedError(result.message)
@@ -243,7 +245,7 @@ class OrdersDeliveryInventoryClient:
         self._post(
             MovementType.SALE_RETURN, lineas, source_document_type="CUSTOMER_ORDER_RETURN",
             document_id=order.id, warehouse_id=next(iter(fuera))[0],
-            operation_id=f"{operation_id}:order-return", actor_user_id=actor_user_id)
+            operation_id=derived_uuidv7(operation_id, "order-return"), actor_user_id=actor_user_id)
 
     # ── libro ────────────────────────────────────────────────────────────
     def _movements(self, order_id: str) -> list[tuple]:

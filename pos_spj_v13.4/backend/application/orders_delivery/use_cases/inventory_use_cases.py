@@ -35,6 +35,7 @@ from backend.infrastructure.db.repositories.orders_delivery.unit_of_work import 
 from backend.infrastructure.integrations.orders_delivery_inventory_client import (
     OrdersDeliveryInventoryClient,
 )
+from backend.shared.ids import derived_uuidv7
 
 
 class ReserveOrderInventoryUseCase(_OrdersDeliveryBaseUseCase):
@@ -55,7 +56,7 @@ class ReserveOrderInventoryUseCase(_OrdersDeliveryBaseUseCase):
             reserved: list[tuple] = []  # (line, reservation_id) — for compensation on failure
             try:
                 for line in order.lines:
-                    line_operation_id = f"{operation_id}-{line.id}"
+                    line_operation_id = derived_uuidv7(operation_id, f"{line.id}")
                     reservation_id = client.reserve_line(
                         product_id=line.product_id, quantity=line.requested_base_quantity(),
                         line_id=line.id, operation_id=line_operation_id,
@@ -67,7 +68,7 @@ class ReserveOrderInventoryUseCase(_OrdersDeliveryBaseUseCase):
                 for line, reservation_id in reserved:
                     try:
                         client.release(
-                            reservation_id, operation_id=f"{operation_id}-release-{line.id}",
+                            reservation_id, operation_id=derived_uuidv7(operation_id, f"release-{line.id}"),
                             actor_user_id=actor_user_id, reason="Compensación: reserva parcial fallida")
                     except OrdersDeliveryDomainError:
                         pass  # best-effort compensation; the failed reservation is reported below
@@ -112,7 +113,7 @@ class ReleaseOrderInventoryUseCase(_OrdersDeliveryBaseUseCase):
                         continue
                     client.release(
                         line.inventory_reservation_id,
-                        operation_id=f"{operation_id}-release-{line.id}",
+                        operation_id=derived_uuidv7(operation_id, f"release-{line.id}"),
                         actor_user_id=actor_user_id, reason=reason or "Liberación de reserva")
                     line.clear_reservation()
             except OrdersDeliveryDomainError as exc:

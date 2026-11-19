@@ -20,6 +20,7 @@ from backend.domain.inventory.enums import MovementStatus
 from backend.infrastructure.db.repositories.inventory.unit_of_work import (
     InventoryUnitOfWork,
 )
+from backend.shared.ids import derived_uuidv7
 
 logger = logging.getLogger("spj.inventory.goods_receipt_reversed")
 
@@ -58,7 +59,7 @@ class GoodsReceiptReversedHandler:
             ReverseInventoryMovementUseCase, "procurement", actor)
         result = uc.execute(
             self._conn, movement_id=target["id"],
-            operation_id=f"{operation_id}:reversal", actor_user_id=actor,
+            operation_id=derived_uuidv7(operation_id, "reversal"), actor_user_id=actor,
             reason=reason)
         if not result.success and result.error_code == "PERMISSION_DENIED":
             logger.error("goods receipt reversal %s DENEGADA: %s", operation_id,

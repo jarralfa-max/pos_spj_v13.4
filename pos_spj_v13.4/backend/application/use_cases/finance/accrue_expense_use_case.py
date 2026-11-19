@@ -39,6 +39,7 @@ from backend.domain.finance.value_objects.money import Money
 from backend.domain.finance.value_objects.posting_reference import PostingReference
 from backend.infrastructure.db.repositories.finance.unit_of_work import FinanceUnitOfWork
 from backend.shared.events.event_names import EventName
+from backend.shared.ids import derived_uuidv7
 
 
 def _load(uow: FinanceUnitOfWork, expense_request_id: str):
@@ -90,7 +91,7 @@ class AccrueExpenseUseCase:
                     currency_code=money.currency_code, document_number=document_reference,
                     issue_date=accrual_date, due_date=due_date, branch_id=request.branch_id,
                     source_module="finance", source_document_id=request.id,
-                    operation_id=f"{operation_id}:payable",
+                    operation_id=derived_uuidv7(operation_id, "payable"),
                     debit_nature=PurchaseDebitNature.OPERATING_EXPENSE)
                 payable_id = payable.id
                 profile = uow.posting_profiles.find_effective(

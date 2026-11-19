@@ -47,6 +47,7 @@ from backend.domain.sales.events import SaleEvents
 from backend.domain.sales.exceptions import SalesDomainError, SaleNotFoundError
 from backend.infrastructure.db.repositories.sales.unit_of_work import SalesUnitOfWork
 from backend.infrastructure.integrations.sales_cash_effects_client import SalesCashEffectsClient
+from backend.shared.ids import derived_uuidv7
 
 
 class _ReturnBaseUseCase(_SalesBaseUseCase):
@@ -276,6 +277,6 @@ class ReverseSaleUseCase(_ReturnBaseUseCase):
                 # Una identidad por LÍNEA: el movimiento es idempotente
                 # por operation_id, y con la del reverso entero sólo la
                 # primera línea regresaba al inventario.
-                operation_id=f"{operation_id}:{line.id}",
+                operation_id=derived_uuidv7(operation_id, f"{line.id}"),
                 actor_user_id=actor_user_id,
                 reason_code="SALE_REVERSAL", source_document_type="SALE_REVERSAL")

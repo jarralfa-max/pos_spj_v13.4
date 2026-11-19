@@ -46,6 +46,7 @@ from backend.domain.inventory.enums import (
     MovementType,
     TraceabilityLinkType,
 )
+from backend.shared.ids import derived_uuidv7
 
 logger = logging.getLogger("spj.inventory.production_execution")
 
@@ -112,7 +113,7 @@ class ProductionExecutionHandler:
                 reason_code=ln.get("reason_code")))
         if built:
             self._post_movement(MovementType.PRODUCTION_CONSUMPTION, built,
-                                operation_id=f"{operation_id}:consume", branch_id=branch_id,
+                                operation_id=derived_uuidv7(operation_id, "consume"), branch_id=branch_id,
                                 warehouse_id=warehouse_id, document_id=document_id, user=user)
         return lot_ids
 
@@ -146,7 +147,7 @@ class ProductionExecutionHandler:
                 reason_code=ln.get("output_type") or ln.get("reason_code")))
         if built:
             self._post_movement(MovementType.PRODUCTION_OUTPUT, built,
-                                operation_id=f"{operation_id}:output", branch_id=branch_id,
+                                operation_id=derived_uuidv7(operation_id, "output"), branch_id=branch_id,
                                 warehouse_id=warehouse_id, document_id=document_id, user=user)
         return lot_ids
 
@@ -155,7 +156,7 @@ class ProductionExecutionHandler:
         res = self._granted(self._lot, RegisterInventoryLotUseCase, user).execute(
             self._conn, product_id=product_id, lot_code=lot_code,
             origin_type=LotOrigin.PRODUCTION,
-            operation_id=f"{operation_id}:lot:{product_id}:{lot_code}", actor_user_id=user,
+            operation_id=derived_uuidv7(operation_id, f"lot:{product_id}:{lot_code}"), actor_user_id=user,
             production_lot_code=str(lot_code), origin_document_id=document_id or None,
             production_date=ln.get("production_date"),
             expiration_date=ln.get("expiration_date") or ln.get("expiration"),
@@ -171,7 +172,7 @@ class ProductionExecutionHandler:
                 self._granted(self._link, RegisterTraceabilityLinkUseCase, user).execute(
                     self._conn, parent_lot_id=parent, child_lot_id=child,
                     link_type=TraceabilityLinkType.PRODUCTION,
-                    operation_id=f"{operation_id}:link:{parent}:{child}",
+                    operation_id=derived_uuidv7(operation_id, f"link:{parent}:{child}"),
                     actor_user_id=user, source_document_type="PRODUCTION_ORDER",
                     source_document_id=document_id)
 
