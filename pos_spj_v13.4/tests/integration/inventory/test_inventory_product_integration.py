@@ -44,7 +44,6 @@ from backend.application.inventory.queries import (
     WeightQueryService,
 )
 from backend.application.inventory.use_cases import (
-    DisposeQuarantineUseCase,
     GenerateReplenishmentSuggestionsUseCase,
     PostInventoryMovementUseCase,
     QuarantineStockUseCase,
@@ -124,7 +123,6 @@ def _presenter(conn, **overrides):
         alert_query_factory=AlertQueryService,
         settings_query_factory=SettingsQueryService,
         release_quarantine_uc=ReleaseQuarantineUseCase(),
-        dispose_quarantine_uc=DisposeQuarantineUseCase(),
         open_quarantine_uc=QuarantineStockUseCase(),
         product_query_factory=ProductQueryService.from_connection,
         session_context=_Session(),

@@ -1,8 +1,9 @@
-"""Quarantine page (INV-25 / §31) — open quarantines + release/dispose (P0-B).
+"""Quarantine page (INV-25 / §31) — open quarantines + release (P0-B).
 
 Lists open quarantines (product, lot, reason, quantity, status) for the
 branch and lets the user act on the selected row: liberar (release, stock
-returns to AVAILABLE) or disponer (dispose, permanent issue — irreversible).
+returns to AVAILABLE). Dar de baja (disponer) NO se hace aquí: sólo Mermas
+puede dar de baja, porque valúa y asienta (SDLC-INV-001, decisión 2026-11-19).
 All values and mutations go through the presenter, which calls the real
 authorized use cases; this page has no SQL and no business logic — it only
 confirms intent and shows the result.
@@ -16,17 +17,13 @@ from frontend.desktop.components import (
     ColumnSpec,
     PageHeader,
     StandardTable,
-    create_danger_button,
     create_primary_button,
     create_secondary_button,
 )
 from frontend.desktop.components.dialogs import ConfirmationDialog, MessageDialog
 from frontend.desktop.components.icons import Icons
 from frontend.desktop.themes.tokens import Spacing
-from frontend.desktop.modules.inventory.dialogs import (
-    DisposeQuarantineDialog,
-    OpenQuarantineDialog,
-)
+from frontend.desktop.modules.inventory.dialogs import OpenQuarantineDialog
 
 
 class QuarantinePage(QWidget):
@@ -53,9 +50,6 @@ class QuarantinePage(QWidget):
         self.release_button = create_secondary_button(text="Liberar")
         self.release_button.clicked.connect(self._on_release)
         actions.addWidget(self.release_button)
-        self.dispose_button = create_danger_button(text="Disponer")
-        self.dispose_button.clicked.connect(self._on_dispose)
-        actions.addWidget(self.dispose_button)
         layout.addLayout(actions)
 
         self._table = StandardTable(columns=[
@@ -112,20 +106,6 @@ class QuarantinePage(QWidget):
         if dlg.exec_() != QDialog.Accepted:
             return
         ok, message, _ = self._presenter.release_quarantine(quarantine_id=qid)
-        (MessageDialog.information if ok else MessageDialog.warning)(
-            self, "Cuarentena", message)
-        if ok:
-            self.refresh()
-
-    def _on_dispose(self) -> None:
-        qid = self._selected_quarantine_id()
-        if qid is None:
-            return
-        dlg = DisposeQuarantineDialog(self)
-        if dlg.exec_() != QDialog.Accepted:
-            return
-        ok, message, _ = self._presenter.dispose_quarantine(
-            quarantine_id=qid, reason=dlg.reason())
         (MessageDialog.information if ok else MessageDialog.warning)(
             self, "Cuarentena", message)
         if ok:
