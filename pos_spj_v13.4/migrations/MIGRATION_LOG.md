@@ -5733,3 +5733,10 @@ Solo agrega; no renombra ni borra nada, y es idempotente.
   de vida con actor y motivo; índices por fingerprint y por estado).
 - Sólo agrega. Idempotente. Probada sobre bases en memoria/temporales, no sobre una copia de la base real.
 - Reversa: borrar ambas tablas, las definiciones `bi.*` y la versión 419 de `schema_migrations`.
+
+### 420 — esquema de RRHH y Proveedores sólo desde migraciones (2026-11-19, SDLC-CORE-003)
+
+- La UI (`build_hr_presenter`, `build_supplier_presenter`) dejó de ejecutar `create_hr_schema` /
+  `create_supplier_schema` al abrirse. Esta migración ejecuta esos mismos creadores idempotentes una
+  vez, para que una base existente quede con el esquema que antes completaba la vista.
+- Sólo agrega. Idempotente. Reversa: borrar la versión 420 de `schema_migrations`.

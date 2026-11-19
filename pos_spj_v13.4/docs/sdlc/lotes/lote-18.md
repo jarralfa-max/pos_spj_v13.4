@@ -8,7 +8,7 @@ de intents aprobados (sin spec/plan). Fecha: 2026-11-18.
 | SDLC-BI-002 | LISTO (suites en curso) | `f2e431ec` |
 | SDLC-BI-003 | LISTO (suites en curso) | `c09af380` |
 | SDLC-CORE-002 | LISTO parcial (suites en curso) | `77f15806` |
-| SDLC-CORE-003 | pendiente | — |
+| SDLC-CORE-003 | LISTO (suites en curso) | `09a3fe1d` |
 | SDLC-CORE-008 | pendiente | — |
 | SDLC-CORE-010 | pendiente | — |
 
@@ -34,6 +34,12 @@ de intents aprobados (sin spec/plan). Fecha: 2026-11-18.
 - Hecho: todos pasan a `derived_uuidv7(origen, etiqueta)` (ya existente en `backend/shared/ids.py`); lector y escritor de cada id usan la misma derivación (p. ej. `adjustment_use_cases.py` `:in/:out`). Sin lectura dual (no hay datos: decisión PAY-002/CRED-001).
 - Prueba: `tests/architecture/test_derived_operation_ids_are_uuids.py` (fallaba con 41 sitios).
 - Falta: validación en la columna/contrato (`inventory_ledger.operation_id`, `InventoryMovement.create`): ~50 fixtures de pruebas usan ids como `"seed"`/`"op-1"`; queda pendiente. Fuera de alcance: CRM/clientes (`automation_use_cases.py`, `convert_lead_use_case.py`…), no son dinero ni inventario.
+
+### SDLC-CORE-003 — LISTO (falta correr suites del módulo)
+- Seguía: `hr_routes.py:90,98` y `supplier_routes.py:45,52` ejecutaban DDL; `configuracion_routes.py` importaba 7 repositorios `Sqlite*` (9 imports de infraestructura).
+- Hecho: sin DDL en la UI; migración 420 re-ejecuta `create_hr_schema`/`create_supplier_schema` (idempotentes) para que bases viejas y nuevas queden igual; `backend/infrastructure/desktop/configuracion_factory.py` compone los repositorios (Configuración 9 → 3).
+- Prueba: `tests/architecture/test_frontend_infrastructure_imports_ratchet.py` (2; fallaban ambas). Línea base por archivo: 22 archivos / 60 importaciones (antes 66).
+- Hallazgo fuera de alcance (va al backlog): `configuracion_routes.py` importa `ReplicationConflictQuery`/`ResolveReplicationConflictUseCase` pero ya no los pasa al presenter (se perdió en un merge el cableado de `f6e725f2`, SDLC-SYNC-002): la pantalla de conflictos recibe `None`. La fábrica ya expone `replication_conflict_uow` para recablearlo.
 
 ## Líneas borradas de `tests/known_failures.txt`
 
