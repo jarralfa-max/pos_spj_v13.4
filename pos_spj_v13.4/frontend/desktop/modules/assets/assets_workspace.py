@@ -94,7 +94,9 @@ class AssetsWorkspace(QWidget):
                 page_index += 1
 
     def _visible_grouped_routes(self) -> list[tuple[str, list]]:
-        return grouped_routes(visible_routes(self._presenter.capabilities()))
+        can = getattr(self._presenter, "can", None)
+        return grouped_routes(visible_routes(self._presenter.capabilities(),
+                                             can if callable(can) else None))
 
     def _wrap_page(self, route_id: str, label: str, tooltip: str) -> QWidget:
         page = QFrame(self)
