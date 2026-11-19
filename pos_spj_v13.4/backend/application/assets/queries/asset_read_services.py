@@ -6,6 +6,12 @@ infrastructure phase that builds real repositories automatically makes these
 usable end-to-end; a real implementation of ``AssetRepositoryPort.
 list_by_branch`` is also free to internally JOIN against categories/locations
 for efficiency, the N+1 lookups here are an interim shape, not a contract.
+
+SDLC-ASSET-007: every public method takes a mandatory ``scope``
+(``AssetDataScope``, from ``AssetScopeResolver``) and never returns rows outside
+it. An empty scope returns nothing (fail closed). Services whose rows only
+carry ``asset_id`` resolve the branch through an optional ``assets`` port; a
+branch scope without that port returns nothing.
 """
 
 from __future__ import annotations
@@ -19,6 +25,12 @@ from backend.domain.assets.repository_ports import (
     AssetRepositoryPort,
     AssetWarrantyRepositoryPort,
     MaintenanceWorkOrderRepositoryPort,
+)
+from backend.application.assets.scopes import (
+    AssetDataScope,
+    is_unrestricted,
+    scope_branch_ids,
+    scope_covers_branch,
 )
 from backend.application.assets.queries.dto import (
     AssetDashboardKPIsDTO,
@@ -43,6 +55,25 @@ def _asset_to_summary(asset, categories: AssetCategoryRepositoryPort,
     )
 
 
+def _scoped_assets(assets: AssetRepositoryPort, scope: AssetDataScope) -> list:
+    if is_unrestricted(scope):
+        return list(assets.list_all())
+    items: list = []
+    for branch_id in scope_branch_ids(scope):
+        items.extend(assets.list_by_branch(branch_id))
+    return items
+
+
+def _asset_visible(assets: AssetRepositoryPort | None, scope: AssetDataScope,
+                   asset_id: str) -> bool:
+    if is_unrestricted(scope):
+        return True
+    if assets is None or not scope_branch_ids(scope):
+        return False
+    asset = assets.get(asset_id)
+    return asset is not None and scope_covers_branch(scope, asset.current_branch_id)
+
+
 class AssetDirectoryQueryService:
     def __init__(self, assets: AssetRepositoryPort, categories: AssetCategoryRepositoryPort,
                  locations: AssetLocationRepositoryPort) -> None:
@@ -50,13 +81,15 @@ class AssetDirectoryQueryService:
         self._categories = categories
         self._locations = locations
 
-    def list_by_branch(self, branch_id: str) -> list[AssetSummaryDTO]:
+    def list_by_branch(self, branch_id: str, *, scope: AssetDataScope) -> list[AssetSummaryDTO]:
+        if not scope_covers_branch(scope, branch_id):
+            return []
         return [_asset_to_summary(a, self._categories, self._locations)
                 for a in self._assets.list_by_branch(branch_id)]
 
-    def list_all(self) -> list[AssetSummaryDTO]:
+    def list_all(self, *, scope: AssetDataScope) -> list[AssetSummaryDTO]:
         return [_asset_to_summary(a, self._categories, self._locations)
-                for a in self._assets.list_all()]
+                for a in _scoped_assets(self._assets, scope)]
 
 
 class AssetDetailQueryService:
@@ -68,9 +101,9 @@ class AssetDetailQueryService:
         self._locations = locations
         self._assignments = assignments
 
-    def get(self, asset_id: str) -> AssetDetailDTO | None:
+    def get(self, asset_id: str, *, scope: AssetDataScope) -> AssetDetailDTO | None:
         asset = self._assets.get(asset_id)
-        if asset is None:
+        if asset is None or not scope_covers_branch(scope, asset.current_branch_id):
             return None
         summary = _asset_to_summary(asset, self._categories, self._locations)
         active_assignment = self._assignments.get_active_for_asset(asset_id)
@@ -85,8 +118,13 @@ class AssetDashboardQueryService:
     def __init__(self, assets: AssetRepositoryPort) -> None:
         self._assets = assets
 
-    def kpis(self, *, branch_id: str | None = None) -> AssetDashboardKPIsDTO:
-        items = self._assets.list_by_branch(branch_id) if branch_id else self._assets.list_all()
+    def kpis(self, *, branch_id: str | None = None,
+             scope: AssetDataScope) -> AssetDashboardKPIsDTO:
+        if branch_id:
+            items = (self._assets.list_by_branch(branch_id)
+                     if scope_covers_branch(scope, branch_id) else [])
+        else:
+            items = _scoped_assets(self._assets, scope)
         return AssetDashboardKPIsDTO(
             total_assets=len(items),
             available=sum(1 for a in items if a.status is AssetStatus.AVAILABLE),
@@ -97,8 +135,10 @@ class AssetDashboardQueryService:
 
 
 class MaintenanceWorkOrderQueryService:
-    def __init__(self, work_orders: MaintenanceWorkOrderRepositoryPort) -> None:
+    def __init__(self, work_orders: MaintenanceWorkOrderRepositoryPort, *,
+                 assets: AssetRepositoryPort | None = None) -> None:
         self._work_orders = work_orders
+        self._assets = assets
 
     def _to_summary(self, wo) -> MaintenanceWorkOrderSummaryDTO:
         return MaintenanceWorkOrderSummaryDTO(
@@ -106,35 +146,51 @@ class MaintenanceWorkOrderQueryService:
             status=wo.status.value, priority=wo.priority, scheduled_at=wo.scheduled_at,
         )
 
-    def list_open_for_asset(self, asset_id: str) -> list[MaintenanceWorkOrderSummaryDTO]:
-        return [self._to_summary(wo) for wo in self._work_orders.list_open_for_asset(asset_id)]
+    def _visible(self, items, scope: AssetDataScope) -> list[MaintenanceWorkOrderSummaryDTO]:
+        return [self._to_summary(wo) for wo in items
+                if _asset_visible(self._assets, scope, wo.asset_id)]
 
-    def list_by_status(self, status: str) -> list[MaintenanceWorkOrderSummaryDTO]:
-        return [self._to_summary(wo) for wo in self._work_orders.list_by_status(status)]
+    def list_open_for_asset(self, asset_id: str, *,
+                            scope: AssetDataScope) -> list[MaintenanceWorkOrderSummaryDTO]:
+        return self._visible(self._work_orders.list_open_for_asset(asset_id), scope)
 
-    def list_all_open(self, *, branch_id: str | None = None) -> list[MaintenanceWorkOrderSummaryDTO]:
-        return [self._to_summary(wo) for wo in self._work_orders.list_all_open(branch_id=branch_id)]
+    def list_by_status(self, status: str, *,
+                       scope: AssetDataScope) -> list[MaintenanceWorkOrderSummaryDTO]:
+        return self._visible(self._work_orders.list_by_status(status), scope)
+
+    def list_all_open(self, *, branch_id: str | None = None,
+                      scope: AssetDataScope) -> list[MaintenanceWorkOrderSummaryDTO]:
+        if branch_id and not scope_covers_branch(scope, branch_id):
+            return []
+        return self._visible(self._work_orders.list_all_open(branch_id=branch_id), scope)
 
 
 class AssetWarrantyQueryService:
-    def __init__(self, warranties: AssetWarrantyRepositoryPort) -> None:
+    def __init__(self, warranties: AssetWarrantyRepositoryPort, *,
+                 assets: AssetRepositoryPort | None = None) -> None:
         self._warranties = warranties
+        self._assets = assets
 
-    def list_expiring(self, *, within_days: int = 30) -> list[WarrantyAlertDTO]:
+    def list_expiring(self, *, within_days: int = 30,
+                      scope: AssetDataScope) -> list[WarrantyAlertDTO]:
         return [
             WarrantyAlertDTO(id=w.id, asset_id=w.asset_id, provider_id=w.provider_id,
                              expires_at=w.expires_at, status=w.status)
             for w in self._warranties.list_expiring(within_days=within_days)
+            if _asset_visible(self._assets, scope, w.asset_id)
         ]
 
 
 class AssetDisposalQueryService:
-    def __init__(self, requests: AssetDisposalRequestRepositoryPort) -> None:
+    def __init__(self, requests: AssetDisposalRequestRepositoryPort, *,
+                 assets: AssetRepositoryPort | None = None) -> None:
         self._requests = requests
+        self._assets = assets
 
-    def list_pending_review(self) -> list[DisposalRequestSummaryDTO]:
+    def list_pending_review(self, *, scope: AssetDataScope) -> list[DisposalRequestSummaryDTO]:
         return [
             DisposalRequestSummaryDTO(id=r.id, asset_id=r.asset_id, reason=r.reason,
                                       status=r.status, requested_by=r.requested_by)
             for r in self._requests.list_pending_review()
+            if _asset_visible(self._assets, scope, r.asset_id)
         ]

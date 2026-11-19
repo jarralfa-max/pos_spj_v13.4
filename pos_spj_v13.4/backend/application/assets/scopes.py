@@ -41,6 +41,31 @@ class AssetDataScope:
     custodian_user_id: str | None = None
 
 
+#: Alcance vacío: ninguna sucursal. Es lo que se usa cuando no se puede
+#: resolver (sin usuario, sin permiso, sin resolvedor): fallar cerrado.
+NO_ASSET_SCOPE = AssetDataScope(level=AssetScopeLevel.BRANCH, branch_ids=())
+
+_UNRESTRICTED = frozenset({AssetScopeLevel.COMPANY, AssetScopeLevel.ALL})
+_BY_BRANCH = frozenset({AssetScopeLevel.BRANCH, AssetScopeLevel.REGION})
+
+
+def is_unrestricted(scope: AssetDataScope) -> bool:
+    """COMPANY/ALL: sin filtro de sucursal."""
+    return scope.level in _UNRESTRICTED
+
+
+def scope_branch_ids(scope: AssetDataScope) -> tuple[str, ...]:
+    """Sucursales que cubre un alcance por sucursal; vacío para OWN/ASSIGNED
+    (aún no se aplican: ASSIGNED llega con SDLC-ASSET-016) y para el vacío."""
+    return tuple(scope.branch_ids) if scope.level in _BY_BRANCH else ()
+
+
+def scope_covers_branch(scope: AssetDataScope, branch_id: str | None) -> bool:
+    if is_unrestricted(scope):
+        return True
+    return bool(branch_id) and branch_id in scope_branch_ids(scope)
+
+
 class AssetDataScopeResolver(Protocol):
     """Resolves the data scope a user is authorized to see for a given
     permission code. Concrete implementation lands with the QueryServices
