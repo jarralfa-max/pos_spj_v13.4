@@ -136,4 +136,12 @@ Todas las corridas son sobre `e75abf6d`, el último commit de código.
     - Que el valor por defecto `America/Mexico_City` sea el correcto.
     - El barrido no es por sucursal y usa la zona de la empresa: si dos sucursales tienen zonas distintas, la caducidad sigue la de la empresa.
   - Pruebas: `tests/integration/loyalty/test_sdlc_loy_001_coupon_expiry.py` (cupón «válido hasta hoy» a las 19:00 locales, en el barrido y en el POS; fallaban antes del arreglo).
+- **CxC del fusionado al superviviente** — `faad9b02`. «Sí».
+  - El nuevo `TransferCustomerReceivablesUseCase` (Finanzas) cambia el cliente de cada CxC abierta y de su documento financiero.
+  - Registra una póliza balanceada por CxC: Dr Clientes (superviviente) / Cr Clientes (fusionado), en la misma cuenta de clientes del perfil SALE.
+  - El mayor distingue al cliente por la dimensión `customer_id` del renglón, no por subcuenta: el saldo total de la cuenta no cambia, solo su reparto por cliente.
+  - Queda `RECEIVABLE_TRANSFERRED` en la auditoría de Finanzas. Después, el perfil de crédito del fusionado se cierra.
+  - Si Finanzas no puede asentar (sin catálogo o sin perfil), la fusión se rechaza completa.
+  - Nota: `finance_service.registrar_asiento()` y `financial_event_log`, que cita CLAUDE.md, no existen en `backend/`; la vía canónica es `PostingEngine` + la auditoría de Finanzas, igual que el castigo de CxC.
+  - Pruebas: `test_sdlc_crm_001_merge_credit_loyalty.py::TestCredit` (saldo 300; falló antes del arreglo) y el rechazo sin catálogo. `test_audit_d9f2bca_coherence.py::test_survivor_counts_the_merged_customers_debt` ahora siembra el catálogo, como la app al abrir.
 
