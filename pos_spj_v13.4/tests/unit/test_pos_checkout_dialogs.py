@@ -97,7 +97,10 @@ def _pasos(p, nombre):
 
 
 def test_reintentar_el_cobro_no_duplica_pagos(app, monkeypatch):
-    monkeypatch.setattr(QtWidgets.MessageDialog, "warning", lambda *a, **k: None)
+    # SDLC-CORE-010: el diálogo avisa con el MessageDialog del sistema de diseño
+    # (reemplazó a QMessageBox); se silencia ése, no un atributo inexistente de Qt.
+    from frontend.desktop.modules.sales_pos.dialogs import payment_dialog
+    monkeypatch.setattr(payment_dialog.MessageDialog, "warning", lambda *a, **k: None)
     p = _Presentador([_fail("NO_OPEN_CASH_SHIFT"), _ok()])
     d = _pago(p)
 
