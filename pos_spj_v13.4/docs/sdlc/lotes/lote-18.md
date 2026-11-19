@@ -6,7 +6,7 @@ de intents aprobados (sin spec/plan). Fecha: 2026-11-18.
 | Ítem | Estado | Commit |
 |------|--------|--------|
 | SDLC-BI-002 | LISTO (suites en curso) | `f2e431ec` |
-| SDLC-BI-003 | pendiente | — |
+| SDLC-BI-003 | LISTO (suites en curso) | `c09af380` |
 | SDLC-CORE-002 | pendiente | — |
 | SDLC-CORE-003 | pendiente | — |
 | SDLC-CORE-008 | pendiente | — |
@@ -22,6 +22,12 @@ de intents aprobados (sin spec/plan). Fecha: 2026-11-18.
 - Se deja el `try` de `_stock_source` (elige fuente por bandera, no es dato).
 - Prueba: `tests/integration/business_intelligence/test_bi_settings_alerts_and_query_errors.py` (7; en la base no colectaba: `UpdateBiSettingsUseCase`/`AnalyticsQueryError` no existían).
 - A confirmar: no hay pantalla de BI para editar los parámetros (el caso de uso existe, ninguna UI lo llama).
+
+### SDLC-BI-003 — LISTO (falta correr suites del módulo)
+- Seguía: `bi_forecast_query_service.py:34-40` promedio móvil propio en float.
+- Hecho: serie `daily_revenue` (catálogo de series), `SqliteDailyRevenueReader` + `SqliteForecastingSeriesReader`; `DemandPlanningService.forecast_daily_revenue` (mismo modelo/backtest, model_key `revenue_planning_default`); `BiForecastQueryService` sólo adapta. Sin historial: `disponible=False` + motivo.
+- Prueba: `tests/integration/business_intelligence/test_bi_single_forecast_engine.py` (3; fallaban las 3 en la base).
+- A confirmar: (1) manda el motor de la página de Pronóstico (lo dice el objetivo del intent); (2) `bi.forecast_window_days` era la ventana del promedio móvil del tablero y es el horizonte por omisión de la página: el tablero ya no lo usa; (3) cada carga del tablero guarda una corrida en `forecast_runs`; (4) la plataforma rellena días sin venta con ceros imputados, así que una sucursal nueva recibe pronóstico aunque tenga 3 días de ventas.
 
 ## Líneas borradas de `tests/known_failures.txt`
 
