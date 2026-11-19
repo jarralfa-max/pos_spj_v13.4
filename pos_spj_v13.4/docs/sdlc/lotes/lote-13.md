@@ -91,36 +91,23 @@ Todas las corridas son sobre `e75abf6d`, el último commit de código.
 
 ## Decisiones a confirmar
 
-1. **CRM-001: crédito con saldo.** Si ambos clientes tienen perfil de crédito y el fusionado debe, su perfil queda abierto y las CxC no se reasignan. Sigue la regla F06: los documentos contables no se reescriben, y la exposición ya suma en el superviviente.
-   - El intent pide «no se cierra un crédito con saldo sin transferirlo». ¿Hay que traspasar además las CxC (con su asiento)?
-   - ¿Qué límite manda cuando los dos tenían perfil?
-2. **CRM-001: lo que no se traspasa.** Membresías, nivel y vales/tarjetas de fidelidad ligados al fusionado no se traspasan, salvo cuando el superviviente hereda la cuenta completa.
-3. **CRM-002: almacenes fuera de alcance.** Fuera de lo que nombra la evidencia quedaron con datos en claro:
-   - `customer_orders` y `order_addresses`;
-   - `leads` convertidos;
-   - `cotizaciones` y `ordenes_cotizacion`;
-   - `delivery_orders` y `delivery_cut_items`, congelados por SDLC-ORD-003;
-   - las notas libres de `crm_notes`, `crm_activities` y de pedidos y ventas.
+Las preguntas de la primera entrega (CxC con saldo, almacenes fuera de alcance, breakage de cupones y zona horaria) ya tienen respuesta y están aplicadas: ver la sección siguiente. Siguen abiertas:
 
-   ¿Se anonimizan?
-4. **CRM-002: qué conserva Ventas por obligación fiscal.** La respuesta del responsable («los requeridos según sea el caso») no nombra campos. La regla aplicada:
+1. **CRM-001: límite de crédito.** Cuando ambos clientes tenían perfil, se conserva el del superviviente con su límite; el del fusionado se cierra. ¿Se suma o se revisa el límite?
+2. **CRM-001: lo que no se traspasa.** Membresías, nivel y vales/tarjetas de fidelidad ligados al fusionado no se traspasan, salvo cuando el superviviente hereda la cuenta completa.
+3. **CRM-001: fusión con puntos apartados.** La fusión se rechaza mientras el fusionado tenga puntos apartados o pendientes. Los puntos traspasados quedan como las acumulaciones más nuevas del superviviente: se consumen después de las suyas.
+4. **CRM-002: qué conserva Ventas por obligación fiscal.** La regla aplicada a «los requeridos según sea el caso»:
    - Se conservan: RFC, razón social, domicilio fiscal o de facturación, `sale_invoice_requests`, folios, importes, fechas e id del cliente.
    - Se borran: nombre, teléfono y domicilio de entrega.
-5. **LOY-001: breakage de cupones.** El responsable respondió «sí» a reconocerlo, pero un cupón **no crea pasivo**:
-   - `commercial_instrument_posting_policy.py:18-19` define `NO_INITIAL_RECOGNITION` para `PROMOTIONAL_COUPON` y `DISCOUNT_COUPON`.
-   - `finance_posting._coupon_effect` solo reclasifica el descuento de la venta.
-
-   Al caducar no hay valor no usado que reconocer, así que no se registró asiento. ¿Los cupones deben crear un pasivo al emitirse? Eso sería un ítem nuevo.
-6. **LOY-001: zona horaria.** La caducidad, igual que la validación del POS, usa la fecha UTC. En México un cupón «válido hasta hoy» deja de servir alrededor de las 18:00 locales. Antes en producción no pasaba solo porque el barrido nunca corría; el POS ya lo rechazaba a esa hora. ¿Se cambia a hora local en ambos lados?
-7. **CRM-001: fusión con puntos apartados.** La fusión se rechaza mientras el fusionado tenga puntos apartados o pendientes. Además, los puntos traspasados quedan como las acumulaciones más nuevas del superviviente: se consumen después de las suyas.
-8. **CRM-002: efectos en WhatsApp.**
-   - La identidad de WhatsApp del cliente anonimizado queda `BLOCKED`: si vuelve a escribir, nace otra.
-   - Los mensajes pendientes en `whatsapp_outbox` pasan a `DEAD_LETTER`.
-   - No se borran:
-     - `whatsapp_messages`: solo guarda metadatos y una referencia; el contenido no vive en la base del ERP.
-     - `whatsapp_queue`, `wa_reminder_queue` y `wa_event_log`: colas legacy por número, sin id de cliente.
-
-     ¿Se depuran por número?
+5. **CRM-002: WhatsApp.** La identidad del cliente anonimizado queda `BLOCKED` (si vuelve a escribir, nace otra) y lo pendiente en `whatsapp_outbox` pasa a `DEAD_LETTER`. Las colas legacy no se tocan («solo direcciones»).
+6. **CRM-002: `delivery_orders`.** El trinquete de SDLC-ORD-003 lo congela; ver la sección siguiente.
+7. **LOY-001: zona horaria.**
+   - Por defecto es `America/Mexico_City`, que se usa cuando no hay zona configurada en la sucursal ni en la empresa.
+   - El barrido usa la zona de la empresa, no la de cada sucursal.
+8. **LOY-001: pasivo de cupones.**
+   - Las cuentas salen del perfil PROMOTIONAL_COUPON que ya siembra Finanzas: 2134 «Saldos promocionales no reembolsables» como pasivo, 4203 «Contra-ingreso por cupones» como cargo de la emisión y 7110 como breakage. No es la 2130 (esa es la de puntos). ¿Se confirma?
+   - Si un cupón de valor fijo se canjea en una venta por menos de su valor, lo no usado va a breakage en ese momento (el cupón es de un solo uso).
+   - Un canje fuera de una venta no asienta (regla previa del puente): ese pasivo queda abierto. ¿Qué hacer con él?
 
 ## Decisiones del responsable 2026-11-19
 
@@ -144,4 +131,17 @@ Todas las corridas son sobre `e75abf6d`, el último commit de código.
   - Si Finanzas no puede asentar (sin catálogo o sin perfil), la fusión se rechaza completa.
   - Nota: `finance_service.registrar_asiento()` y `financial_event_log`, que cita CLAUDE.md, no existen en `backend/`; la vía canónica es `PostingEngine` + la auditoría de Finanzas, igual que el castigo de CxC.
   - Pruebas: `test_sdlc_crm_001_merge_credit_loyalty.py::TestCredit` (saldo 300; falló antes del arreglo) y el rechazo sin catálogo. `test_audit_d9f2bca_coherence.py::test_survivor_counts_the_merged_customers_debt` ahora siembra el catálogo, como la app al abrir.
+- **Cupones con pasivo** — `f16220c7`. «Sí»: el cupón crea pasivo al emitirse.
+  - Va por el puente Fidelidad→Finanzas existente (`finance_posting.py`), con el `CommercialInstrumentProcessor` y el perfil contable PROMOTIONAL_COUPON:
+
+    | Momento | Asiento |
+    |---|---|
+    | Emisión de un cupón de valor fijo | Dr 4203 / Cr 2134 |
+    | Canje en venta | Dr 2134 / Cr 4201 (el descuento que cargó la venta) |
+    | Parte que el canje no usó, y cupón caducado | Dr 2134 / Cr 7110 (breakage) |
+    | Cupón cancelado | Retira el reconocimiento: Dr 2134 / Cr 4203 |
+
+  - La política (`commercial_instrument_posting_policy.py`) ahora permite reconocer como pasivo el cupón promocional cuando se pide explícitamente; la base por omisión no cambia.
+  - Sin cambios: los cupones de porcentaje (no tienen importe al emitirse) y los financiados por proveedor (cuenta por cobrar 1135).
+  - Prueba: `tests/integration/loyalty/test_sdlc_loy_001_coupon_liability.py`, 7 casos con pólizas cuadradas e idempotencia. Antes del arreglo fallaban 3: emisión, remanente y caducidad.
 
