@@ -41,7 +41,7 @@ no crea roles de §82. Copia BD real: 83 por rol. Prueba: `tests/integration/tes
 `AssetScopeResolver` sobre `BranchScopeQueryService` (escape `ACTIVOS.ver.empresa`); niveles COMPANY / BRANCH / vacío.
 Todo método de consulta exige `scope`; tablero sin sucursal = sólo el alcance; OT/garantías/bajas por sucursal del activo.
 Presentador resuelve por permiso; sin resolvedor, vacío. Prueba: `tests/unit/assets/test_asset_scope_enforcement.py`
-(fallaba al importar) + guardia de §110 sin xfail. Pendiente: prueba de integración del resolvedor sobre esquema real.
+(fallaba al importar) + guardia de §110 sin xfail. Integración: `tests/integration/test_asset_scope_resolver.py` (esquema real).
 
 ## Migraciones
 
