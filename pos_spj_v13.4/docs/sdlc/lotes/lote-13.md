@@ -129,4 +129,11 @@ Todas las corridas son sobre `e75abf6d`, el último commit de código.
   - Se conservan el contacto del pedido, prospectos, cotizaciones, notas del CRM y colas de WhatsApp.
   - **Conflicto, sin aplicar:** `delivery_orders.direccion` (repartos legacy) lo congela el trinquete de SDLC-ORD-003 (`tests/architecture/test_orders_single_pipeline_ratchet.py`, «sólo puede encoger»). ¿Se exceptúa ese trinquete para anonimizar, o la dirección se borra cuando se retire el pipeline legacy?
   - Prueba: `tests/integration/crm43/test_sdlc_crm_002_order_addresses.py` (falló antes del arreglo).
+- **Cupones en hora local** — `602f3088`. «Sí»: hora local en el POS y en el barrido.
+  - Una sola regla: `backend/domain/commercial_instruments/policies/coupon_validity_policy.py`, que usan el POS (`customer_benefits_query`), la reserva (`ValidateAndReserveCouponUseCase`) y el barrido (`ExpireCouponsUseCase`).
+  - La zona sale de `branch_profiles.timezone`, y si no hay, de `company_profiles.default_timezone`, con el mismo lector que el reloj de RR. HH. (`coupon_clock.py`). Sin configuración usa `America/Mexico_City`.
+  - **A confirmar:**
+    - Que el valor por defecto `America/Mexico_City` sea el correcto.
+    - El barrido no es por sucursal y usa la zona de la empresa: si dos sucursales tienen zonas distintas, la caducidad sigue la de la empresa.
+  - Pruebas: `tests/integration/loyalty/test_sdlc_loy_001_coupon_expiry.py` (cupón «válido hasta hoy» a las 19:00 locales, en el barrido y en el POS; fallaban antes del arreglo).
 
