@@ -17,7 +17,6 @@
 
 # --- Arquitectura: SDLC-CORE-008 (DDL fuera de migraciones, conexiones crudas, ratchet UUID, imports raíz)
 tests/architecture/test_no_schema_changes_outside_migrations.py::test_no_create_or_alter_table_outside_migrations  # SDLC-CORE-008 — CREATE/ALTER fuera de migrations/
-tests/architecture/test_uuidv7_cutover_protection.py::test_uuidv7_cutover_forbidden_identity_patterns_do_not_increase  # SDLC-CORE-008 — legacy_id 2 → 7 (318_quotes)
 tests/architecture/test_no_legacy_imports.py::test_no_forbidden_root_namespace_imports  # SDLC-CORE-008 — 4 imports raíz (migrations, scripts.verify_tables)
 
 # --- Arquitectura: SDLC-CORE-009 (UI, deuda visual, herramientas de refactor)
