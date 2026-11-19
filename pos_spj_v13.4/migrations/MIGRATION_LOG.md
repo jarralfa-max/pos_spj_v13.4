@@ -5724,3 +5724,12 @@ Solo agrega; no renombra ni borra nada, y es idempotente.
 - Probada en una base temporal: dos corridas idempotentes. **No** se probó sobre una copia de la
   base real.
 - Reversa: revertir el commit. La tabla nueva sólo agrega.
+
+### 419 — parámetros de BI gobernados y alertas analíticas persistidas (2026-11-18, SDLC-BI-002)
+
+- Sincroniza el catálogo gobernado con las definiciones `bi.*` (umbrales de merma, margen, caída de
+  ventas, CxC y compras; ventana de pronóstico; meta). Omisiones idénticas a las que vivían en memoria.
+- `analytical_alert_rules` (id UUIDv7 estable por tipo + métrica) y `analytical_alerts` (alerta y ciclo
+  de vida con actor y motivo; índices por fingerprint y por estado).
+- Sólo agrega. Idempotente. Probada sobre bases en memoria/temporales, no sobre una copia de la base real.
+- Reversa: borrar ambas tablas, las definiciones `bi.*` y la versión 419 de `schema_migrations`.
