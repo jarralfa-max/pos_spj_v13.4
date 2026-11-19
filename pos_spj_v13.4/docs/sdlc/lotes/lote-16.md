@@ -1,25 +1,68 @@
 # Lote 16 — WhatsApp (rama `fix/lote-16`)
 
 Base: `claude/erp-financial-bounded-context-uqxz6b` @ `a6ae261a`. Corrección directa
-de intents aprobados (sin spec/plan). Fecha: 2026-11-16.
+de intents aprobados (sin spec/plan). Fechas: 2026-11-16 a 2026-11-18.
 
-| Ítem | Estado | Commit |
-|------|--------|--------|
+| Ítem | Estado | Commits |
+|------|--------|---------|
 | SDLC-WA-006 | LISTO | `c12ce804`, `a73b18fa` |
 | SDLC-WA-008 | LISTO | `325dff00`, `6cdb7eac` |
 | SDLC-WA-012 | LISTO | `39e6bd08` |
-| SDLC-WA-013 | PARCIAL: sucursal LISTA; registro canónico y envío por número BLOQUEADOS | `7d29603d` |
-| SDLC-WA-020 | LISTO (suites pendientes) | ver log |
-| SDLC-WA-028 | ESPERA: depende de SDLC-WA-003 (bloqueado) | — |
+| SDLC-WA-013 | PARCIAL: la sucursal está LISTA; el registro canónico de números y el envío por número están BLOQUEADOS | `7d29603d` |
+| SDLC-WA-020 | LISTO | `ee9f88cd` |
+| SDLC-WA-028 | ESPERA: depende de SDLC-WA-003, que está bloqueado | — |
 
-- WA-006 hecho: despachador de salida en el ciclo de vida, reclamo exclusivo, webhook 500 + reentrega, lote completo, recordatorios retirados. Prueba: `whatsapp_service/tests/test_wa006_workers_and_webhook_retry.py` (8).
-- WA-006 suite del canal: 851 passed, 13 failed (las 13 preexistentes de la línea base); la guarda sin-float se corrigió en `a73b18fa`. Fuera de alcance: estados sent/delivered/read y mensajes cortados por el limitador siguen sin persistirse (WA-019/WA-039).
-- Decisiones a confirmar: recordatorios retirados (no activados); el canal no drena filas del outbox con `$.source` (las drena el ERP); la «bandeja reintentable» es la reentrega de Meta, no `whatsapp_inbox`.
-- WA-008 hecho: MP y llave ERP por `SecretStore` (credenciales `wa_mp_access_token`/`wa_erp_api_key` de la instancia), sin lectura de `configuraciones.wa_*`. Prueba: `whatsapp_service/tests/test_wa008_channel_secrets_from_store.py` (5). Nadie lee tokens de `whatsapp_numeros` (las columnas siguen en el esquema). Pruebas que fijaban `configuraciones` como contrato reescritas (`test_secret_store.py`, `test_whatsapp_client_contract.py`). Canal: 13 fallas = línea base. `tests/test_wa_refactor.py` falla 12+3 por causas ajenas (`core` inexistente, tabla `wa_business_idempotency`, verify token sobre módulo duplicado).
-- WA-008 a confirmar: enmascarado/rotación/estado viven en el `SecretReference` del almacén, no se duplican en `whatsapp_business_accounts`; el entorno sigue como respaldo sin instancia; no se purgaron columnas `meta_token`/`twilio_token`.
-- WA-012 hecho: `backend/shared/phone.py` (E.164 único, 521=52), búsqueda exacta con empate → `AmbiguousCustomerPhoneError`, MP y ajustes comparan exacto. Prueba: `whatsapp_service/tests/test_wa012_customer_identity_exact_phone.py` (7). No hecho: el camino vivo aún no persiste `WhatsAppIdentity` (es del corte WA-019); los validadores E.164 del ERP (HR, notificaciones, caja) no se fusionaron (validan, no normalizan).
-- WA-012 a confirmar: ante empate el canal responde «un asesor confirmará tu cuenta» y se detiene (no hay handoff automático); el mensaje es redacción del corrector.
-- WA-012 suites: canal 864 passed / 13 línea base. `tests/test_wa_bridge.py` (29 errores «ERP database does not exist») y `tests/test_wa_refactor.py` fallan igual por causas previas ajenas.
-- WA-013 hecho: sin `or 1`; pedido/cotización sin sucursal la pide; buscador por sucursal de la conversación. Prueba: `whatsapp_service/tests/test_wa013_no_invented_branch.py` (4).
-- WA-013 BLOQUEADO: registro vivo → `whatsapp_channel_numbers` y envío por el número de la sucursal. Pregunta: ¿se corta el registro de números a la tabla canónica antes de que exista el alta (SDLC-WA-043)? Hoy no hay forma de darla de alta y el corte dejaría el webhook sin números.
-- WA-020 hecho: 9 `int()` sobre ids retirados (incluye `sucursal_flow` y `delivery_router`, que la prueba de arquitectura también atrapa) y `DeliveryStatusRequest.venta_id` a `str`. Prueba: `whatsapp_service/tests/test_wa020_uuid_product_selection.py` (6). Quedan anotaciones `: int` en firmas (sólo pistas, sin conversión).
+## SDLC-WA-006: trabajadores y webhook (LISTO)
+- `bootstrap/channel_workers.py` corre `OutboundDispatcher.run_once` cada 15 s. Arranca y se detiene con el `lifespan` de `main.py`, antes de que se cierre la conexión. Antes nadie lo llamaba.
+- El reclamo del outbox es exclusivo entre procesos: un UPDATE condicionado a `attempts` más un plazo de 300 s. El canal no toca las filas con `$.source` (los avisos de Pedidos que encola y drena el ERP, SDLC-ORD-006). Así se evita el doble envío que anunció lote 6.
+- El webhook procesa todos los mensajes del lote, no sólo `messages[0]`. Si uno falla, suelta su marca de visto (`ConversationStore.forget_message`) y responde 500 para que Meta lo reentregue. El INSERT único de `message_log` sirve de reclamo atómico.
+- Se retiró `ReminderEngine` junto con `priority_queue.py`: no tenía instancia ni consumidor, y su tabla INTEGER chocaba con `wa_reminder_queue.id TEXT`.
+- Prueba: `whatsapp_service/tests/test_wa006_workers_and_webhook_retry.py` (8).
+- Fuera de alcance: los estados sent/delivered/read y los mensajes que corta el limitador siguen sin persistirse (SDLC-WA-019/039). `InboxWorker` no se arranca porque su manejador es un no-op y el webhook vivo no escribe `whatsapp_inbox`.
+
+## SDLC-WA-008: secretos (LISTO)
+- `settings.get_mp_access_token()` y `get_erp_api_key()` leen las credenciales `wa_mp_access_token` y `wa_erp_api_key` de la instancia WHATSAPP a través del `SecretStore`. El entorno queda sólo como respaldo cuando no hay instancia. Los usan `pago_flow`, el webhook y el gateway de Mercado Pago, el gate de arranque y `ERPBridge._api_key`, que se resuelve en el momento y sólo si hay URL.
+- `whatsapp_credential_resolver` ya no lee `configuraciones.wa_*`. El responsable confirmó que ninguna instalación lo usa. Ningún código lee los tokens de `whatsapp_numeros`.
+- Prueba: `whatsapp_service/tests/test_wa008_channel_secrets_from_store.py` (5). Se reescribieron dos pruebas que fijaban `configuraciones` como contrato: `whatsapp_service/tests/test_secret_store.py` y `tests/integration/integrations/test_whatsapp_client_contract.py`.
+
+## SDLC-WA-012: identidad por teléfono (LISTO)
+- `backend/shared/phone.py` es el normalizador E.164 único: `521…` y `52…` dan el mismo teléfono. `whatsapp_service/phone_number.py` lo reexporta.
+- `find_cliente_by_phone` usa los últimos 10 dígitos sólo para acotar candidatos y luego compara el E.164 completo. Si hay empate lanza `AmbiguousCustomerPhoneError`, y el router no asigna cliente ni da de alta uno nuevo. El pago de Mercado Pago y la respuesta a un ajuste también comparan el teléfono exacto.
+- Prueba: `whatsapp_service/tests/test_wa012_customer_identity_exact_phone.py` (7).
+- Sin hacer: el camino vivo todavía no persiste `WhatsAppIdentity`, porque eso es parte del corte SDLC-WA-019. Los validadores E.164 del ERP (RRHH, notificaciones, caja) sólo validan, no normalizan, y no se fusionaron.
+
+## SDLC-WA-013: sucursal (PARCIAL)
+- Se quitaron del canal todos los `sucursal_id or 1`, `= 1` y `.get("sucursal_id", 1)`.
+- Un pedido o una cotización en curso sin sucursal ya no avanza: guarda la intención y le pide la sucursal al cliente, como decidió el responsable. Abrir un pedido o una cotización desde el menú también la exige.
+- `ProductMatcher.set_sucursal(ctx.sucursal_id)` se llama en cada mensaje.
+- Prueba: `whatsapp_service/tests/test_wa013_no_invented_branch.py` (4).
+- **BLOQUEADO:** pasar el registro vivo de números a `whatsapp_channel_numbers` y enviar por el número de la sucursal. Pregunta en la tabla de abajo.
+
+## SDLC-WA-020: ids UUIDv7 (LISTO)
+- Se quitaron 9 `int()` sobre identidades: resolvedor de IA, router, flujos de pedido, cotización y sucursal, `confirm_order_use_case` y `delivery_router`. `DeliveryStatusRequest.venta_id` pasa a ser `str`.
+- Prueba de arquitectura incluida en `whatsapp_service/tests/test_wa020_uuid_product_selection.py` (6).
+- Quedan anotaciones `: int` en algunas firmas. Son sólo indicaciones de tipo y no convierten el valor.
+
+## Migraciones
+Ninguna. No se usó el rango 411–413 ni `p011`.
+
+## Resultados finales
+- `python -m compileall -q .` (desde `pos_spj_v13.4/`): exit 0.
+- `tests/architecture`, corrido archivo por archivo (272 archivos): 935 passed, 0 failed, 23 xfailed, 1 skipped y 1 XPASS (`test_whatsapp_runtime_imports`, el de SDLC-WA-016, que se acepta).
+- `whatsapp_service/tests`: 874 passed y 13 failed. Las 13 son exactamente las de la línea base: `test_conversation_quote_context`, `test_cotizacion_flow_phase6`, `test_intent_resolver*` (6), `test_message_router_branch_switch`, `test_message_router_intent_resolver_integration` (2) y `test_wa_event_log_insert` (2).
+- Pruebas del ERP tocadas: `test_whatsapp_client_contract.py` y `configuracion/test_whatsapp_credentials_regression.py` pasan.
+- Preexistentes ajenos a este lote:
+  - `tests/test_wa_bridge.py`: 29 errores «ERP database does not exist», porque el fixture usa `:memory:`.
+  - `tests/test_wa_refactor.py`: 12 fallas y 3 errores (`core` no existe, falta la tabla `wa_business_idempotency`, y el verify token se parchea sobre un módulo duplicado).
+  - No se agregó nada a `known_failures.txt`.
+- Ojo de entorno: el `.venv` resuelve `backend` y `migrations` del repo principal. Hay que poner `PYTHONPATH` con el worktree **y** con `worktree/pos_spj_v13.4`.
+
+## Decisiones a confirmar
+| Ítem | Decisión o pregunta |
+|------|---------------------|
+| WA-006 | Los recordatorios se **retiraron** en lugar de activarse. |
+| WA-006 | La «bandeja reintentable» de entrada es la reentrega de Meta (500), no `whatsapp_inbox`. Un mensaje que falla siempre se reintenta hasta que Meta lo descarta: no hay dead letter (SDLC-WA-039). Al reprocesarse, los avisos al cliente pueden repetirse; la confirmación del pedido sigue protegida por `BusinessIdempotencyService`. |
+| WA-008 | El valor enmascarado, la rotación y el estado viven en el `SecretReference` del almacén y no se duplican en `whatsapp_business_accounts`. Las columnas `meta_token`/`twilio_token` no se purgaron. El entorno sigue como respaldo cuando no hay instancia. |
+| WA-012 | Ante un empate el canal responde «un asesor confirmará tu cuenta» y se detiene, sin handoff automático. El texto lo escribió el corrector. |
+| WA-013 | **Pregunta:** ¿se pasa el registro vivo de números a `whatsapp_channel_numbers`, con envío por el número de la sucursal, antes de que exista el alta de números (SDLC-WA-043)? Hoy no hay forma de dar de alta un número canónico, y el corte dejaría el webhook sin números. |
+| WA-013 | El matcher es compartido entre conversaciones. Si dos mensajes de sucursales distintas se intercalan durante un `await` de la IA, podrían cruzarse. |
