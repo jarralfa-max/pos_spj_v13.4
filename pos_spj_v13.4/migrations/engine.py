@@ -371,6 +371,7 @@ MIGRATIONS = [
     _Migration("388",  "migrations.standalone.388_driver_cash_account"),
     _Migration("392",  "migrations.standalone.392_terminal_identity"),
     _Migration("419",  "migrations.standalone.419_bi_settings_and_alert_persistence"),
+    _Migration("420",  "migrations.standalone.420_hr_supplier_schema_from_migrations"),
 ]
 
 def _ensure_tracking_table(conn):
