@@ -7,7 +7,7 @@ de intents aprobados (sin spec/plan). Fecha: 2026-11-18.
 |------|--------|--------|
 | SDLC-BI-002 | LISTO (suites en curso) | `f2e431ec` |
 | SDLC-BI-003 | LISTO (suites en curso) | `c09af380` |
-| SDLC-CORE-002 | pendiente | — |
+| SDLC-CORE-002 | LISTO parcial (suites en curso) | `77f15806` |
 | SDLC-CORE-003 | pendiente | — |
 | SDLC-CORE-008 | pendiente | — |
 | SDLC-CORE-010 | pendiente | — |
@@ -28,6 +28,12 @@ de intents aprobados (sin spec/plan). Fecha: 2026-11-18.
 - Hecho: serie `daily_revenue` (catálogo de series), `SqliteDailyRevenueReader` + `SqliteForecastingSeriesReader`; `DemandPlanningService.forecast_daily_revenue` (mismo modelo/backtest, model_key `revenue_planning_default`); `BiForecastQueryService` sólo adapta. Sin historial: `disponible=False` + motivo.
 - Prueba: `tests/integration/business_intelligence/test_bi_single_forecast_engine.py` (3; fallaban las 3 en la base).
 - A confirmar: (1) manda el motor de la página de Pronóstico (lo dice el objetivo del intent); (2) `bi.forecast_window_days` era la ventana del promedio móvil del tablero y es el horizonte por omisión de la página: el tablero ya no lo usa; (3) cada carga del tablero guarda una corrida en `forecast_runs`; (4) la plataforma rellena días sin venta con ceros imputados, así que una sucursal nueva recibe pronóstico aunque tenga 3 días de ventas.
+
+### SDLC-CORE-002 — LISTO parcial (falta correr suites de los segmentos)
+- Seguía: 42 sitios `f"{origen}:etiqueta"` en finanzas, ventas, inventario, pedidos e integraciones (más 4 lectores del mismo id).
+- Hecho: todos pasan a `derived_uuidv7(origen, etiqueta)` (ya existente en `backend/shared/ids.py`); lector y escritor de cada id usan la misma derivación (p. ej. `adjustment_use_cases.py` `:in/:out`). Sin lectura dual (no hay datos: decisión PAY-002/CRED-001).
+- Prueba: `tests/architecture/test_derived_operation_ids_are_uuids.py` (fallaba con 41 sitios).
+- Falta: validación en la columna/contrato (`inventory_ledger.operation_id`, `InventoryMovement.create`): ~50 fixtures de pruebas usan ids como `"seed"`/`"op-1"`; queda pendiente. Fuera de alcance: CRM/clientes (`automation_use_cases.py`, `convert_lead_use_case.py`…), no son dinero ni inventario.
 
 ## Líneas borradas de `tests/known_failures.txt`
 
