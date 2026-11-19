@@ -121,3 +121,12 @@ Todas las corridas son sobre `e75abf6d`, el último commit de código.
      - `whatsapp_queue`, `wa_reminder_queue` y `wa_event_log`: colas legacy por número, sin id de cliente.
 
      ¿Se depuran por número?
+
+## Decisiones del responsable 2026-11-19
+
+- **CRM-002 «solo direcciones»** — `432c4915`.
+  - `order_addresses` del cliente queda sin calle, números, colonia, referencias ni coordenadas; se conservan código postal, municipio y estado.
+  - Se conservan el contacto del pedido, prospectos, cotizaciones, notas del CRM y colas de WhatsApp.
+  - **Conflicto, sin aplicar:** `delivery_orders.direccion` (repartos legacy) lo congela el trinquete de SDLC-ORD-003 (`tests/architecture/test_orders_single_pipeline_ratchet.py`, «sólo puede encoger»). ¿Se exceptúa ese trinquete para anonimizar, o la dirección se borra cuando se retire el pipeline legacy?
+  - Prueba: `tests/integration/crm43/test_sdlc_crm_002_order_addresses.py` (falló antes del arreglo).
+
