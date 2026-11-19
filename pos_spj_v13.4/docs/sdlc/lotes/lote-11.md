@@ -5,7 +5,7 @@ Orden: SDLC-INV-001, SDLC-LOSS-001, SDLC-PROC-002, SDLC-TRF-001, SDLC-TRF-003, S
 
 | Ítem | Estado | Commits |
 |------|--------|---------|
-| SDLC-INV-001 | LISTO parcial (ajustes/conteos sí; cuarentena → Mermas no) | `c7f52a7c`, `6f4ab517` |
+| SDLC-INV-001 | LISTO | `c7f52a7c`, `6f4ab517`, `2e789cb2` |
 | SDLC-LOSS-001 | LISTO | `2efbf1c8`, `df81f7f4` |
 | SDLC-PROC-002 | LISTO | `8b470aa9`, `64a29a8f` |
 | SDLC-TRF-001 | LISTO | `c8ce16f5` |
@@ -106,3 +106,11 @@ Migraciones: **396** (`396_losses_approval_threshold`, sólo catálogo gobernado
 - `tests/integration/losses/test_losses_schema_born_clean.py::test_operation_id_is_unique_and_distinct_from_entity_id`:
   la prueba inserta `loss_reasons` sin `created_at` (`NOT NULL constraint failed: loss_reasons.created_at`).
   Ni la prueba ni la migración 174 se tocaron en este lote; no está en `known_failures.txt` ni en la línea base.
+
+## Decisiones del responsable 2026-11-19
+
+- **SDLC-INV-001** — «solo Mermas puede dar de baja» → `2e789cb2`: Inventario → Cuarentena ya no tiene botón
+  «Disponer», ni diálogo, ni acción en el presenter, ni caso de uso cableado en su composición. Mermas conserva
+  `LossDispositionService` → `LossesInventoryGateway.dispose_quarantine` → `DisposeQuarantineUseCase`.
+  Prueba: `tests/integration/inventory/test_sdlc_inv001_quarantine_disposal_only_losses.py` (4). INV-001 → LISTO.
+- **SDLC-INV-003** — «No hay datos, estamos en fase de desarrollo»: sin migración de saldos; sólo resolvedor único.
