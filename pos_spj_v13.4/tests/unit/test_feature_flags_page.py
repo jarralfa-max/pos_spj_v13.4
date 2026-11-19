@@ -61,6 +61,13 @@ def _view(app, conn, *, user_id=None):
     return build_configuracion_view(connection=_FakeContainer.db, session_context=_FakeContainer.session)
 
 
+def _approver_presenter(app, conn):
+    """El presenter de OTRO usuario con todos los permisos: su propia vista."""
+    view = _view(app, conn)
+    view.show_route("config_feature_flags")
+    return view._pages["config_feature_flags"]._presenter
+
+
 @pytest.fixture
 def conn():
     connection = make_db()
@@ -120,12 +127,14 @@ class TestFeatureFlagsPageLoadsRealData:
         assert ok is True, message
         page._reload_requests()
         page.requests_table.selectRow(0)
-        approver = _FakeSession(_all_permissions())
-        # a second, different approver — segregation of duties (§59)
-        presenter._session = approver
-        ok, message = presenter.approve_feature_flag_change_request(page.requests_table.selected_row_id())
+        # a second, different approver — segregation of duties (§59). Since
+        # PER-03 the authorizer is bound to the live session, so another user
+        # is another session and its own view (SDLC-CORE-010), not a session
+        # swapped on the requester's presenter.
+        approver = _approver_presenter(app, conn)
+        ok, message = approver.approve_feature_flag_change_request(page.requests_table.selected_row_id())
         assert ok is True, message
-        ok, message = presenter.apply_feature_flag_change_request(page.requests_table.selected_row_id())
+        ok, message = approver.apply_feature_flag_change_request(page.requests_table.selected_row_id())
         assert ok is True, message
 
         page.reload()
@@ -164,12 +173,11 @@ class TestFeatureFlagsFullLoop:
         ok, message = presenter.approve_feature_flag_change_request(request_id)
         assert ok is False
 
-        approver_session = _FakeSession(_all_permissions())
-        presenter._session = approver_session
-        ok, message = presenter.approve_feature_flag_change_request(request_id)
+        approver = _approver_presenter(app, conn)  # another user = another session
+        ok, message = approver.approve_feature_flag_change_request(request_id)
         assert ok is True, message
 
-        ok, message = presenter.apply_feature_flag_change_request(request_id)
+        ok, message = approver.apply_feature_flag_change_request(request_id)
         assert ok is True, message
 
         page.reload()
