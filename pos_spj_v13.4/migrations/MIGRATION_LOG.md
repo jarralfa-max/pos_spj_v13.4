@@ -5743,3 +5743,14 @@ Solo agrega; no renombra ni borra nada, y es idempotente.
   oficial: sólo corrió la 414; las seis tablas desaparecen, `fixed_assets` queda).
 - Reversa: volver a correr `m000_base_schema._create_activos`, el bloque `activos_depreciacion`
   de m000 y la 060 (renacen vacías) y borrar la versión 414 de `schema_migrations`.
+
+### 415 — permisos granulares de Activos (2026-11-18, SDLC-ASSET-006)
+
+- Los 83 `ACTIVOS.*` eran otorgables (catálogo) pero no otorgados: 0 filas en `rol_permisos`.
+- Decisión del responsable (2026-11-02): «igual que Finanzas». Como la 333, siembra todos los
+  códigos sólo en `system_owner` y `admin`; no crea los roles de §82 ni abre el módulo a otros
+  roles (se decide en Configuración → Seguridad → Permisos).
+- Los códigos se leen de `backend/application/assets/permissions.py` al correr (no lista congelada).
+- Probada en memoria y sobre una copia de la base real: `admin` 83, `system_owner` 83, mismos
+  titulares que FINANZAS.
+- Reversa: `DELETE FROM rol_permisos WHERE upper(modulo)='ACTIVOS'` y borrar la versión 415.
