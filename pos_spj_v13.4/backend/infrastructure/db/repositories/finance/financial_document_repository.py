@@ -67,6 +67,11 @@ class FinancialDocumentRepository(FinanceRepositoryBase):
              document.row_version),
         )
 
+    def reassign_customer(self, document_id: str, customer_id: str) -> None:
+        """SDLC-CRM-001: el documento sigue a su CxC traspasada por fusión."""
+        self._execute("UPDATE financial_documents SET customer_id=?, row_version=row_version+1"
+                      " WHERE id=?", (customer_id, document_id))
+
     def update(self, document: FinancialDocument) -> None:
         self._execute_versioned(
             "UPDATE financial_documents SET total_amount=?, outstanding_amount=?, status=?,"

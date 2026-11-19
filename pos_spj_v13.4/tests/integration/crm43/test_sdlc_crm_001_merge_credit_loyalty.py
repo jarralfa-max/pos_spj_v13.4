@@ -122,13 +122,21 @@ class TestLoyalty:
 
 
 class TestCredit:
-    def test_merged_profile_with_open_balance_is_not_closed(self, conn):
+    def test_merged_receivables_move_to_the_survivor_with_a_balanced_entry(self, conn):
+        """Decisión del responsable 2026-11-19: las CxC del fusionado pasan al
+        superviviente por el caso de uso de Finanzas, con asiento balanceado
+        entre las subcuentas de cliente; después el perfil del fusionado se
+        cierra."""
         from backend.application.customer_credit.queries.customer_accounts_receivable_summary_query import (
             CustomerAccountsReceivableSummaryQuery,
         )
         from backend.application.use_cases.finance.create_receivable_use_case import (
             CreateReceivableUseCase,
         )
+        from backend.application.services.finance.finance_bootstrap import bootstrap_finance
+
+        bootstrap_finance(conn, today=datetime.now().date())  # como al abrir la app
+        conn.commit()
         owner, other_owner, master, merged = _people(conn)
         _credit_profile(conn, master)
         _credit_profile(conn, merged)
@@ -137,11 +145,34 @@ class TestCredit:
             issue_date=datetime.now().date(), operation_id=new_uuid(), source_module="sales")
         assert _merge(owner, other_owner, master, merged).success
 
+        assert [r[0] for r in conn.execute("SELECT customer_id FROM receivables")] == [master]
+        assert [r[0] for r in conn.execute("SELECT customer_id FROM financial_documents")] == \
+            [master]
         status = conn.execute("SELECT status FROM customer_credit_profiles WHERE customer_id=?",
                               (merged,)).fetchone()[0]
-        assert status != "CLOSED"
-        summary = CustomerAccountsReceivableSummaryQuery(conn).get_summary(master)
-        assert summary.current_exposure == Decimal("300")
+        assert status == "CLOSED"
+        assert CustomerAccountsReceivableSummaryQuery(conn).get_summary(
+            master).current_exposure == Decimal("300")
+        lines = conn.execute(
+            "SELECT l.customer_id, l.debit_amount, l.credit_amount FROM journal_lines l"
+            " JOIN journal_entries e ON e.id = l.journal_entry_id"
+            " WHERE e.posting_purpose='RECEIVABLE_CUSTOMER_TRANSFER'").fetchall()
+        assert sorted((r[0], Decimal(r[1]), Decimal(r[2])) for r in lines) == sorted([
+            (master, Decimal("300"), Decimal("0")), (merged, Decimal("0"), Decimal("300"))])
+
+    def test_merge_is_refused_when_finance_cannot_post_the_transfer(self, conn):
+        """Sin catálogo contable no hay asiento posible: la fusión no ocurre."""
+        from backend.application.use_cases.finance.create_receivable_use_case import (
+            CreateReceivableUseCase,
+        )
+        owner, other_owner, master, merged = _people(conn)
+        CreateReceivableUseCase().execute(
+            conn, customer_id=merged, amount="50", document_number="F-10",
+            issue_date=datetime.now().date(), operation_id=new_uuid(), source_module="sales")
+        result = _merge(owner, other_owner, master, merged)
+        assert not result.success
+        assert "cuentas por cobrar" in result.message
+        assert [r[0] for r in conn.execute("SELECT customer_id FROM receivables")] == [merged]
 
     def test_merged_profile_without_balance_is_closed(self, conn):
         owner, other_owner, master, merged = _people(conn)

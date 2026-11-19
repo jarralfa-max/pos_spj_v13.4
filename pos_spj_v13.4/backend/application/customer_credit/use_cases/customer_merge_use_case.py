@@ -7,12 +7,17 @@ transacción de la fusión:
 
 * el superviviente no tiene perfil → hereda el del fusionado;
 * ambos tienen y el fusionado NO debe nada → el del fusionado se cierra;
-* ambos tienen y el fusionado SÍ debe → su perfil NO se cierra. Su deuda
-  (documentos de Finanzas, que no se reescriben — auditoría CRM F06) ya cuenta
-  para la exposición del superviviente por ``CustomerIdentityResolver``.
+* decisión del responsable 2026-11-19: ANTES de lo anterior, las CxC abiertas
+  del fusionado pasan al superviviente por el caso de uso de Finanzas
+  (``TransferCustomerReceivablesUseCase``), con asiento balanceado entre las
+  dimensiones de cliente de la cuenta de clientes. Así el fusionado ya no
+  debe y su perfil se puede cerrar;
+* si aun así el fusionado debe (deuda histórica de ``cuentas_por_cobrar``, que
+  ya nadie escribe), su perfil NO se cierra: esa deuda sigue contando para el
+  superviviente por ``CustomerIdentityResolver``.
 
-No mueve dinero ni documentos contables: no hay asiento que registrar.
-Deja rastro en ``customer_credit_audit_log``.
+Deja rastro en ``customer_credit_audit_log`` y, por CxC, en la auditoría de
+Finanzas.
 """
 
 from __future__ import annotations
@@ -33,12 +38,24 @@ class ConsolidateCreditOnCustomerMergeUseCase:
 
     def execute(self, connection, *, merged_customer_id: str, master_customer_id: str,
                 actor_user_id: str, operation_id: str) -> CustomerCreditResult:
+        from backend.domain.finance.exceptions import FinanceDomainError
+        try:
+            moved = _transfer_receivables(connection, merged_customer_id, master_customer_id,
+                                          actor_user_id, operation_id)
+        except FinanceDomainError as exc:
+            # Sin traspaso no hay fusión: la deuda no puede quedar a medio mover.
+            return CustomerCreditResult.fail(
+                f"No se pudieron traspasar las cuentas por cobrar del cliente fusionado: {exc}",
+                "FINANCE", operation_id=operation_id)
+        transferred = (f"; {len(moved)} CxC traspasadas al superviviente" if moved else "")
         if not _table_exists(connection, "customer_credit_profiles"):
-            return CustomerCreditResult.ok("sin crédito", operation_id=operation_id)
+            return CustomerCreditResult.ok("sin crédito" + transferred, operation_id=operation_id,
+                                           receivables=moved)
         with CustomerCreditUnitOfWork(connection) as uow:
             merged = uow.profiles.get_by_customer_id(merged_customer_id)
             if merged is None:
-                return CustomerCreditResult.ok("sin crédito", operation_id=operation_id)
+                return CustomerCreditResult.ok("sin crédito" + transferred,
+                                               operation_id=operation_id, receivables=moved)
             master = uow.profiles.get_by_customer_id(master_customer_id)
             if master is None:
                 uow.profiles.reassign_customer(merged.id, master_customer_id)
@@ -60,8 +77,28 @@ class ConsolidateCreditOnCustomerMergeUseCase:
                 profile_id=merged.id, operation_id=operation_id,
                 reason=f"Fusión de {merged_customer_id} en {master_customer_id}",
                 after_json=json.dumps({"merged_customer_id": merged_customer_id,
-                                       "note": note}, ensure_ascii=False))
-        return CustomerCreditResult.ok(note, entity_id=merged.id, operation_id=operation_id)
+                                       "note": note, "receivables": moved},
+                                      ensure_ascii=False))
+        return CustomerCreditResult.ok(note + transferred, entity_id=merged.id,
+                                       operation_id=operation_id, receivables=moved)
+
+
+def _transfer_receivables(connection, merged_id: str, master_id: str, actor_user_id: str,
+                          operation_id: str) -> list[dict]:
+    if not _table_exists(connection, "receivables"):
+        return []
+    from datetime import datetime
+
+    from backend.application.use_cases.finance.transfer_customer_receivables_use_case import (
+        TransferCustomerReceivablesUseCase,
+    )
+    from backend.shared.business_dates import resolve_timezone
+
+    return TransferCustomerReceivablesUseCase().execute(
+        connection, from_customer_id=merged_id, to_customer_id=master_id,
+        transfer_date=datetime.now(resolve_timezone(None)).date(),
+        operation_id=operation_id, actor_user_id=actor_user_id,
+        reason=f"Fusión de {merged_id} en {master_id}")
 
 
 def _open_debt(connection, customer_id: str):

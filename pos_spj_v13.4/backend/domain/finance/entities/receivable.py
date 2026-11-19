@@ -204,6 +204,17 @@ class Receivable:
         self.updated_at = self.written_off_at
         return amount
 
+    def transfer_to_customer(self, customer_id: str) -> Money:
+        """SDLC-CRM-001: la CxC pasa a otro cliente (fusión). Devuelve el saldo
+        que se traspasa, para su asiento entre subcuentas de cliente."""
+        if not self.is_open:
+            raise FinanceDomainError(f"No se traspasa una CxC {self.status.value}")
+        if not customer_id or customer_id == self.customer_id:
+            raise FinanceDomainError("El traspaso exige otro cliente")
+        self.customer_id = customer_id
+        self.updated_at = _utcnow()
+        return self.outstanding_amount
+
     def cancel(self) -> None:
         if self.status is ReceivableStatus.COLLECTED:
             raise FinanceDomainError(

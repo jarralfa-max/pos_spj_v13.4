@@ -40,6 +40,8 @@ def _to_entity(row: dict) -> Receivable:
 
 def _mutable(receivable: Receivable) -> dict:
     return {
+        # SDLC-CRM-001: el traspaso por fusión cambia el cliente de la CxC.
+        "customer_id": receivable.customer_id,
         "original_amount": receivable.original_amount.to_string(),
         "outstanding_amount": receivable.outstanding_amount.to_string(),
         "status": receivable.status.value,
