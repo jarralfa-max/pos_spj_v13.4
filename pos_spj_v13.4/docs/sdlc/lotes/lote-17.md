@@ -9,7 +9,7 @@ de intents aprobados (sin spec/plan). Fecha: 2026-11-18.
 | SDLC-ASSET-002 | LISTO | `c99c50ac` |
 | SDLC-ASSET-004 | LISTO | `c11e013f` |
 | SDLC-ASSET-005 | LISTO | `d0ed62d7` |
-| SDLC-ASSET-006 | pendiente | — |
+| SDLC-ASSET-006 | LISTO | `51229614` |
 | SDLC-ASSET-007 | pendiente | — |
 
 ## SDLC-ASSET-001 — DESCARTADO por decisión
@@ -33,10 +33,16 @@ Prueba: `tests/integration/test_asset_legacy_tables_retired.py` (3 de 4 fallaban
 `visible_routes(capabilities, can)` exige el permiso propio de cada ruta (contrato de CRM) y el workspace pasa `presenter.can`.
 Prueba: `tests/unit/assets/test_assets_route_permissions.py` (por ruta, usuario sólo con `ACTIVOS.ver`; 39 fallaban).
 
+## SDLC-ASSET-006 — LISTO
+Decisión «igual que Finanzas» = patrón de la 333: migración 415 siembra los 83 `ACTIVOS.*` en `system_owner` y `admin`;
+no crea roles de §82. Copia BD real: 83 por rol. Prueba: `tests/integration/test_asset_permissions_seed.py` (6; fallaban).
+
 ## Migraciones
 
+- 415 `seed_asset_granular_permissions` (registrada; probada en memoria y sobre copia de la BD real).
 - 414 `retire_legacy_asset_tables` (registrada en `engine.py`; probada en memoria y sobre copia de la BD real).
 
 ## Decisiones a confirmar
 
 - ASSET-004: en bases existentes, ¿borrar las tablas legacy VACÍAS (hecho así) es aceptable? Las que tengan filas se conservan.
+- ASSET-006: «igual que Finanzas» se leyó como el patrón de la 333 (sólo `system_owner`/`admin`, sin roles de §82). ¿Se quieren además roles de §82 o gerente?
