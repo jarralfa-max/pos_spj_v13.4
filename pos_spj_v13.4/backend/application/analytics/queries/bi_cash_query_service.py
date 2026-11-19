@@ -34,6 +34,8 @@ from __future__ import annotations
 
 import logging
 
+from backend.domain.analytics.exceptions import AnalyticsQueryError
+
 logger = logging.getLogger("spj.bi.cash")
 
 #: Los cortes Z son los cierres; los X son lecturas intermedias. Ver decisión 2.
@@ -49,7 +51,7 @@ class BiCashQueryService:
             return self._conn.execute(sql, params).fetchall()
         except Exception as e:
             logger.warning("BiCashQueryService: %s", e)
-            return []
+            raise AnalyticsQueryError(f"Consulta de caja fallida: {e}") from e
 
     def _branch(self, f, alias="") -> tuple[str, list]:
         col = f"{alias}branch_id" if alias else "branch_id"

@@ -229,6 +229,34 @@ SETTINGS_CATALOG: tuple[SettingSpec, ...] = (
         "products.alerts.whatsapp_phones", "products", "Alertas",
         "Teléfonos para WhatsApp", ValueType.STRING, "",
         "Números con lada, separados por coma.", sensitive=True),
+    # ── Inteligencia de Negocios (SDLC-BI-002): umbrales, meta y pronóstico ──
+    # Mismos valores por omisión que `BiSettingsService._DEFAULTS` usaba en memoria.
+    SettingSpec(
+        "bi.threshold_merma_pct", "bi", "Umbrales de alertas",
+        "Merma alta (% de la venta)", ValueType.PERCENT, Decimal("3"),
+        validation_schema={"min": 0}),
+    SettingSpec(
+        "bi.threshold_margen_bajo_pct", "bi", "Umbrales de alertas",
+        "Margen bajo (%)", ValueType.PERCENT, Decimal("10"), validation_schema={"min": 0}),
+    SettingSpec(
+        "bi.threshold_caida_ventas_pct", "bi", "Umbrales de alertas",
+        "Caída de ventas contra el periodo anterior (%)", ValueType.PERCENT, Decimal("20"),
+        validation_schema={"min": 0}),
+    SettingSpec(
+        "bi.threshold_cxc_aumento_pct", "bi", "Umbrales de alertas",
+        "Aumento de cuentas por cobrar (%)", ValueType.PERCENT, Decimal("25"),
+        validation_schema={"min": 0}),
+    SettingSpec(
+        "bi.threshold_compras_aumento_pct", "bi", "Umbrales de alertas",
+        "Aumento de compras (%)", ValueType.PERCENT, Decimal("30"),
+        validation_schema={"min": 0}),
+    SettingSpec(
+        "bi.forecast_window_days", "bi", "Pronóstico",
+        "Ventana de pronóstico (días)", ValueType.INTEGER, 30, validation_schema={"min": 1}),
+    SettingSpec(
+        "bi.meta_ventas_periodo", "bi", "Metas",
+        "Meta de ventas del periodo", ValueType.MONEY, Decimal("0"),
+        "0 = sin meta.", validation_schema={"min": 0}),
 )
 
 CATALOG_BY_KEY: dict[str, SettingSpec] = {spec.key: spec for spec in SETTINGS_CATALOG}

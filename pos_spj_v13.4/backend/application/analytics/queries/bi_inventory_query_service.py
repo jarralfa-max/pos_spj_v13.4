@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import logging
 
+from backend.domain.analytics.exceptions import AnalyticsQueryError
+
 logger = logging.getLogger("spj.bi.inventory")
 
 # Costo de producto canónico (`product_cost`, sucursal global branch_id=''). El
@@ -46,7 +48,7 @@ class BiInventoryQueryService:
             return float(row[0]) if row and row[0] is not None else 0.0
         except Exception as e:
             logger.warning("BiInventoryQueryService: %s", e)
-            return 0.0
+            raise AnalyticsQueryError(f"Consulta de inventario fallida: {e}") from e
 
     def inventory_valued(self, f) -> float:
         """Inventario valorizado = sum(existencia_sucursal * costo_producto)."""
@@ -96,7 +98,7 @@ class BiInventoryQueryService:
                      "stock_minimo": float(r[2] or 0), "unidad": r[3]} for r in rows]
         except Exception as e:
             logger.warning("critical_stock: %s", e)
-            return []
+            raise AnalyticsQueryError(f"Consulta de existencias críticas fallida: {e}") from e
 
     def waste_by_category(self, f) -> list[tuple[str, float]]:
         sql = ("SELECT COALESCE(NULLIF(pcat.name,''),'(sin categoría)') c, "
@@ -114,4 +116,4 @@ class BiInventoryQueryService:
             return [(r[0], float(r[1] or 0)) for r in self._conn.execute(sql, params).fetchall()]
         except Exception as e:
             logger.warning("waste_by_category: %s", e)
-            return []
+            raise AnalyticsQueryError(f"Consulta de merma por categoría fallida: {e}") from e

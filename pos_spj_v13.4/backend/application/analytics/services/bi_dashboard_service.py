@@ -72,7 +72,11 @@ class BiDashboardService:
         self._cache_ts: dict = {}
         if settings is None:
             from backend.application.analytics.services.bi_settings_service import BiSettingsService
-            settings = BiSettingsService()
+            # SDLC-BI-002: con conexión, los parámetros persistidos; sin ella
+            # (dobles de prueba), los de omisión en memoria.
+            connection = getattr(query_service, "connection", None)
+            settings = (BiSettingsService.for_connection(connection)
+                        if connection is not None else BiSettingsService())
         self._settings = settings
 
     @classmethod

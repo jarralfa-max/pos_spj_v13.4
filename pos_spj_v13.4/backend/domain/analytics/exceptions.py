@@ -15,6 +15,12 @@ class MetricNotFoundError(AnalyticsDomainError):
     pass
 
 
+class AnalyticsQueryError(AnalyticsDomainError):
+    """Una consulta de BI falló. Se propaga para que la pantalla diga "error"
+    en vez de pintar un $0 indistinguible de un periodo sin movimiento
+    (SDLC-BI-002)."""
+
+
 class MetricLineageUnavailableError(AnalyticsDomainError):
     pass
 

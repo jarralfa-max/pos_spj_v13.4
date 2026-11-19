@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import logging
 
+from backend.domain.analytics.exceptions import AnalyticsQueryError
+
 from backend.infrastructure.db.sales_read_source import sales_source
 from datetime import date, timedelta
 
@@ -29,7 +31,7 @@ class BiForecastQueryService:
             return [float(r[1] or 0) for r in self._conn.execute(sql, params).fetchall()]
         except Exception as e:
             logger.warning("_daily_sales: %s", e)
-            return []
+            raise AnalyticsQueryError(f"Consulta de pronóstico fallida: {e}") from e
 
     def next_week_prediction(self, f, window_days: int = 30) -> dict:
         """Proyección de ventas de la próxima semana (media móvil * 7 días)."""
