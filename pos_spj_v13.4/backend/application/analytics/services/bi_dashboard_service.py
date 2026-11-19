@@ -550,9 +550,14 @@ class BiDashboardService:
     def _predictions(self, f) -> list[Prediction]:
         window = self._settings.get("forecast_window_days")
         nw = self._q.forecast.next_week_prediction(f, window_days=window)
+        if not nw.get("disponible", True):
+            # SDLC-BI-003: sin historial suficiente no se inventa una proyección.
+            return [Prediction("next_week", "Predicción próxima semana", 0.0, unit="$",
+                               detail=f"Sin pronóstico: {nw.get('motivo') or 'historial insuficiente'}.")]
         return [Prediction("next_week", "Predicción próxima semana", nw["value"],
                            unit="$", detail=f"~${nw['avg_dia']:,.2f}/día "
-                                             f"({nw['muestras']} días de histórico).")]
+                                             f"(próximos {nw['muestras']} días, mismo modelo "
+                                             "que la página de Pronóstico).")]
 
     # ── Permisos (FASE 12) ────────────────────────────────────────────────────
 
