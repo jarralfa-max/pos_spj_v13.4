@@ -10,7 +10,7 @@ Orden: SDLC-INV-001, SDLC-LOSS-001, SDLC-PROC-002, SDLC-TRF-001, SDLC-TRF-003, S
 | SDLC-PROC-002 | LISTO | `8b470aa9`, `64a29a8f` |
 | SDLC-TRF-001 | LISTO | `c8ce16f5` |
 | SDLC-TRF-003 | LISTO parcial (sin movimiento interno) | `2ea64e09` |
-| SDLC-INV-003 | LISTO | `aa0447c8` |
+| SDLC-INV-003 | LISTO | `aa0447c8`, `44d35b59`, `3bd86d4c` |
 
 Migraciones: **396** (`396_losses_approval_threshold`, sólo catálogo gobernado). Registrada en `engine.py` y
 `MIGRATION_LOG.md`; probada con el motor sobre base en memoria, no sobre copia de la base real.
@@ -122,3 +122,18 @@ Migraciones: **396** (`396_losses_approval_threshold`, sólo catálogo gobernado
   Decisiones a confirmar: (1) con lote gana la ubicación del lote, si no la de más existencia; (2) compra sin
   almacén → único almacén con `allow_purchase_receipt`, varios o ninguno → error (antes caía en la sucursal);
   (3) una sucursal sin almacén de venta conserva la convención anterior (almacén = sucursal) en ventas.
+
+### Resultados tras las decisiones 2026-11-19
+
+- Regresión detectada y corregida hacia adelante: con el resolvedor único, las bases mínimas de prueba con
+  almacenes de fantasía («w1», «b1», «wh-1») sin ubicación técnica fallaban (antes el movimiento caía en una
+  ubicación inventada con el id de la sucursal/almacén). `44d35b59` y `3bd86d4c` siembran la ubicación técnica
+  (`tests/integration/inventory/_technical_location.py`); la prueba de cuarentena que fijaba el defecto ahora
+  afirma que encuentra la ubicación real. **Efecto en producción:** un almacén sin ubicación técnica AVAILABLE
+  ya no recibe compras sin ubicación: falla con un mensaje claro (Inventario → Almacenes).
+- Suites: integration/inventory 616 · unit/inventory 251 · integration/transfers 75 · unit/transfers 10 ·
+  integration/losses 62 + 1 preexistente · unit/losses 99 · integration/meat_processing 613 ·
+  unit/meat_processing 200 · integration/procurement 283 · unit/procurement 196 · integration/sales 161.
+- Guardias: `test_known_failures_only_shrink.py`, `test_standalone_migrations_registered.py`,
+  `test_loss_inventory_boundary.py`, `test_inventory_ui_guardrails.py`, `test_expiry_damage_contract.py`: verdes.
+- `tests/architecture` por archivo: ver abajo.
