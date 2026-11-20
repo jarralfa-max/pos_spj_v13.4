@@ -161,4 +161,6 @@ Sobre la corrida de `tests/architecture`:
 - Los únicos xfailed son de la lista de fallas conocidas.
 - `customers_crm_guardrails.py` no contiene pruebas: es un módulo auxiliar.
 - No se agregó nada a `known_failures.txt` y no hubo migraciones.
+- **Corrida lenta:** `tests/architecture/test_uuidv7_cutover_protection.py` tardó 11 h 08 min (3 passed, 1 xfailed). No sé por qué tardó tanto: la suspensión del equipo o los procesos pytest huérfanos de la primera corrida son posibles causas, ninguna comprobada.
+- **No verificado:** no se corrió `tests/architecture` completo después de las decisiones del 2026-11-19; solo los 96 archivos del área, uno por uno.
 
