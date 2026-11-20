@@ -5,9 +5,9 @@ de intents aprobados (sin spec/plan). Fecha: 2026-11-19.
 
 | Ítem | Estado | Commit |
 |------|--------|--------|
-| SDLC-ORD-007 | en curso | — |
-| SDLC-ORD-008 | pendiente | — |
-| SDLC-ORD-011 | pendiente | — |
+| SDLC-ORD-007 | LISTO | `b3f6699e`, `fcf3ef45`, `6352e812`, `64e57cf2` |
+| SDLC-ORD-008 | LISTO | `cabbbcb8` |
+| SDLC-ORD-011 | BLOQUEADO: pregunta del intent sin respuesta | — |
 | SDLC-ORD-009 | ESPERA: depende de SDLC-WA-003 (bloqueado) | — |
 | SDLC-ORD-010 | Saltado: intent-borrador | — |
 
@@ -35,8 +35,35 @@ de intents aprobados (sin spec/plan). Fecha: 2026-11-19.
 
 ## Migraciones
 
-## Resultados
+- 422 `422_delivery_proof_and_driver_location` (registrada en `engine.py` y en `MIGRATION_LOG.md`): `delivery_jobs.delivery_pin_hash`, `delivery_driver_locations`, `orders_delivery_settings`. Probada dos veces sobre una copia de la base real en el scratchpad (integridad ok, sin violaciones de FK). 423 y 424 sin usar; sin carril PostgreSQL (Pedidos no se replica al central).
 
-## Preexistentes
+## Resultados (2026-11-20, desde `pos_spj_v13.4/`)
+
+- `python -m compileall -q backend frontend`: ok.
+- `tests/unit/test_orders_delivery_*.py tests/integration/test_orders_delivery_*.py tests/integration/orders_delivery tests/integration/logistics`: 762 passed, 5 failed. Dos eran míos (`test_delivery_records.py`, etiquetas de las acciones de auditoría nuevas), corregidos en `6352e812` (77 passed al re-correr). Los otros 3 son preexistentes (abajo).
+- `tests/ui/shell`: 126 passed.
+- Guardias: `test_orders_delivery_permissions_are_granular`, `test_orders_single_pipeline_ratchet`, `test_erp_chain_wiring_ratchet`, `test_known_failures_only_shrink`, `test_standalone_migrations_registered`, `test_no_monetary_real_schema`, `test_no_monetary_float`, `test_web_and_documents_use_juanis_tokens`: 35 passed.
+- `tests/pwa/delivery_evidence.test.mjs`: **no corrida** (no hay node aquí; la corre CI con `node --test tests/pwa/*.test.mjs`).
+- No corridas (se cuelgan en esta máquina, quedan para CI): `test_clean_birth_guardrails.py`, `test_no_schema_changes_outside_migrations.py`, `test_uuidv7_cutover_protection.py`.
+
+## Preexistentes (no tocan este lote)
+
+- `tests/integration/logistics/test_container_labels_qr_20261017.py::test_preview_decodes_with_the_same_reader_the_phone_uses` y `::test_pwa_loads_without_javascript_errors_in_an_old_browser`: QtWebEngine en subproceso agota el tiempo (TIMEOUT / 120 s). Es la PWA de logística, no la de reparto.
+- `tests/integration/logistics/test_logistics_qr_secret_store.py::test_dead_configuration_keys_are_retired_and_nothing_reads_them`: la clave muerta `app_version` aparece en `backend/infrastructure/central/sync_inbox_repository.py`, archivo que este lote no toca.
+- Ninguna está en `tests/known_failures.txt`; no se agregaron.
 
 ## Decisiones a confirmar
+
+1. «Monto» del PIN = total del pedido (`totals.grand_total`), no el efectivo a cobrar; estrictamente mayor al umbral; umbral por sucursal.
+2. El PIN se emite al **despachar** y llega al cliente en el aviso de WhatsApp «va en camino». Si el pedido no tiene teléfono no se emite (el cliente no podría recibirlo) y la entrega no lo exige.
+3. Sin límite de intentos de PIN equivocado y sin «forzar entrega» de un gerente si el aviso nunca llegó: hoy el repartidor registra entrega fallida.
+4. El PIN en claro queda en `whatsapp_outbox` (lo necesita el reintento); en `delivery_jobs` sólo el hash.
+5. Ubicación: un punto por minuto, sólo mientras el repartidor tiene un job en DISPATCHED/IN_TRANSIT/ARRIVED/DELIVERY_ATTEMPT/RETURNING; retención 30 días (constantes en `DriverLocationPolicy`, no configurables). Un punto que llega tarde (offline) después de terminar la ruta se rechaza y se pierde.
+6. Reportar ubicación usa el permiso `DELIVERY.entrega.ver` (el mismo que «Salir a ruta»); no se creó un permiso nuevo.
+7. Firma y foto siguen sin construirse (el responsable eligió PIN).
+
+## Candidatos a backlog (fuera de alcance)
+
+- La PWA manda como motivo de falla el texto libre de `window.prompt`, pero el dominio exige el catálogo `FailureReason` (`CUSTOMER_NOT_HOME`…): «Reportar problema» siempre se rechaza.
+- La PWA guarda en IndexedDB todos los comandos sincronizados (ahora también los puntos de ubicación) y nunca los purga.
+- El deep-link sólo encuentra el registro si está en la primera página (50) de su bandeja.
