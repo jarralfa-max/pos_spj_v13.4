@@ -1259,10 +1259,8 @@ _SCHEMA_PACKAGE = "backend/infrastructure/db/schema/"
 #: ran". Crea las tablas al abrir la pantalla, así que `schema_version` no las
 #: registra y la migración que no corrió deja de notarse — que es justo lo que
 #: hace falta notar. Y una comodidad de desarrollo queda corriendo en producción.
-_RUNTIME_SCHEMA_BOOTSTRAPS = frozenset({
-    "frontend/desktop/modules/finance/suppliers/supplier_routes.py",
-    "frontend/desktop/modules/hr/hr_routes.py",
-})
+#: SDLC-CORE-003 quitó las dos (migración 420): el trinquete llegó a cero.
+_RUNTIME_SCHEMA_BOOTSTRAPS: frozenset[str] = frozenset()
 
 _SCHEMA_CALL = re.compile(r"\bcreate_[a-z_]+_schema\s*\(")
 
