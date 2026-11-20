@@ -11,6 +11,7 @@ from backend.api.schemas.mobile_common import DecimalText, MobileCommand
 __all__ = [
     "AcceptAssignmentRequest", "RejectAssignmentRequest", "DispatchRequest", "DepartRequest",
     "ArriveRequest", "RecordAttemptRequest", "RecordCashCollectionRequest",
+    "RecordLocationRequest",
 ]
 
 
@@ -44,6 +45,15 @@ class RecordAttemptRequest(MobileCommand):
     longitude: float | None = None
     notes: str | None = None
     failureReason: str | None = None
+    #: PIN que el cliente recibió al despachar (SDLC-ORD-007). `pinVerified` se
+    #: conserva por compatibilidad, pero el servidor ya no lo cree.
+    deliveryPin: str | None = Field(default=None, max_length=12)
+
+
+class RecordLocationRequest(MobileCommand):
+    latitude: float
+    longitude: float
+    accuracyMeters: float | None = None
 
 
 class RecordCashCollectionRequest(MobileCommand):

@@ -27,6 +27,12 @@ from backend.infrastructure.db.repositories.orders_delivery.delivery_job_reposit
 from backend.infrastructure.db.repositories.orders_delivery.delivery_zone_repository import (
     DeliveryZoneRepository,
 )
+from backend.infrastructure.db.repositories.orders_delivery.driver_location_repository import (
+    DriverLocationRepository,
+)
+from backend.infrastructure.db.repositories.orders_delivery.settings_repository import (
+    OrdersDeliverySettingsRepository,
+)
 from backend.infrastructure.db.repositories.orders_delivery.driver_repository import (
     DeliveryAssignmentRepository,
     DriverOperationalProfileRepository,
@@ -65,4 +71,6 @@ class OrdersDeliveryUnitOfWork(TransactionalUnitOfWork):
         self.cash_collections = DriverCashCollectionRepository(connection)
         self.settlements = DriverSettlementRepository(connection)
         self.outbox = OrdersDeliveryOutboxRepository(connection)
+        self.driver_locations = DriverLocationRepository(connection)
+        self.settings = OrdersDeliverySettingsRepository(connection)
         self._completed = False
