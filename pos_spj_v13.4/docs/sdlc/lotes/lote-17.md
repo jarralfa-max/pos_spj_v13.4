@@ -57,7 +57,11 @@ Presentador resuelve por permiso; sin resolvedor, vacío. Prueba: `tests/unit/as
   `tests/integration/test_uuid_cutover_full_schema.py::test_full_schema_cut_is_referentially_sound`
   (`bi_branch_ranking: pk column 'id' not found`) y 2 de `tests/test_fase3_plan_cuentas.py`
   (`TestMigracion060…::test_unique_activo_periodo`, `test_insert_basico`: insertan sin `id`).
-- `tests/architecture` por archivo: en curso.
+- `tests/architecture` por archivo (tope 600 s c/u): **182 de 273 archivos terminados, 0 failed, 0 error,
+  0 XPASS** (10 con xfail de `known_failures.txt`; los 21+1 de Activos pasan). Se colgó
+  `tests/architecture/test_no_schema_changes_outside_migrations.py` (no terminó; el `timeout` no lo cortó en Windows)
+  y la corrida se detuvo ahí: **91 archivos sin correr** (de `test_no_schema_changes_outside_migrations.py` en
+  adelante, orden alfabético). Pendiente: correrlos en CI.
 
 ## Decisiones a confirmar
 
