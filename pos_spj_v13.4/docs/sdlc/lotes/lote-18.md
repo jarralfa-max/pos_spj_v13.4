@@ -9,7 +9,7 @@ de intents aprobados (sin spec/plan). Fecha: 2026-11-18.
 | SDLC-BI-003 | LISTO | `c09af380`, `443dc4e6` |
 | SDLC-CORE-002 | LISTO parcial (falta validación de contrato) | `77f15806` |
 | SDLC-CORE-003 | LISTO | `09a3fe1d`, `6a2eb862` |
-| SDLC-CORE-008 | 3/5 guardias LISTO; 2 BLOQUEADO | `88d0fefc`, `cd830fc8`, `ca742047` |
+| SDLC-CORE-008 | LISTO (5/5 guardias) | `88d0fefc`, `cd830fc8`, `ca742047`, `57641584`, `dc8d72c6` |
 | SDLC-CORE-010 | LISTO | `ea8720c8`, `ebc42eb8`, `17790974` |
 
 ## Notas por ítem
@@ -59,15 +59,28 @@ de intents aprobados (sin spec/plan). Fecha: 2026-11-18.
   - `whatsapp_schema.py` también lo ejecuta `migrations/whatsapp_runtime.py` al arrancar el microservicio. Es un aprovisionamiento versionado que vive en `migrations/`, así que lo incluí con su comentario. **A confirmar.**
   - No entraron a la lista dos archivos que emitían DDL propio; se corrigieron en el código. `orders_delivery_internal_notifier.py` sólo lo mencionaba en el docstring, que ya no escribe la sentencia. `scripts/release/ci_data_marker.py` ya no crea la tabla `ci_marker` y guarda el marcador en `configuraciones` (`test_update_preserves_station.py` en verde).
   - La guardia queda en verde y se borró su línea de known_failures.
+- **CORE-008 (b), motor → «Sí, múdalo a backend»** (`dc8d72c6`).
+  - El runner y el registro `MIGRATIONS` pasan a `backend/infrastructure/db/migrations/engine.py`, sin cambios de lógica. Esa carpeta se llama `migrations` a propósito: las guardias de DDL la siguen tratando como código de migración.
+  - `migrations/engine.py` queda como shim que se reemplaza en `sys.modules`, así que es el mismo objeto y los `monkeypatch` siguen funcionando.
+  - `migrations/standalone` y `migrations/pg` no se movieron; se cargan por nombre de módulo.
+  - `backend/bootstrap` y `connection.migrate_db` importan desde `backend`. La cobertura de tablas críticas pasa a `backend/infrastructure/db/schema_coverage.py` (usa la conexión abierta), y `scripts/verify_tables.py` la reutiliza.
+  - Se apuntaron al archivo nuevo las 8 pruebas que leían el texto de `migrations/engine.py`, y el contrato `pg/` (`test_postgres_lane_contract.py`).
+  - **Motor completo:** desde cero, 346 versiones, 1683 objetos, sha256 `083e578e…`. Re-ejecutado sobre esa misma base no cambia nada. Sobre una base migrada con el motor y la lista de la base (`a6ae261a`, 344 versiones, 1679 objetos), el motor nuevo agrega 419/420 y queda con el mismo sha256.
+  - `test_no_forbidden_root_namespace_imports` queda en verde y se borró su línea.
+  - **Ojo al integrar:** las migraciones nuevas de otros lotes se registran ahora en `backend/infrastructure/db/migrations/engine.py`. Si traen la entrada en `migrations/engine.py`, hay que moverla.
+- **BI → «Correcto»:** no hay pantalla para editar los parámetros, el tablero ya no usa `bi.forecast_window_days` y cada carga guarda una corrida en `forecast_runs`. Se registra la decisión, sin código.
+- Pruebas de esta ronda: las guardias de esquema, conexión cruda, imports raíz y ratchet de UI; `test_standalone_migrations_registered` y las 7 de texto del motor; `tests/unit/central_pg/test_postgres_lane_contract.py`; `tests/unit/bootstrap` (271 passed, 1 failed); `test_update_preserves_station` (20 en total con la guardia); y `test_permissions_audit_968e0bc`.
+- La falla de `tests/unit/bootstrap` es preexistente y de entorno: `test_application_paths_step_creates_directories` falla porque el worktree nuevo no tiene `data/`.
+- Otra falla preexistente de entorno: `test_uuid_schema_migration` (3) falla con `NamedTemporaryFile` en Windows, «unable to open database file».
 
-## Líneas borradas de `tests/known_failures.txt` (7)
+## Líneas borradas de `tests/known_failures.txt` (9)
 
 - `tests/architecture/test_clean_birth_guardrails.py::test_services_repositories_ui_do_not_create_schema` (CORE-008)
 - `tests/architecture/test_no_raw_sqlite_connect.py::test_no_raw_sqlite_connect_outside_pool` (CORE-008)
 - `tests/architecture/test_uuidv7_cutover_protection.py::test_uuidv7_cutover_forbidden_identity_patterns_do_not_increase` (CORE-008)
 - `tests/unit/test_feature_flags_page.py::…` ×2, `tests/unit/test_pos_checkout_dialogs.py::test_reintentar_el_cobro_no_duplica_pagos`, `tests/unit/test_transfers_ui_workspace.py::test_sidebar_filters_permissions_and_dialogs_use_accessible_standard_inputs` (CORE-010) — en total 7 líneas de prueba; ninguna agregada.
 
-Quedan de CORE-008: `test_no_schema_changes_outside_migrations` y `test_no_legacy_imports::test_no_forbidden_root_namespace_imports` (BLOQUEADO).
+Y el 2026-11-20, con las decisiones del responsable: `tests/architecture/test_no_schema_changes_outside_migrations.py::test_no_create_or_alter_table_outside_migrations` y `tests/architecture/test_no_legacy_imports.py::test_no_forbidden_root_namespace_imports`. No queda ninguna línea de CORE-008.
 
 ## Migraciones
 
