@@ -40,9 +40,6 @@ tests/architecture/test_refactor_paths_inside_package.py::test_refactor_director
 # --- Arquitectura, sólo en CI (Linux): ya fallaba en 1d0ea1c6, antes de la ronda 1. En Windows pasa.
 tests/architecture/test_whatsapp_runtime_imports.py::test_import_is_independent_of_desktop_and_does_not_change_python_path  # SDLC-WA-016 — whatsapp_service/config/settings.py importa backend.* sin depender de sys.path
 
-# --- Unitarias: SDLC-CORE-010
-tests/unit/test_transfers_ui_workspace.py::test_sidebar_filters_permissions_and_dialogs_use_accessible_standard_inputs  # SDLC-CORE-010 — barra lateral de Transferencias
-
 # --- Ventas/POS
 tests/unit/test_sales_pos_visual_validation.py::TestResolutionValidation::test_checkout_width_is_identical_at_both_resolutions  # SDLC-UI-031 — geometría dependiente del monitor (mismo tipo que UI-031)
 tests/integration/test_sales_checkout_settles_everything.py::test_con_autorizacion_y_motivo_se_cobra_y_queda_negativo_y_auditado  # SDLC-CORE-011 — fixture sin usuarios.sucursal_id
