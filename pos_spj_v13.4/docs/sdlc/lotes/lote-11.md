@@ -136,4 +136,8 @@ Migraciones: **396** (`396_losses_approval_threshold`, sólo catálogo gobernado
   unit/meat_processing 200 · integration/procurement 283 · unit/procurement 196 · integration/sales 161.
 - Guardias: `test_known_failures_only_shrink.py`, `test_standalone_migrations_registered.py`,
   `test_loss_inventory_boundary.py`, `test_inventory_ui_guardrails.py`, `test_expiry_damage_contract.py`: verdes.
-- `tests/architecture` por archivo: ver abajo.
+- `tests/architecture` por archivo, segunda ronda (tras `aa0447c8`): 71 de 272 archivos ok, 0 fallas; la
+  corrida quedó **colgada en `tests/architecture/test_clean_birth_guardrails.py`** (el `timeout 700` de Git Bash no
+  mató al pytest hijo). En la primera ronda ese archivo pasó solo (37 passed, 1 xfailed, 9 min) y los 272 dieron
+  0 failed; los 201 archivos restantes NO se re-corrieron tras `2e789cb2`/`aa0447c8`. Las guardias afectadas por
+  esos commits sí se corrieron (arriba).
