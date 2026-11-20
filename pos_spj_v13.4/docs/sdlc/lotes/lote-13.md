@@ -164,3 +164,17 @@ Sobre la corrida de `tests/architecture`:
 - **Corrida lenta:** `tests/architecture/test_uuidv7_cutover_protection.py` tardó 11 h 08 min (3 passed, 1 xfailed). No sé por qué tardó tanto: la suspensión del equipo o los procesos pytest huérfanos de la primera corrida son posibles causas, ninguna comprobada.
 - **No verificado:** no se corrió `tests/architecture` completo después de las decisiones del 2026-11-19; solo los 96 archivos del área, uno por uno.
 
+## Decisiones del responsable 2026-11-20
+
+- **Cuentas de cupones 2134 / 4203 / 7110** — «Sí». Ya estaban así en `f16220c7`; no hubo cambio de código.
+- **Canje de cupón solo dentro de una venta** — `3373ecdc`. «Siempre se hace el canje dentro de una venta».
+  - `CouponInstance.confirm_redemption` rechaza con motivo un apartado sin venta. Antes reventaba con un error sin manejar al registrar el canje.
+  - El único llamador vivo es el POS al completar la venta (`loyalty/integrations/sales_events.py`).
+  - Prueba: `test_sdlc_loy_001_coupon_liability.py::test_a_coupon_can_only_be_redeemed_inside_a_sale`. Falló antes del arreglo; también verifica que el canje dentro de una venta asienta contra 2134.
+- **Límite al fusionar dos clientes con perfil** — `0aacbb9d`. «Se revisa».
+  - Los límites no se suman: el superviviente conserva el suyo.
+  - Su `review_at` queda en la fecha de la fusión. Es el mismo marcador que ya dispara la alerta «Revisión periódica pendiente» en la bandeja de crédito.
+  - La auditoría de crédito registra `CUSTOMER_CREDIT_LIMIT_REVIEW_REQUIRED` con ambos límites.
+  - **A confirmar:** ninguna acción existente limpia `review_at` al revisar un perfil AUTHORIZED. La alerta sigue visible hasta que se cambie esa fecha, igual que con la revisión periódica de hoy.
+  - Prueba: `test_sdlc_crm_001_merge_credit_loyalty.py::test_both_profiles_keep_the_survivor_limit_and_flag_it_for_review` (límites 2000 y 5000; falló antes del arreglo).
+
