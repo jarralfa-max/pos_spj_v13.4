@@ -5724,3 +5724,16 @@ Solo agrega; no renombra ni borra nada, y es idempotente.
 - Probada en una base temporal: dos corridas idempotentes. **No** se probó sobre una copia de la
   base real.
 - Reversa: revertir el commit. La tabla nueva sólo agrega.
+
+### 422 — PIN de entrega, ubicación del repartidor y configuración de Pedidos (2026-11-20, SDLC-ORD-007)
+
+- `delivery_jobs.delivery_pin_hash` (TEXT, nulo = la entrega no exige PIN). Se agrega con
+  `ALTER TABLE` en bases existentes; el esquema canónico ya la trae para bases nuevas.
+- `delivery_driver_locations`: id UUIDv7, repartidor, sucursal, `latitude`/`longitude` REAL (dato
+  geográfico, excepción de ORD-30), `accuracy_meters` INTEGER, captura, recepción y
+  `operation_id` UNIQUE (idempotencia de la cola offline). Retención: 30 días, purga al recibir.
+- `orders_delivery_settings`: clave/valor por sucursal, `UNIQUE(branch_id, setting_key)`. Hoy sólo
+  `delivery_pin_min_amount`; sin fila vale 500 (decisión del responsable 2026-11-02).
+- Probada dos veces (idempotente) sobre una copia de la base real en el directorio temporal:
+  `integrity_check` ok, sin violaciones de FK. La copia no tenía filas en `delivery_jobs`.
+- Reversa: revertir el commit. Sólo agrega; la columna nueva queda nula.

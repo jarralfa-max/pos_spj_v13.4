@@ -15,7 +15,9 @@ de intents aprobados (sin spec/plan). Fecha: 2026-11-19.
 
 - Hecho (`b3f6699e`): API. PIN de 4 dígitos al despachar si el total > umbral de la sucursal (500 de fábrica, `orders_delivery_settings`); hash en `delivery_jobs.delivery_pin_hash`; PIN en el aviso de despacho. El servidor verifica el PIN; `pinVerified` del teléfono se ignora. `POST /delivery/mobile/locations` (idempotente, sólo en ruta, retención 30 días). Migración 422.
 - Prueba: `tests/integration/logistics/test_driver_pwa_evidence_and_location.py` (8; fallaba al recolectar antes del arreglo).
-- Falta: la PWA (geolocalización, PIN, envío periódico), la prueba `.mjs` y el campo del umbral en Pedidos → Configuración.
+- Hecho (`fcf3ef45`): PWA (`evidence.js` puro + `app.js`): PIN si `pinRequired`, posición al registrar la entrega (null sin permiso/señal), un punto por minuto mientras hay entregas en ruta por la cola offline, aviso si el servidor rechaza. Campo del umbral en Pedidos → Configuración.
+- Pruebas: `tests/pwa/delivery_evidence.test.mjs` (7; **no corrida aquí: no hay node en la máquina**, la corre CI), `tests/integration/orders_delivery/test_delivery_settings_page.py` (+2).
+- Estado: LISTO. Sin firma ni foto (el responsable eligió PIN). Validación en dispositivo real: SDLC-ORD-009.
 
 ## SDLC-ORD-008
 
