@@ -53,7 +53,7 @@ de intents aprobados (sin spec/plan). Fecha: 2026-11-18.
 - Cobro (`ebc42eb8`): parcheaba `QtWidgets.MessageDialog` (no existe); ahora el `MessageDialog` de `payment_dialog`. La prueba anti-doble-cobro vuelve a ejercitar el reintento real: 1 `begin`, 1 pago, 2 cobros.
 - Transferencias (`17790974`): filtraba por el sufijo `DASHBOARD_VIEW` del código plano anterior a la migración 347; con `TRANSFERENCIAS.tablero.ver` el menú muestra Resumen y Alertas. No hay menú vacío.
 
-## Líneas borradas de `tests/known_failures.txt` (6)
+## Líneas borradas de `tests/known_failures.txt` (7)
 
 - `tests/architecture/test_clean_birth_guardrails.py::test_services_repositories_ui_do_not_create_schema` (CORE-008)
 - `tests/architecture/test_no_raw_sqlite_connect.py::test_no_raw_sqlite_connect_outside_pool` (CORE-008)
