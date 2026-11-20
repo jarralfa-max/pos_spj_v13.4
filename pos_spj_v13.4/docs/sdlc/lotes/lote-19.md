@@ -26,7 +26,12 @@ de intents aprobados (sin spec/plan). Fecha: 2026-11-19.
 - Prueba: `tests/ui/shell/test_notification_deep_link.py` (6; fallaban las 6 antes).
 - Estado: LISTO. Límite: si el registro no está en la primera página de resultados (50) o cambió de bandeja, se abre la página sin selección. Avisos del microservicio: SDLC-WA-005.
 
-## SDLC-ORD-011
+## SDLC-ORD-011 — BLOQUEADO
+
+- Sigue vigente: `notification_policy.py:10-27,38-41` (plantillas y eventos fijos), `dispatch_use_cases.py` (`notify_roles(roles=("admin", "gerente"))` en la entrega fallida) y también `orders_delivery_notice_outbox.py` `_alert_branch` (mismos roles fijos para el aviso al cliente agotado).
+- Causa: la pregunta del intent («¿El negocio necesita ajustar los avisos de Pedidos por sucursal?») no tiene respuesta (BACKLOG, preguntas abiertas de Pedidos). La parte común a las dos ramas (roles fijos → permiso) tampoco se puede hacer sin suponer: el intent pide «alinear con SDLC-INV-008», pero INV-008 decidió «responsables por almacén», no un permiso, y no hay decisión sobre qué permiso de Pedidos define al destinatario.
+- Preguntas para el responsable: (1) ¿ajuste por sucursal sí o no? (2) Si no, ¿qué recibe la alerta de entrega fallida: quien tenga `DELIVERY.alertas.ver` en esa sucursal, o responsables de la sucursal como en INV-008?
+- Nota: `orders_delivery_settings` (migración 422) ya es clave/valor por sucursal y serviría para la configuración si se aprueba.
 
 ## Migraciones
 
