@@ -21,6 +21,11 @@ de intents aprobados (sin spec/plan). Fecha: 2026-11-19.
 
 ## SDLC-ORD-008
 
+- Seguía vigente: `notification_inbox_feed.py:37` conectaba sólo `mark_read`; `:55-58` ignoraba `datos`.
+- Hecho (`cabbbcb8`): `notification_targets.py` (tipo + `datos` → ruta/página/registro; sólo `entrega_fallida` → «Entregas fallidas» por `delivery_job_id`, y `aviso_cliente_fallido` → «Todos los pedidos» por `order_id`). El feed marca leído y navega con `ApplicationWindow.navigate`; `OrdersDeliveryView.open_record` respeta el sidebar (permiso) y `WorklistPage.select_record` selecciona la fila (la página ya filtra por sucursal).
+- Prueba: `tests/ui/shell/test_notification_deep_link.py` (6; fallaban las 6 antes).
+- Estado: LISTO. Límite: si el registro no está en la primera página de resultados (50) o cambió de bandeja, se abre la página sin selección. Avisos del microservicio: SDLC-WA-005.
+
 ## SDLC-ORD-011
 
 ## Migraciones
