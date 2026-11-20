@@ -1,5 +1,6 @@
 # tests/test_fase3_plan_cuentas.py
-# Fase 3 — plan_cuentas SAT (migración 059) y depreciacion_acumulada (migración 060)
+# Fase 3 — plan_cuentas SAT (migración 059). La 060 (depreciacion_acumulada) se
+# retiró con el legacy de activos (SDLC-ASSET-004).
 # No importa PyQt5 — usa SQLite en-memoria.
 
 import sys, os, sqlite3
@@ -123,67 +124,3 @@ class TestMigracion059PlanCuentas:
             "PRAGMA table_info(plan_cuentas)").fetchall()}
         assert cols["codigo_sat"] == ("TEXT", 1), "codigo_sat debe ser TEXT PRIMARY KEY"
         assert "id" not in cols, "no debe existir un surrogate id entero"
-
-
-# ══════════════════════════════════════════════════════════════════════════════
-# BLOQUE 2 — Migración 060: depreciacion_acumulada
-# ══════════════════════════════════════════════════════════════════════════════
-
-class TestMigracion060DepreciacionAcumulada:
-
-    def test_tabla_creada(self):
-        conn = _mem_db()
-        _load_migration("060_depreciacion_acumulada.py").run(conn)
-        row = conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' "
-            "AND name='depreciacion_acumulada'"
-        ).fetchone()
-        assert row is not None
-
-    def test_columnas_requeridas(self):
-        conn = _mem_db()
-        _load_migration("060_depreciacion_acumulada.py").run(conn)
-        cols = {r[1] for r in conn.execute(
-            "PRAGMA table_info(depreciacion_acumulada)"
-        ).fetchall()}
-        required = {"activo_id", "periodo", "monto_mes", "acumulado",
-                    "cuenta_id", "created_at"}
-        assert required.issubset(cols), f"Columnas faltantes: {required - cols}"
-
-    def test_unique_activo_periodo(self):
-        conn = _mem_db()
-        _load_migration("060_depreciacion_acumulada.py").run(conn)
-        conn.execute(
-            "INSERT INTO depreciacion_acumulada(activo_id, periodo, monto_mes, acumulado) "
-            "VALUES(1,'2026-01',100.0,100.0)"
-        )
-        conn.commit()
-        with pytest.raises(sqlite3.IntegrityError):
-            conn.execute(
-                "INSERT INTO depreciacion_acumulada(activo_id, periodo, monto_mes, acumulado) "
-                "VALUES(1,'2026-01',100.0,200.0)"
-            )
-            conn.commit()
-
-    def test_insert_basico(self):
-        conn = _mem_db()
-        _load_migration("060_depreciacion_acumulada.py").run(conn)
-        conn.execute(
-            "INSERT INTO depreciacion_acumulada(activo_id, periodo, monto_mes, acumulado) "
-            "VALUES(5,'2026-03',250.50,750.50)"
-        )
-        conn.commit()
-        row = conn.execute(
-            "SELECT monto_mes, acumulado FROM depreciacion_acumulada "
-            "WHERE activo_id=5 AND periodo='2026-03'"
-        ).fetchone()
-        assert row is not None
-        assert abs(row[0] - 250.50) < 0.01
-        assert abs(row[1] - 750.50) < 0.01
-
-    def test_idempotente(self):
-        conn = _mem_db()
-        mod = _load_migration("060_depreciacion_acumulada.py")
-        mod.run(conn)
-        mod.run(conn)
-        conn.commit()

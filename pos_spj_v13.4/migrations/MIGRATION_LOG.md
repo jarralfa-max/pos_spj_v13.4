@@ -3039,7 +3039,7 @@ lotes/movimientos_lote con `id` UUIDv7 (sin columna `uuid` ni randomblob);
   treasury_capital/ledger/gastos_fijos, pagos_cobros, treasury_movements,
   production_cost_ledger, growth_ledger, activos_depreciacion.
   *Corrección 2026-11-18 (SDLC-ASSET-004):* `activos_depreciacion` ya no tiene
-  escritor vivo (se fue con el legacy de Activos); la 414 la retira.
+  escritor vivo (se fue con el legacy de Activos); m000 ya no la crea y la 414 la retira.
 - El DDL vive en `backend/infrastructure/db/schema/finance_schema.py`; la
   migración es el único punto de ejecución.
 
@@ -5727,22 +5727,23 @@ Solo agrega; no renombra ni borra nada, y es idempotente.
   base real.
 - Reversa: revertir el commit. La tabla nueva sólo agrega.
 
-### 414 — retiro de las tablas legacy de activos (2026-11-18, SDLC-ASSET-004)
+### 414 — retiro de las tablas legacy de activos (2026-11-18/20, SDLC-ASSET-004)
 
-- `activos`, `mantenimientos`, `assets`, `asset_maintenance`, `activos_depreciacion` (m000) y
-  `depreciacion_acumulada` (060): sin lector ni escritor, montos en REAL, compiten con
+- `activos`, `mantenimientos`, `assets`, `asset_maintenance`, `activos_depreciacion` y
+  `depreciacion_acumulada`: sin lector ni escritor, montos en REAL, compiten con
   `fixed_assets` y el EAM.
 - Medición sobre una copia de la base real (2026-11-18): 0 filas en las seis.
-- Regla: tabla vacía → `DROP` (sus índices se van con ella); tabla con filas → se conserva
-  intacta y se avisa en el log. Decisión del responsable (2026-11-02): los datos van «al EAM
-  nuevo cuando exista» (SDLC-ASSET-010), que es quien los migra.
-- m000 y 060 no se reescriben: en una base nueva las crean vacías y la 414 las retira.
-- Guardia: `tests/architecture/test_assets_guardrails_are_not_vacuous.py` impide que código
-  fuera de `migrations/` vuelva a usarlas.
-- Probada en memoria (base nueva y base con filas) y sobre una copia de la base real (motor
-  oficial: sólo corrió la 414; las seis tablas desaparecen, `fixed_assets` queda).
-- Reversa: volver a correr `m000_base_schema._create_activos`, el bloque `activos_depreciacion`
-  de m000 y la 060 (renacen vacías) y borrar la versión 414 de `schema_migrations`.
+- Decisión del responsable (2026-11-20): «Sí, elimina todo lo que sea legacy».
+  - m000 ya no las crea (`_create_activos` y el bloque `activos_depreciacion` se borraron);
+    la 060 (`depreciacion_acumulada`) se borró del disco y del motor, con sus pruebas.
+  - La 414 borra las seis en bases existentes. Si alguna tiene filas, FALLA con la lista
+    (tabla y filas) y no borra ninguna: nunca se conservan en silencio.
+  - Sustituye la regla del 2026-11-18 (borrar las vacías y conservar las que tuvieran filas).
+- Guardias: `tests/architecture/test_assets_guardrails_are_not_vacuous.py` impide que el
+  código fuera de `migrations/` las use y que una migración o esquema las vuelva a crear.
+- `_cutover_spec_generated.py` aún las nombra; el corte UUID omite las tablas que no existen
+  y el archivo se regenera con su herramienta, no a mano.
+- Reversa: no hay; no tenían lector, escritor ni datos.
 
 ### 415 — permisos granulares de Activos (2026-11-18, SDLC-ASSET-006)
 

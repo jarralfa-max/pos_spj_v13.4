@@ -135,3 +135,30 @@ def test_no_code_outside_migrations_reads_or_writes_legacy_asset_tables():
     assert not offenders, (
         "Código fuera de migrations/ usa tablas legacy de activos "
         f"({', '.join(LEGACY_ASSET_TABLES)}); la fuente es el EAM:\n" + "\n".join(offenders))
+
+
+# Únicos archivos de migrations/ que pueden nombrar las tablas legacy: la 414
+# que las retira y la especificación generada del corte UUID (la omite si no
+# existe la tabla; se regenera con su herramienta, no a mano).
+_MIGRATIONS_ALLOWED_TO_NAME_LEGACY = {
+    "migrations/standalone/414_retire_legacy_asset_tables.py",
+    "migrations/standalone/_cutover_spec_generated.py",
+}
+
+
+def test_no_migration_or_schema_creates_legacy_asset_tables():
+    """SDLC-ASSET-004 (decisión 2026-11-20): las tablas legacy no vuelven."""
+    names = "|".join(re.escape(table) for table in LEGACY_ASSET_TABLES)
+    create = re.compile(
+        rf"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?[\"`\[]?(?:{names})\b(?!\.)",
+        re.IGNORECASE)
+    roots = [REPO / "migrations", REPO / "backend" / "infrastructure" / "db" / "schema"]
+    offenders = []
+    for root in roots:
+        for path in root.rglob("*.py"):
+            if "__pycache__" in path.parts or relative(path) in _MIGRATIONS_ALLOWED_TO_NAME_LEGACY:
+                continue
+            text = path.read_text(encoding="utf-8", errors="replace")
+            if create.search(text):
+                offenders.append(relative(path))
+    assert not offenders, f"vuelven a crear tablas legacy de activos: {offenders}"

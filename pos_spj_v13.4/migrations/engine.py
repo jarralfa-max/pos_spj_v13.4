@@ -68,7 +68,6 @@ MIGRATIONS = [
     _Migration("057",  "migrations.standalone.057_loyalty_ledger_unificado"),
     _Migration("058",  "migrations.standalone.058_scan_event_log"),
     _Migration("059",  "migrations.standalone.059_plan_cuentas"),
-    _Migration("060",  "migrations.standalone.060_depreciacion_acumulada"),
     _Migration("061",  "migrations.standalone.061_fix_finanzas_schema"),
     _Migration("062",  "migrations.standalone.062_bi_analytics_tables"),
     _Migration("063",  "migrations.standalone.063_audit_log_table"),

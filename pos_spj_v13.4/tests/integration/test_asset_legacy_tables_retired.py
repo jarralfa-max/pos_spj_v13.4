@@ -1,19 +1,21 @@
-"""SDLC-ASSET-004 — las seis tablas legacy de activos dejan de existir en bases
-nuevas, y en una base existente sólo se retiran si están vacías.
+"""SDLC-ASSET-004 — las seis tablas legacy de activos se retiran de toda base.
 
-Decisión del responsable (2026-11-02): si hay filas, van «al EAM nuevo cuando
-exista» (SDLC-ASSET-010), así que una tabla con datos se conserva intacta.
+Decisión del responsable (2026-11-20): «Sí, elimina todo lo que sea legacy». La
+414 las borra en bases existentes y, si alguna tuviera filas, falla con un
+mensaje claro en vez de conservarla en silencio. m000 y la 060 ya no las crean.
 """
 
 from __future__ import annotations
 
 import importlib
 import sqlite3
+from pathlib import Path
 
 import pytest
 
 LEGACY = ("activos", "mantenimientos", "assets", "asset_maintenance",
           "activos_depreciacion", "depreciacion_acumulada")
+REPO = Path(__file__).resolve().parents[2]
 
 
 def _tables(conn) -> set[str]:
@@ -43,6 +45,22 @@ def test_new_database_keeps_fixed_assets(born_clean):
     assert "fixed_assets" in _tables(born_clean)
 
 
+def test_base_schema_no_longer_creates_them():
+    import migrations.m000_base_schema as base
+
+    conn = sqlite3.connect(":memory:")
+    base.up(conn)
+    assert not (_tables(conn) & set(LEGACY))
+    assert not hasattr(base, "_create_activos")
+
+
+def test_migration_060_is_gone():
+    from migrations import engine
+
+    assert "060" not in {m.version for m in engine.MIGRATIONS}
+    assert not (REPO / "migrations" / "standalone" / "060_depreciacion_acumulada.py").exists()
+
+
 def test_retirement_is_registered_in_engine():
     from migrations import engine
 
@@ -51,30 +69,28 @@ def test_retirement_is_registered_in_engine():
 
 
 def _legacy_db():
-    import migrations.m000_base_schema as base
-
     conn = sqlite3.connect(":memory:")
-    base._create_activos(conn)
-    conn.execute("CREATE TABLE activos_depreciacion (id TEXT PRIMARY KEY, activo_id TEXT, monto REAL)")
-    importlib.import_module("migrations.standalone.060_depreciacion_acumulada").run(conn)
+    for table in LEGACY:
+        conn.execute(f'CREATE TABLE "{table}" (id TEXT PRIMARY KEY, activo_id TEXT, monto REAL)')
+    conn.execute("CREATE INDEX idx_da_activo ON depreciacion_acumulada(activo_id)")
     return conn
 
 
-def test_existing_rows_are_kept_for_the_eam_and_empty_tables_are_dropped():
+def test_existing_empty_tables_are_all_dropped():
     conn = _legacy_db()
-    conn.execute("INSERT INTO activos (id, nombre, valor_adquisicion) VALUES ('a1', 'Báscula', 1500.5)")
-    conn.execute("INSERT INTO mantenimientos (id, activo_id, costo) VALUES ('m1', 'a1', 200)")
-    conn.commit()
-
     retire = importlib.import_module("migrations.standalone.414_retire_legacy_asset_tables")
     retire.run(conn)
     retire.run(conn)  # idempotente
-
-    tables = _tables(conn)
-    assert {"activos", "mantenimientos"} <= tables
-    assert conn.execute("SELECT nombre, valor_adquisicion FROM activos").fetchall() == [("Báscula", 1500.5)]
-    assert conn.execute("SELECT activo_id FROM mantenimientos").fetchall() == [("a1",)]
-    dropped = {"assets", "asset_maintenance", "activos_depreciacion", "depreciacion_acumulada"}
-    assert not (tables & dropped), sorted(tables & dropped)
+    assert not (_tables(conn) & set(LEGACY))
     indexes = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='index'")}
-    assert not {"idx_da_activo", "idx_da_periodo"} & indexes
+    assert "idx_da_activo" not in indexes
+
+
+def test_rows_in_a_legacy_table_fail_loudly_and_drop_nothing():
+    conn = _legacy_db()
+    conn.execute("INSERT INTO mantenimientos (id, activo_id, monto) VALUES ('m1', 'a1', 200)")
+    conn.commit()
+    retire = importlib.import_module("migrations.standalone.414_retire_legacy_asset_tables")
+    with pytest.raises(RuntimeError, match="mantenimientos.*1"):
+        retire.run(conn)
+    assert set(LEGACY) <= _tables(conn)
