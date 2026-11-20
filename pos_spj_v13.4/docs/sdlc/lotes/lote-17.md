@@ -10,7 +10,7 @@ de intents aprobados (sin spec/plan). Fecha: 2026-11-18.
 | SDLC-ASSET-004 | LISTO | `c11e013f`, `1c38559a` |
 | SDLC-ASSET-005 | LISTO | `d0ed62d7` |
 | SDLC-ASSET-006 | LISTO (415) · roles §82 BLOQUEADO | `51229614` |
-| SDLC-ASSET-007 | LISTO | `48add6e8` |
+| SDLC-ASSET-007 | LISTO | `48add6e8`, `969af106` |
 
 ## SDLC-ASSET-001 — DESCARTADO por decisión
 Respuesta del responsable: «construir la capa de escritura» (no ocultar). El módulo sigue visible
@@ -63,7 +63,7 @@ Presentador resuelve por permiso; sin resolvedor, vacío. Prueba: `tests/unit/as
   y la corrida se detuvo ahí: **91 archivos sin correr** (de `test_no_schema_changes_outside_migrations.py` en
   adelante, orden alfabético). Pendiente: correrlos en CI.
 
-## Decisiones a confirmar
+## Decisiones a confirmar (2026-11-18, respondidas abajo)
 
 - ASSET-004: en bases existentes, ¿borrar las tablas legacy VACÍAS (hecho así) es aceptable? Las que tengan filas se conservan.
 - ASSET-006: «igual que Finanzas» se leyó como el patrón de la 333 (sólo `system_owner`/`admin`, sin roles de §82). ¿Se quieren además roles de §82 o gerente?
@@ -79,3 +79,27 @@ Presentador resuelve por permiso; sin resolvedor, vacío. Prueba: `tests/unit/as
    - Pruebas: `tests/integration/test_asset_legacy_tables_retired.py` (7; 3 fallaban); copia de la BD real: las seis se van.
    - No se tocó el andamiaje `asset_commands.py`/`asset_query_service.py`/`*_asset_use_case.py`: no usa estas tablas
      (sin SQL) y su borrado es SDLC-ASSET-003 (decisión «borrar», otro ítem).
+2. **ASSET-006 — «A los roles» (crear los de §82) → BLOQUEADO.** `docs/sdlc/inputs/activos.md` §82 sólo lista 11
+   nombres (`ASSET_VIEWER`, `ASSET_OPERATOR`, `ASSET_CUSTODIAN`, `ASSET_TECHNICIAN`, `ASSET_MAINTENANCE_SUPERVISOR`,
+   `ASSET_MANAGER`, `ASSET_PHYSICAL_AUDITOR`, `ASSET_DISPOSAL_APPROVER`, `ASSET_DATA_STEWARD`, `ASSET_AUDITOR`,
+   `ASSET_ADMINISTRATOR`) y «los roles agrupan permisos»; no fija qué `ACTIVOS.*` lleva cada uno ni su alcance.
+   **Pregunta:** ¿qué permisos (de los 83 de `backend/application/assets/permissions.py`) y qué alcance
+   (`ver.propios` / `ver.sucursal` / `ver.empresa`) lleva cada uno de los 11 roles? Sin código ni migración
+   (416–418 sin usar). La 415 sigue sembrando todo en `system_owner`/`admin`.
+3. **ASSET-007 — «Aplica todo» (OWN y REGION)** · `969af106`
+   - Con el permiso pedido: `ver.empresa` o rol de toda la empresa → COMPANY; `ver.sucursal` → BRANCH, o REGION si
+     una asignación vigente (`user_role_assignments`) cae sobre una unidad `REGION` de `org_units`; `ver.propios` →
+     OWN por `custodian_user_id` del activo (también OT, garantías y bajas vía su activo); ninguno → nada.
+   - ASSIGNED no se emite: no hay modelo de asignación de OT (llega con SDLC-ASSET-016).
+   - Pruebas: `tests/unit/assets/test_asset_scope_levels.py` (13; 10 fallaban) y
+     `tests/integration/test_asset_scope_resolver.py` (5, esquema real con 351/353: región y custodio).
+   - Cambio de comportamiento: `ACTIVOS.ver` sin `ver.propios`/`ver.sucursal`/`ver.empresa` ya no da sucursal (fallo
+     cerrado). Hoy sólo `system_owner`/`admin` tienen ACTIVOS y su comodín los deja en COMPANY.
+   - Límite conocido: los permisos se evalúan sin sucursal (`permission_codes_for_user(uid, None)`): un permiso que
+     sólo llegue por un rol asignado a una región no cuenta; el rol principal debe llevarlo.
+
+### Decisiones a confirmar (vigentes)
+
+- ASSET-006: la matriz rol × permiso × alcance de los 11 roles de §82 (arriba).
+- ASSET-007: ¿basta que el rol principal lleve los permisos de Activos, o los de un rol asignado a una región deben
+  contar también fuera de una sucursal concreta?
