@@ -6,7 +6,9 @@
 // y posición del repartidor durante toda la ruta.
 
 // Debe coincidir con `DriverLocationPolicy` (backend/domain/orders_delivery/policies/delivery_proof_policy.py).
-export const LOCATION_INTERVAL_MS = 60_000;
+// Sin separadores numéricos (`60_000`): los navegadores viejos de los teléfonos
+// de reparto no los entienden.
+export const LOCATION_INTERVAL_MS = 60000;
 export const ROUTE_STATUSES = new Set([
   "DISPATCHED", "IN_TRANSIT", "ARRIVED", "DELIVERY_ATTEMPT", "RETURNING",
 ]);
@@ -56,6 +58,6 @@ export function currentPosition(geolocation, { timeoutMs = 8000 } = {}) {
   if (!geolocation?.getCurrentPosition) return Promise.resolve(null);
   return new Promise((resolve) => {
     geolocation.getCurrentPosition(resolve, () => resolve(null),
-      { enableHighAccuracy: true, timeout: timeoutMs, maximumAge: 30_000 });
+      { enableHighAccuracy: true, timeout: timeoutMs, maximumAge: 30000 });
   });
 }
