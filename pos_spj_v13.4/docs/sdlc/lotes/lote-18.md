@@ -10,7 +10,7 @@ de intents aprobados (sin spec/plan). Fecha: 2026-11-18.
 | SDLC-CORE-002 | LISTO parcial (suites en curso) | `77f15806` |
 | SDLC-CORE-003 | LISTO (suites en curso) | `09a3fe1d` |
 | SDLC-CORE-008 | 3/5 guardias LISTO; 2 BLOQUEADO | `88d0fefc`, `cd830fc8`, `ca742047` |
-| SDLC-CORE-010 | pendiente | — |
+| SDLC-CORE-010 | LISTO | `ea8720c8`, `ebc42eb8`, `17790974` |
 
 ## Notas por ítem
 
@@ -47,6 +47,11 @@ de intents aprobados (sin spec/plan). Fecha: 2026-11-18.
 - `test_uuidv7_cutover_protection::…do_not_increase` — LISTO (`ca742047`): falsos positivos (variables de bucle `legacy_id` en 318 y 196, ninguna es identidad); renombradas sin cambio de comportamiento, queda 1 (`tools/refactor_control`).
 - `test_no_schema_changes_outside_migrations` — BLOQUEADO: además de los 2 sitios del triage, reporta 38 módulos `backend/infrastructure/db/schema/*.py` (DDL que sólo ejecutan migraciones, como `finance_schema.py`, que sí está en la allowlist), menciones en docstring (`orders_delivery_internal_notifier.py`) y `scripts/release/ci_data_marker.py`. Ponerla en verde exige ampliar la allowlist (prohibido sin intent) o mover el DDL a `migrations/`. Pregunta abajo.
 - `test_no_legacy_imports::test_no_forbidden_root_namespace_imports` — BLOQUEADO: 4 imports son del motor oficial (`migrations.engine` desde `backend/bootstrap` y `connection.migrate_db`) y de `scripts.verify_tables`; la guardia prohíbe allowlist y la única salida es mudar el motor a `backend/`, contra la ruta que fija CLAUDE.md. Pregunta abajo.
+
+### SDLC-CORE-010 — LISTO (las 4 eran pruebas desactualizadas, ninguna regresión)
+- Feature Flags (2, `ea8720c8`): desde PER-03 el autorizador queda ligado a la sesión viva y sólo concede a SU usuario; las pruebas cambiaban `presenter._session` y el verificador seguía siendo el del solicitante. Ahora el aprobador abre su propia vista (otra sesión), como en la app. La aprobación funciona.
+- Cobro (`ebc42eb8`): parcheaba `QtWidgets.MessageDialog` (no existe); ahora el `MessageDialog` de `payment_dialog`. La prueba anti-doble-cobro vuelve a ejercitar el reintento real: 1 `begin`, 1 pago, 2 cobros.
+- Transferencias (`17790974`): filtraba por el sufijo `DASHBOARD_VIEW` del código plano anterior a la migración 347; con `TRANSFERENCIAS.tablero.ver` el menú muestra Resumen y Alertas. No hay menú vacío.
 
 ## Líneas borradas de `tests/known_failures.txt`
 
