@@ -188,4 +188,8 @@ Sobre la corrida de `tests/architecture`:
 
   - Mientras tanto, `delivery_orders.direccion` sigue sin anonimizarse; el trinquete de ORD-003 sigue sin excepciones.
   - **Pregunta:** ¿se desbloquean primero SDLC-WA-003/021 (pedido de WhatsApp a `customer_orders`) y SDLC-WA-029 (ajustes por los casos de uso canónicos), o se acepta retirar ya solo el código muerto (SDLC-CORE-005) y dejar la tabla hasta entonces?
+- **Pruebas tras las decisiones del 2026-11-20:**
+  - `tests/integration/{crm43,customer_credit,loyalty}` + `tests/unit/{customer_credit,commercial_instruments,loyalty}`: 677 passed.
+  - Guardias de arquitectura afectadas (Decimal en crédito, contrato y UoW de Fidelidad, trinquete ORD-003, fallas conocidas, migraciones registradas): ver el commit.
+  - No se agregó nada a `known_failures.txt`; no hubo migraciones (rango 404–406 sin usar).
 
