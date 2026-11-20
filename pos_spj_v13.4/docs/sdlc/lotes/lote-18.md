@@ -53,6 +53,13 @@ de intents aprobados (sin spec/plan). Fecha: 2026-11-18.
 - Cobro (`ebc42eb8`): parcheaba `QtWidgets.MessageDialog` (no existe); ahora el `MessageDialog` de `payment_dialog`. La prueba anti-doble-cobro vuelve a ejercitar el reintento real: 1 `begin`, 1 pago, 2 cobros.
 - Transferencias (`17790974`): filtraba por el sufijo `DASHBOARD_VIEW` del código plano anterior a la migración 347; con `TRANSFERENCIAS.tablero.ver` el menú muestra Resumen y Alertas. No hay menú vacío.
 
+## Decisiones del responsable 2026-11-20
+
+- **CORE-008 (a), esquema → «a la lista de excepciones de la guardia»** (`57641584`). Los 38 módulos `backend/infrastructure/db/schema/*.py` entran en `SCHEMA_CHANGES_OUTSIDE_MIGRATIONS_ALLOWLIST`, cada uno con su justificación. Se verificó que ningún código de producción fuera de `migrations/` llama a sus `create_*`; las demás menciones son docstrings o constantes.
+  - `whatsapp_schema.py` también lo ejecuta `migrations/whatsapp_runtime.py` al arrancar el microservicio. Es un aprovisionamiento versionado que vive en `migrations/`, así que lo incluí con su comentario. **A confirmar.**
+  - No entraron a la lista dos archivos que emitían DDL propio; se corrigieron en el código. `orders_delivery_internal_notifier.py` sólo lo mencionaba en el docstring, que ya no escribe la sentencia. `scripts/release/ci_data_marker.py` ya no crea la tabla `ci_marker` y guarda el marcador en `configuraciones` (`test_update_preserves_station.py` en verde).
+  - La guardia queda en verde y se borró su línea de known_failures.
+
 ## Líneas borradas de `tests/known_failures.txt` (7)
 
 - `tests/architecture/test_clean_birth_guardrails.py::test_services_repositories_ui_do_not_create_schema` (CORE-008)
