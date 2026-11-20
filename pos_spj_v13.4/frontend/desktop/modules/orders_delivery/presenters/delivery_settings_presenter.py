@@ -11,6 +11,12 @@ from __future__ import annotations
 from decimal import Decimal
 
 from backend.application.orders_delivery.permissions import OrdersDeliveryPermissions
+from backend.application.orders_delivery.queries.delivery_settings_query_service import (
+    DeliverySettingsQueryService,
+)
+from backend.application.orders_delivery.use_cases.delivery_settings_use_cases import (
+    SetDeliveryPinThresholdUseCase,
+)
 from backend.application.orders_delivery.queries.delivery_zones_query_service import (
     DeliveryZoneRow,
     DeliveryZonesQueryService,
@@ -60,6 +66,16 @@ class DeliverySettingsPresenter:
                 for fila in filas
             ],
             row_ids=[fila.id for fila in filas], total=len(filas))
+
+    # PIN de entrega (SDLC-ORD-007) ------------------------------------------
+    def pin_threshold_text(self) -> str:
+        return f"{DeliverySettingsQueryService(self._conn).pin_threshold(self._branch_id):.2f}"
+
+    def set_pin_threshold(self, amount: str) -> tuple[bool, str]:
+        result = SetDeliveryPinThresholdUseCase(self._authorization).execute(
+            self._conn, branch_id=self._branch_id, amount=amount,
+            actor_user_id=self._actor_user_id, operation_id=new_uuid())
+        return result.success, result.message
 
     def zone(self, zone_id: str | None) -> DeliveryZoneRow | None:
         return self._zonas.get(zone_id) if zone_id else None

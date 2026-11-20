@@ -193,3 +193,20 @@ def test_the_dialog_refuses_incomplete_data(app, campo, texto):
     getattr(dialogo, campo).setText(texto)
 
     assert dialogo._is_valid() is False
+
+
+def test_pin_threshold_is_edited_from_pedidos_settings(app, conn):
+    """SDLC-ORD-007: el monto que exige PIN se configura aquí, no en Configuración."""
+    pagina = _pagina(conn, _politica(P.SETTINGS_MANAGE))
+    assert pagina.pin_threshold_input.text() == "500.00"
+    assert pagina.pin_threshold_button.isEnabled()
+    pagina.pin_threshold_input.setText("750")
+    pagina._save_pin_threshold()
+    assert pagina.pin_threshold_input.text() == "750.00"
+    assert _pagina(conn, _politica()).pin_threshold_input.text() == "750.00"
+
+
+def test_pin_threshold_is_read_only_without_permission(app, conn):
+    pagina = _pagina(conn, _politica())
+    assert not pagina.pin_threshold_input.isEnabled()
+    assert not pagina.pin_threshold_button.isEnabled()

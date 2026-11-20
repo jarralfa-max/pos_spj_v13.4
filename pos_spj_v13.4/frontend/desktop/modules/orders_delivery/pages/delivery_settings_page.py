@@ -6,6 +6,9 @@ Las zonas de entrega: la única configuración del área con datos y reglas real
 `SetOrderDeliveryAddressUseCase` resuelve con ellas la zona y el costo de envío de
 cada domicilio, y hasta ahora nadie podía crearlas.
 
+Además, el monto a partir del cual una entrega exige el PIN de 4 dígitos del
+cliente (SDLC-ORD-007, `orders_delivery_settings`).
+
 No hay pantalla para lo demás porque no hay nada real detrás: los canales y las
 modalidades son enums del dominio, las reglas de notificación son una política
 estática (`DeliveryNotificationPolicy`), y la tolerancia de ajuste de peso no tiene
@@ -15,7 +18,7 @@ página lo dice en vez de enseñar controles que no guardarían nada.
 
 from __future__ import annotations
 
-from PyQt5.QtWidgets import QLabel
+from PyQt5.QtWidgets import QHBoxLayout, QLabel, QLineEdit
 
 from frontend.desktop.components import create_primary_button, create_secondary_button
 from frontend.desktop.components.dialogs import ConfirmationDialog
@@ -68,6 +71,20 @@ class DeliverySettingsPage(WorklistPage):
         self.header.add_action(self.new_zone_button)
 
     def _build_extra(self) -> None:
+        fila = QHBoxLayout()
+        fila.addWidget(QLabel("Exigir PIN de entrega en pedidos mayores a $", self))
+        self.pin_threshold_input = QLineEdit(self._presenter.pin_threshold_text(), self)
+        self.pin_threshold_input.setAccessibleName("Monto mínimo para exigir PIN de entrega")
+        self.pin_threshold_input.setMaximumWidth(140)
+        fila.addWidget(self.pin_threshold_input)
+        self.pin_threshold_button = create_secondary_button(self, "Guardar monto")
+        self.pin_threshold_button.clicked.connect(self._save_pin_threshold)
+        manage = self._presenter.can_manage()
+        self.pin_threshold_input.setEnabled(manage)
+        self.pin_threshold_button.setEnabled(manage)
+        fila.addWidget(self.pin_threshold_button)
+        fila.addStretch(1)
+        self._layout.addLayout(fila)
         self.scope_note = QLabel(SCOPE_NOTE, self)
         self.scope_note.setWordWrap(True)
         self.scope_note.setProperty("role", "muted")
@@ -121,6 +138,12 @@ class DeliverySettingsPage(WorklistPage):
             if not confirmacion.exec_():
                 return
         self._result(*self._presenter.set_zone_active(zona.id, active))
+
+    def _save_pin_threshold(self) -> None:
+        ok, message = self._presenter.set_pin_threshold(self.pin_threshold_input.text())
+        self.notify(ok, message)
+        if ok:
+            self.pin_threshold_input.setText(self._presenter.pin_threshold_text())
 
     def _result(self, ok: bool, message: str) -> None:
         self.notify(ok, message)
