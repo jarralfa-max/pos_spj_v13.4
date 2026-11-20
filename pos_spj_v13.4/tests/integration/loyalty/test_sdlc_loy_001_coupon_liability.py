@@ -118,3 +118,27 @@ def test_supplier_funded_coupon_keeps_its_receivable_and_no_liability(conn):
     _run(conn)
     assert _balance(conn, _LIABILITY) == Decimal("0")
     assert _balance(conn, "1135") == Decimal("25.00")
+
+
+def test_a_coupon_can_only_be_redeemed_inside_a_sale(conn):
+    """Decisión del responsable 2026-11-20: «siempre se hace el canje dentro de
+    una venta». Un cupón apartado sin venta (dato legado o escrito a mano) no se
+    canjea, y el canje dentro de una venta sigue aplicándose contra 2134."""
+    instance, _ = _coupon(conn, "25")
+    conn.execute("UPDATE coupon_instances SET status='RESERVED', sale_id=NULL WHERE id=?",
+                 (instance,))
+    conn.commit()
+    result = cu.ConfirmCouponRedemptionUseCase(AUTH).execute(
+        conn, coupon_instance_id=instance, amount_applied=Decimal("25"),
+        redeemed_by_user_id=USER, actor_branch_id=BRANCH, operation_id=new_uuid())
+    assert not result.success
+    assert "venta" in result.message
+    assert conn.execute("SELECT COUNT(*) FROM coupon_redemptions").fetchone()[0] == 0
+
+    inside, code = _coupon(conn, "25")
+    _redeem(conn, inside, code, "25")
+    assert _run(conn).failed == 0
+    # Sólo queda el pasivo del cupón que no se pudo canjear.
+    assert _balance(conn, _LIABILITY) == Decimal("-25.00")
+    assert _balance(conn, _DISCOUNT) == Decimal("-25.00")
+    _entries_balance(conn)
