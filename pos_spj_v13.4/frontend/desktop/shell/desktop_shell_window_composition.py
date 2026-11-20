@@ -416,6 +416,6 @@ def build_application_window(
     supervisor, inbox_feed = _build_background_services(context=context, connection=connection)
     window = ApplicationWindow(router=router, sidebar=sidebar, module_loader=loader,
                                service_supervisor=supervisor)
-    inbox_feed.attach(window.notification_drawer)
+    inbox_feed.attach(window.notification_drawer, navigate=window.navigate)
     branch_follower.attach(window)
     return window
