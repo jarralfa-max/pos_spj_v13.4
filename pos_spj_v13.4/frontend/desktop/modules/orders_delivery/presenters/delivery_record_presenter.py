@@ -83,10 +83,13 @@ AUDIT_ACTION_LABELS: dict[str, str] = {
     "DRIVER_SETTLEMENT_APPROVED": "Liquidación aprobada",
     "DELIVERY_ZONE_CREATED": "Zona creada", "DELIVERY_ZONE_UPDATED": "Zona actualizada",
     "DELIVERY_ZONE_ACTIVATED": "Zona activada", "DELIVERY_ZONE_DEACTIVATED": "Zona desactivada",
+    "DELIVERY_PIN_THRESHOLD_UPDATED": "Monto de PIN de entrega cambiado",
+    "DELIVERY_PIN_ISSUED": "PIN de entrega emitido",
 }
 
 AUDIT_ENTITY_LABELS: dict[str, str] = {
     "CustomerOrder": "Pedido", "DeliveryJob": "Entrega", "DeliveryZone": "Zona",
+    "OrdersDeliverySettings": "Configuración",
     "DriverCashCollection": "Cobro", "DriverOperationalProfile": "Repartidor",
     "DeliveryAssignment": "Asignación", "OrderPackage": "Paquete",
     "RedeliveryRequest": "Reentrega", "DeliveryRoute": "Ruta",
