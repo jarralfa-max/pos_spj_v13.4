@@ -270,6 +270,31 @@ def check_erp_api(root) -> HealthCheckResult:
     return HealthCheckResult("erp_api", HealthStatus.HEALTHY)
 
 
+def check_channel_numbers(root) -> HealthCheckResult:
+    """SDLC-WA-013: el registro vivo de números es `whatsapp_channel_numbers`.
+    Vacío no es una caída (el webhook responde y pregunta la sucursal), pero el
+    operador debe verlo: DEGRADED hasta que exista el alta (SDLC-WA-043)."""
+    try:
+        from whatsapp_service.config.numbers import USABLE_STATUSES
+
+        conn = root.registry.get("whatsapp_db_connection")
+        placeholders = ",".join("?" for _ in USABLE_STATUSES)
+        count = conn.execute(
+            f"SELECT COUNT(*) FROM whatsapp_channel_numbers WHERE status IN ({placeholders})",
+            USABLE_STATUSES,
+        ).fetchone()[0]
+    except Exception:
+        return HealthCheckResult("channel_numbers", HealthStatus.UNKNOWN, "no se pudo consultar el registro")
+    if count:
+        return HealthCheckResult("channel_numbers", HealthStatus.HEALTHY, f"{count} número(s) activo(s)")
+    return HealthCheckResult(
+        "channel_numbers",
+        HealthStatus.DEGRADED,
+        "sin números dados de alta en whatsapp_channel_numbers: todo número se trata "
+        "como global (alta pendiente, SDLC-WA-043)",
+    )
+
+
 def run_all_checks(root) -> List[HealthCheckResult]:
     return [
         check_database(root),
@@ -280,6 +305,7 @@ def run_all_checks(root) -> List[HealthCheckResult]:
         check_inbox_queue(root),
         check_outbox_queue(root),
         check_erp_api(root),
+        check_channel_numbers(root),
     ]
 
 

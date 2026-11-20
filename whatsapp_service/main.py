@@ -160,7 +160,9 @@ async def lifespan(app: FastAPI):
 
         # 5. Number registry
         from whatsapp_service.config.numbers import NumberRegistry
+        from whatsapp_service.messaging.sender import set_number_registry
         number_registry = NumberRegistry(erp.db)
+        set_number_registry(number_registry)
 
         # 6. Schedules
         from whatsapp_service.config.schedules import ScheduleService

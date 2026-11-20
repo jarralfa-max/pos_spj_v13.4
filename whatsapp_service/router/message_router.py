@@ -37,7 +37,7 @@ from whatsapp_service.flows.cotizacion_flow import CotizacionFlow
 from whatsapp_service.flows.pago_flow import PagoFlow
 from whatsapp_service.flows.base_flow import FlowResult
 from whatsapp_service.messaging import interactive
-from whatsapp_service.messaging.sender import send_text
+from whatsapp_service.messaging.sender import replying_from, send_text
 from whatsapp_service.middleware.handoff import HandoffService
 from whatsapp_service.ai.intent_resolver import IntentResolver
 
@@ -249,6 +249,11 @@ class MessageRouter:
             return False
 
     async def route(self, msg: IncomingMessage, numero_cfg: NumeroConfig):
+        # SDLC-WA-013: las respuestas salen por el número que recibió el mensaje.
+        with replying_from(getattr(numero_cfg, "phone_number_id", None)):
+            await self._route(msg, numero_cfg)
+
+    async def _route(self, msg: IncomingMessage, numero_cfg: NumeroConfig):
         rc = RouteContext(self, msg, numero_cfg)
         rc.ctx = self.store.get(msg.from_number)
         rc.ctx.numero_tipo = numero_cfg.tipo.value
