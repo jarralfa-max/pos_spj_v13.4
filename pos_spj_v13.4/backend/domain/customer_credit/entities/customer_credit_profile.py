@@ -210,6 +210,15 @@ class CustomerCreditProfile:
         self.closed_at = _utcnow()
         self._bump_version()
 
+    def flag_for_review(self) -> None:
+        """SDLC-CRM-001 (decisión 2026-11-20): pide revisar el perfil YA. Usa la
+        misma fecha de revisión que la alerta «Revisión periódica pendiente» de
+        la bandeja de crédito; no cambia el estado ni el límite."""
+        if self.status is CreditProfileStatus.CLOSED:
+            raise InvalidCustomerCreditStateError("Un perfil cerrado no se revisa")
+        self.review_at = _utcnow()
+        self._bump_version()
+
     # capability checks -------------------------------------------------------
     def is_terminal(self) -> bool:
         return self.status in _TERMINAL

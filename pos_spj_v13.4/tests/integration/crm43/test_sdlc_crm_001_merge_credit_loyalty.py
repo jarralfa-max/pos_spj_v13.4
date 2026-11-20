@@ -49,12 +49,12 @@ def _balance_of(conn, customer_id) -> Decimal:
     return LoyaltyBalancePolicy.balance(uow.transactions.list_for_account(account.id))
 
 
-def _credit_profile(conn, customer_id, status="AUTHORIZED"):
+def _credit_profile(conn, customer_id, status="AUTHORIZED", limit="2000"):
     conn.execute(
         "INSERT INTO customer_credit_profiles (id, customer_id, status, credit_limit,"
         " payment_terms_days, risk_level, version, created_at, updated_at)"
-        " VALUES (?,?,?,'2000',15,'MEDIUM',1,'2026-01-01','2026-01-01')",
-        (new_uuid(), customer_id, status))
+        " VALUES (?,?,?,?,15,'MEDIUM',1,'2026-01-01','2026-01-01')",
+        (new_uuid(), customer_id, status, limit))
     conn.commit()
 
 
@@ -182,6 +182,30 @@ class TestCredit:
         status = conn.execute("SELECT status FROM customer_credit_profiles WHERE customer_id=?",
                               (merged,)).fetchone()[0]
         assert status == "CLOSED"
+
+    def test_both_profiles_keep_the_survivor_limit_and_flag_it_for_review(self, conn):
+        """Decisión del responsable 2026-11-20 («se revisa»): los límites no se
+        suman; el superviviente conserva el suyo y queda marcado para revisión
+        (alerta «Revisión periódica pendiente» de la bandeja de crédito)."""
+        import json
+        from datetime import date
+
+        owner, other_owner, master, merged = _people(conn)
+        _credit_profile(conn, master, limit="2000")
+        _credit_profile(conn, merged, limit="5000")
+        assert _merge(owner, other_owner, master, merged).success
+
+        limit, review_at = conn.execute(
+            "SELECT credit_limit, review_at FROM customer_credit_profiles WHERE customer_id=?",
+            (master,)).fetchone()
+        assert Decimal(limit) == Decimal("2000")
+        assert review_at and review_at[:10] <= date.today().isoformat()
+        row = conn.execute(
+            "SELECT after_json FROM customer_credit_audit_log WHERE customer_id=?"
+            " AND action='CUSTOMER_CREDIT_LIMIT_REVIEW_REQUIRED'", (master,)).fetchone()
+        assert row is not None
+        detail = json.loads(row[0])
+        assert (Decimal(detail["survivor_limit"]), Decimal(detail["merged_limit"])) ==             (Decimal("2000"), Decimal("5000"))
 
     def test_survivor_without_profile_inherits_it(self, conn):
         owner, other_owner, master, merged = _people(conn)

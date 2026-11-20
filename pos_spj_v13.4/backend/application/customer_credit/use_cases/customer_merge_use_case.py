@@ -30,6 +30,7 @@ from backend.infrastructure.db.repositories.customer_credit.unit_of_work import 
 )
 
 _ACTION = "CUSTOMER_CREDIT_MERGED"
+_LIMIT_REVIEW = "CUSTOMER_CREDIT_LIMIT_REVIEW_REQUIRED"
 
 
 class ConsolidateCreditOnCustomerMergeUseCase:
@@ -69,6 +70,21 @@ class ConsolidateCreditOnCustomerMergeUseCase:
                     merged.close(f"Fusionado en {master_customer_id}")
                     uow.profiles.update(merged)
                     note = "perfil del fusionado cerrado; se conserva el del superviviente"
+                # Decisión del responsable 2026-11-20 («se revisa»): los límites no
+                # se suman; el superviviente conserva el suyo y queda para revisión.
+                if not master.is_terminal():
+                    master.flag_for_review()
+                    uow.profiles.update(master)
+                    uow.audit.record(
+                        action=_LIMIT_REVIEW, actor_user_id=actor_user_id,
+                        customer_id=master_customer_id, profile_id=master.id,
+                        operation_id=operation_id,
+                        reason="Fusión de clientes con crédito: revisar el límite",
+                        after_json=json.dumps({
+                            "survivor_limit": str(master.credit_limit),
+                            "merged_limit": str(merged.credit_limit),
+                            "merged_customer_id": merged_customer_id}))
+                    note += "; límite del superviviente marcado para revisión"
             else:
                 note = (f"el fusionado tenía una solicitud de crédito {merged.status.value}; "
                         "se conserva el perfil del superviviente")
