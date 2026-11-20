@@ -145,3 +145,20 @@ Las preguntas de la primera entrega (CxC con saldo, almacenes fuera de alcance, 
   - Sin cambios: los cupones de porcentaje (no tienen importe al emitirse) y los financiados por proveedor (cuenta por cobrar 1135).
   - Prueba: `tests/integration/loyalty/test_sdlc_loy_001_coupon_liability.py`, 7 casos con pólizas cuadradas e idempotencia. Antes del arreglo fallaban 3: emisión, remanente y caducidad.
 
+### Pruebas tras las decisiones del 2026-11-19
+
+Todas las corridas son sobre `85f1a495`.
+
+| Corrida | Resultado |
+|---|---|
+| CRM, clientes, privacidad, crédito, fidelidad y cupones (`tests/integration/{crm43,customers,customer_privacy,customer_credit,loyalty}` + `tests/unit/{customers,customer_privacy,customer_credit,loyalty,commercial_instruments}`) | 1023 passed |
+| Finanzas (`tests/integration/finance` + `tests/unit/finance`) | 391 passed |
+| POS (`tests/integration/sales`, `test_sales_checkout_settles_everything.py`, `test_sales_pos_checkout_end_to_end.py`) | 184 passed, 2 xfailed (lista de fallas conocidas) |
+| `tests/architecture`: 96 archivos del área, uno por uno, con tope de 600 s | 0 failed |
+
+Sobre la corrida de `tests/architecture`:
+- Incluye `test_known_failures_only_shrink.py`, `test_standalone_migrations_registered.py`, `test_orders_single_pipeline_ratchet.py` y las guardias de clientes, fidelidad, finanzas, SQL, UUID y Decimal.
+- Los únicos xfailed son de la lista de fallas conocidas.
+- `customers_crm_guardrails.py` no contiene pruebas: es un módulo auxiliar.
+- No se agregó nada a `known_failures.txt` y no hubo migraciones.
+
