@@ -7,9 +7,9 @@ de intents aprobados (sin spec/plan). Fecha: 2026-11-18.
 |------|--------|--------|
 | SDLC-ASSET-001 | DESCARTADO (decisión) | — |
 | SDLC-ASSET-002 | LISTO | `c99c50ac` |
-| SDLC-ASSET-004 | LISTO | `c11e013f` |
+| SDLC-ASSET-004 | LISTO | `c11e013f`, `1c38559a` |
 | SDLC-ASSET-005 | LISTO | `d0ed62d7` |
-| SDLC-ASSET-006 | LISTO | `51229614` |
+| SDLC-ASSET-006 | LISTO (415) · roles §82 BLOQUEADO | `51229614` |
 | SDLC-ASSET-007 | LISTO | `48add6e8` |
 
 ## SDLC-ASSET-001 — DESCARTADO por decisión
@@ -68,3 +68,14 @@ Presentador resuelve por permiso; sin resolvedor, vacío. Prueba: `tests/unit/as
 - ASSET-004: en bases existentes, ¿borrar las tablas legacy VACÍAS (hecho así) es aceptable? Las que tengan filas se conservan.
 - ASSET-006: «igual que Finanzas» se leyó como el patrón de la 333 (sólo `system_owner`/`admin`, sin roles de §82). ¿Se quieren además roles de §82 o gerente?
 - ASSET-007: OWN y REGION no se emiten (REGION cae en BRANCH vía jerarquía del resolvedor común); ASSIGNED llega con ASSET-016.
+
+## Decisiones del responsable 2026-11-20
+
+1. **ASSET-004 — «Sí, elimina todo lo que sea legacy»** · `1c38559a`
+   - m000 ya no crea las cinco tablas; la 060 se borró (disco, motor y su bloque de pruebas en
+     `tests/test_fase3_plan_cuentas.py`, que eran 2 de las fallas preexistentes).
+   - La 414 borra las seis; con filas falla con la lista y no borra nada.
+   - Guardia nueva en `test_assets_guardrails_are_not_vacuous.py`: ninguna migración ni esquema las recrea.
+   - Pruebas: `tests/integration/test_asset_legacy_tables_retired.py` (7; 3 fallaban); copia de la BD real: las seis se van.
+   - No se tocó el andamiaje `asset_commands.py`/`asset_query_service.py`/`*_asset_use_case.py`: no usa estas tablas
+     (sin SQL) y su borrado es SDLC-ASSET-003 (decisión «borrar», otro ítem).
