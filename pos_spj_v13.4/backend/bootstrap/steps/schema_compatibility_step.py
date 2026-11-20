@@ -18,7 +18,7 @@ from backend.bootstrap.bootstrap_step_result import BootstrapStepResult
 
 
 def known_migration_versions() -> frozenset[str]:
-    from migrations.engine import MIGRATIONS
+    from backend.infrastructure.db.migrations.engine import MIGRATIONS
 
     return frozenset(m.version for m in MIGRATIONS)
 

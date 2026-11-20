@@ -15,9 +15,6 @@
 # - docs/sdlc/lotes/integracion-ronda-1.md
 # - CI "CI Segmented Domains", corrida 43623739104 sobre 29f14d78 (Ubuntu, Python 3.11)
 
-# --- Arquitectura: SDLC-CORE-008 (DDL fuera de migraciones, conexiones crudas, ratchet UUID, imports raíz)
-tests/architecture/test_no_legacy_imports.py::test_no_forbidden_root_namespace_imports  # SDLC-CORE-008 — 4 imports raíz (migrations, scripts.verify_tables)
-
 # --- Arquitectura: SDLC-CORE-009 (UI, deuda visual, herramientas de refactor)
 tests/architecture/test_design_system_guardrails.py::test_desktop_visual_debt_does_not_grow  # SDLC-CORE-009 — deuda visual nueva
 tests/architecture/test_design_system_guardrails.py::test_visual_debt_baseline_is_exact_and_kept_pruned  # SDLC-CORE-009 — línea base visual con comodines
