@@ -98,6 +98,15 @@ Presentador resuelve por permiso; sin resolvedor, vacío. Prueba: `tests/unit/as
    - Límite conocido: los permisos se evalúan sin sucursal (`permission_codes_for_user(uid, None)`): un permiso que
      sólo llegue por un rol asignado a una región no cuenta; el rol principal debe llevarlo.
 
+### Resultados 2026-11-20 (worktree `lote-17b`)
+
+- `tests/unit/assets` + 3 integraciones de Activos + `tests/test_fase3_plan_cuentas.py` + 23 guardias
+  `tests/architecture/test_asset*.py` + `test_standalone_migrations_registered.py`: 341 passed, 2 skipped.
+- `tests/unit/security tests/integration/security`: 352 passed.
+- `tests/architecture/test_clean_birth_guardrails.py`: 37 passed, 1 xfail (conocido, SDLC-CORE-008), en dos tandas
+  porque la primera agotó el tope de 580 s.
+- La copia de la BD real con el motor oficial: sólo corren 414 y 415; las seis tablas legacy se van.
+
 ### Decisiones a confirmar (vigentes)
 
 - ASSET-006: la matriz rol × permiso × alcance de los 11 roles de §82 (arriba).
