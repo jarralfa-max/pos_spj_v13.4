@@ -10,10 +10,10 @@ se usa la fuente real del rol, `usuarios.rol` (lo que lee el inicio de sesión),
 la sucursal del usuario o sus sucursales asignadas (`usuarios_sucursales`).
 
 Deliberately does NOT reuse `pos_notifier.py`'s own `_ensure_notification_
-inbox()` — that helper's `CREATE TABLE IF NOT EXISTS` defines EXTRA columns
+inbox()` — that helper's create-if-missing DDL defines EXTRA columns
 (`dedupe_key`, `severity`) the canonical `m000_base_schema.py` table does
 NOT have; since the table already exists by the time either runs, that
-`CREATE TABLE IF NOT EXISTS` is a silent no-op and those columns never
+create-if-missing statement is a silent no-op and those columns never
 actually appear — a real latent bug in that (separate, WhatsApp-microservice-
 side) module, out of scope to fix here. This notifier only ever writes the
 columns the canonical schema actually defines.

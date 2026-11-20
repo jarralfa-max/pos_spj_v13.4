@@ -22,7 +22,7 @@ _NOW = "2026-01-01T00:00:00+00:00"
 
 #: (what it proves, query that must return a row)
 _PRESENT = (
-    ("marcador", "SELECT 1 FROM ci_marker WHERE v = 'keep'"),
+    ("marcador", "SELECT 1 FROM configuraciones WHERE clave = 'ci_marker.keep'"),
     ("cola de sincronización",
      f"SELECT 1 FROM replication_envelopes WHERE id = '{_ID}' AND state = 'PENDING'"),
     ("estación de sincronización", f"SELECT 1 FROM replication_stations WHERE id = '{_ID}'"),
@@ -36,8 +36,10 @@ _PERMISSION_COUNT = "SELECT COUNT(*) FROM rol_permisos"
 
 
 def _write(connection: sqlite3.Connection) -> None:
-    connection.execute("CREATE TABLE IF NOT EXISTS ci_marker (v TEXT)")
-    connection.execute("INSERT INTO ci_marker VALUES ('keep')")
+    # El marcador vive en `configuraciones` (esquema base): sin DDL propio
+    # (SDLC-CORE-008), y también prueba que esa tabla sobrevive.
+    connection.execute("INSERT OR REPLACE INTO configuraciones (clave, valor) "
+                       "VALUES ('ci_marker.keep', 'keep')")
     connection.execute(
         "INSERT OR IGNORE INTO replication_stations (id, branch_id, created_at, updated_at) "
         "VALUES (?, ?, ?, ?)", (_ID, _ID, _NOW, _NOW))
@@ -53,16 +55,18 @@ def _write(connection: sqlite3.Connection) -> None:
     connection.execute(
         "INSERT OR IGNORE INTO rol_permisos (id, rol_id, modulo, accion) VALUES (?, ?, ?, ?)",
         (_ID, _ID, _ID, _ID))
-    connection.execute("DELETE FROM ci_marker WHERE v <> 'keep'")
-    connection.execute(f"INSERT INTO ci_marker SELECT 'anchor:' || ({_ANCHOR})")
-    connection.execute(f"INSERT INTO ci_marker SELECT 'permissions:' || ({_PERMISSION_COUNT})")
+    connection.execute(f"INSERT OR REPLACE INTO configuraciones (clave, valor) "
+                       f"SELECT 'ci_marker.anchor', ({_ANCHOR})")
+    connection.execute(f"INSERT OR REPLACE INTO configuraciones (clave, valor) "
+                       f"SELECT 'ci_marker.permissions', ({_PERMISSION_COUNT})")
     connection.commit()
 
 
 def _missing(connection: sqlite3.Connection) -> list[str]:
     missing = [name for name, query in _PRESENT if connection.execute(query).fetchone() is None]
-    recorded = dict(row[0].split(":", 1) for row in connection.execute(
-        "SELECT v FROM ci_marker WHERE v <> 'keep'"))
+    recorded = {row[0].split(".", 1)[1]: row[1] for row in connection.execute(
+        "SELECT clave, valor FROM configuraciones WHERE clave IN "
+        "('ci_marker.anchor', 'ci_marker.permissions')")}
     if connection.execute(_ANCHOR).fetchone()[0] != recorded.get("anchor"):
         missing.append("ancla de sucursal")
     if connection.execute(_PERMISSION_COUNT).fetchone()[0] < int(recorded.get("permissions", 0)):
