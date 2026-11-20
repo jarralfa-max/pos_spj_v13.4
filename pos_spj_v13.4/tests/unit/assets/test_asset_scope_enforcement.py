@@ -63,7 +63,8 @@ def test_company_wide_reach_resolves_to_company():
 
 
 def test_branch_reach_resolves_to_those_branches():
-    scope = _resolver({"ACTIVOS.ver"}, ("b2", "b1")).resolve("u1", AssetPermissions.VIEW)
+    scope = _resolver({"ACTIVOS.ver", "ACTIVOS.ver.sucursal"}, ("b2", "b1")).resolve(
+        "u1", AssetPermissions.VIEW)
     assert scope == AssetDataScope(level=AssetScopeLevel.BRANCH, branch_ids=("b1", "b2"))
 
 
@@ -73,7 +74,8 @@ def test_module_wildcard_counts_as_the_permission():
 
 
 def test_no_branches_resolves_to_nothing():
-    assert _resolver({"ACTIVOS.ver"}, ()).resolve("u1", AssetPermissions.VIEW) == NO_ASSET_SCOPE
+    assert _resolver({"ACTIVOS.ver", "ACTIVOS.ver.sucursal"}, ()).resolve(
+        "u1", AssetPermissions.VIEW) == NO_ASSET_SCOPE
 
 
 def test_resolver_failure_is_fail_closed():

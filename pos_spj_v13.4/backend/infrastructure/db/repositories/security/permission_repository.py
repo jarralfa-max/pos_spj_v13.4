@@ -141,6 +141,14 @@ class SqlitePermissionRepository(SecurityRepositoryBase):
             " WHERE u.unit_type <> 'REGION' AND u.status = 'ACTIVE'", (str(unit_id),))
         return frozenset(str(r["id"]) for r in filas)
 
+    def org_unit_type(self, unit_id: str) -> str | None:
+        """Tipo de la unidad organizacional (`REGION`, `RETAIL_BRANCH`...), o `None`
+        si no existe o la estructura organizacional no está en esta base."""
+        if not self._table_exists("org_units"):
+            return None
+        row = self._query_one("SELECT unit_type FROM org_units WHERE id=?", (str(unit_id),))
+        return None if row is None else str(row["unit_type"] or "") or None
+
     def active_site_ids(self) -> frozenset[str]:
         """Todas las sucursales activas (alcance de un rol de toda la empresa)."""
         return frozenset(str(r["id"]) for r in self._query(

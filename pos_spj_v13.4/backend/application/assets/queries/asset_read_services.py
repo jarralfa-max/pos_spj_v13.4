@@ -28,8 +28,10 @@ from backend.domain.assets.repository_ports import (
 )
 from backend.application.assets.scopes import (
     AssetDataScope,
+    is_own,
     is_unrestricted,
     scope_branch_ids,
+    scope_covers_asset,
     scope_covers_branch,
 )
 from backend.application.assets.queries.dto import (
@@ -58,6 +60,8 @@ def _asset_to_summary(asset, categories: AssetCategoryRepositoryPort,
 def _scoped_assets(assets: AssetRepositoryPort, scope: AssetDataScope) -> list:
     if is_unrestricted(scope):
         return list(assets.list_all())
+    if is_own(scope):
+        return [a for a in assets.list_all() if scope_covers_asset(scope, a)]
     items: list = []
     for branch_id in scope_branch_ids(scope):
         items.extend(assets.list_by_branch(branch_id))
@@ -68,10 +72,9 @@ def _asset_visible(assets: AssetRepositoryPort | None, scope: AssetDataScope,
                    asset_id: str) -> bool:
     if is_unrestricted(scope):
         return True
-    if assets is None or not scope_branch_ids(scope):
+    if assets is None or not (is_own(scope) or scope_branch_ids(scope)):
         return False
-    asset = assets.get(asset_id)
-    return asset is not None and scope_covers_branch(scope, asset.current_branch_id)
+    return scope_covers_asset(scope, assets.get(asset_id))
 
 
 class AssetDirectoryQueryService:
@@ -82,10 +85,11 @@ class AssetDirectoryQueryService:
         self._locations = locations
 
     def list_by_branch(self, branch_id: str, *, scope: AssetDataScope) -> list[AssetSummaryDTO]:
-        if not scope_covers_branch(scope, branch_id):
+        if not (is_own(scope) or scope_covers_branch(scope, branch_id)):
             return []
         return [_asset_to_summary(a, self._categories, self._locations)
-                for a in self._assets.list_by_branch(branch_id)]
+                for a in self._assets.list_by_branch(branch_id)
+                if scope_covers_asset(scope, a)]
 
     def list_all(self, *, scope: AssetDataScope) -> list[AssetSummaryDTO]:
         return [_asset_to_summary(a, self._categories, self._locations)
@@ -103,7 +107,7 @@ class AssetDetailQueryService:
 
     def get(self, asset_id: str, *, scope: AssetDataScope) -> AssetDetailDTO | None:
         asset = self._assets.get(asset_id)
-        if asset is None or not scope_covers_branch(scope, asset.current_branch_id):
+        if not scope_covers_asset(scope, asset):
             return None
         summary = _asset_to_summary(asset, self._categories, self._locations)
         active_assignment = self._assignments.get_active_for_asset(asset_id)
@@ -121,8 +125,8 @@ class AssetDashboardQueryService:
     def kpis(self, *, branch_id: str | None = None,
              scope: AssetDataScope) -> AssetDashboardKPIsDTO:
         if branch_id:
-            items = (self._assets.list_by_branch(branch_id)
-                     if scope_covers_branch(scope, branch_id) else [])
+            items = [a for a in self._assets.list_by_branch(branch_id)
+                     if scope_covers_asset(scope, a)]
         else:
             items = _scoped_assets(self._assets, scope)
         return AssetDashboardKPIsDTO(
@@ -160,7 +164,7 @@ class MaintenanceWorkOrderQueryService:
 
     def list_all_open(self, *, branch_id: str | None = None,
                       scope: AssetDataScope) -> list[MaintenanceWorkOrderSummaryDTO]:
-        if branch_id and not scope_covers_branch(scope, branch_id):
+        if branch_id and not (is_own(scope) or scope_covers_branch(scope, branch_id)):
             return []
         return self._visible(self._work_orders.list_all_open(branch_id=branch_id), scope)
 

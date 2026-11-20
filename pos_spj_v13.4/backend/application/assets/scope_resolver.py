@@ -6,14 +6,18 @@ No es un tercer modelo de alcance: se apoya en el común,
 ``ACTIVOS.ver.empresa`` como escape global del módulo, igual que Caja o
 Inventario inyectan el suyo.
 
-Regla:
+Regla (decisión del responsable 2026-11-20, «Aplica todo»). Con el permiso
+pedido, el nivel lo deciden los permisos de alcance de §72:
 
     sin usuario / sin el permiso pedido / error al resolver → nada
-    alcance de toda la empresa                               → COMPANY
-    sucursales alcanzadas                                    → BRANCH (esas)
-    ninguna sucursal                                         → nada
+    ``ACTIVOS.ver.empresa`` o rol de toda la empresa        → COMPANY
+    ``ACTIVOS.ver.sucursal`` y sucursales alcanzadas        → BRANCH (esas), o
+        REGION si alguna le llega por una unidad de tipo región (ORG-AUD)
+    ``ACTIVOS.ver.propios``                                  → OWN (custodio)
+    ninguno de los anteriores                                → nada
 
-ASSIGNED (técnicos sobre OT) llega con SDLC-ASSET-016; OWN no se emite aquí.
+ASSIGNED (técnicos sobre OT) llega con SDLC-ASSET-016: no hay modelo de
+asignación de OT que leer, así que aquí no se emite.
 """
 
 from __future__ import annotations
@@ -27,11 +31,15 @@ from backend.security.permissions.codes import is_granted
 
 logger = logging.getLogger(__name__)
 
+_REGION_UNIT_TYPE = "REGION"
+
 
 class AssetScopeResolver:
-    def __init__(self, *, branch_scope, permission_codes: Callable[[str], frozenset[str]]) -> None:
+    def __init__(self, *, branch_scope, permission_codes: Callable[[str], frozenset[str]],
+                 is_regional: Callable[[str], bool] | None = None) -> None:
         self._branch_scope = branch_scope
         self._permission_codes = permission_codes
+        self._is_regional = is_regional or (lambda _user_id: False)
 
     @classmethod
     def from_connection(cls, connection) -> "AssetScopeResolver":
@@ -41,11 +49,13 @@ class AssetScopeResolver:
             SqlitePermissionRepository,
         )
 
-        permissions = PermissionQueryService(SqlitePermissionRepository(connection))
+        repository = SqlitePermissionRepository(connection)
+        permissions = PermissionQueryService(repository)
         return cls(
             branch_scope=BranchScopeQueryService(
                 connection, global_scope_permission=AssetPermissions.VIEW_COMPANY),
             permission_codes=lambda user_id: permissions.permission_codes_for_user(user_id, None),
+            is_regional=lambda user_id: _has_regional_assignment(repository, user_id),
         )
 
     def resolve(self, user_id: str, permission_code: str) -> AssetDataScope:
@@ -53,14 +63,39 @@ class AssetScopeResolver:
         if not user_id:
             return NO_ASSET_SCOPE
         try:
-            if not is_granted(self._permission_codes(user_id), permission_code):
+            codes = self._permission_codes(user_id)
+            if not is_granted(codes, permission_code):
                 return NO_ASSET_SCOPE
             allowed = self._branch_scope.allowed_branch_ids(user_id)
+            if allowed is None:
+                return AssetDataScope(level=AssetScopeLevel.COMPANY)
+            if is_granted(codes, AssetPermissions.VIEW_BRANCH):
+                if not allowed:
+                    return NO_ASSET_SCOPE
+                level = (AssetScopeLevel.REGION if self._is_regional(user_id)
+                         else AssetScopeLevel.BRANCH)
+                return AssetDataScope(level=level, branch_ids=tuple(sorted(allowed)))
+            if is_granted(codes, AssetPermissions.VIEW_OWN):
+                return AssetDataScope(level=AssetScopeLevel.OWN, custodian_user_id=user_id)
         except Exception:
             logger.exception("No se pudo resolver el alcance de Activos; se niega.")
-            return NO_ASSET_SCOPE
-        if allowed is None:
-            return AssetDataScope(level=AssetScopeLevel.COMPANY)
-        if not allowed:
-            return NO_ASSET_SCOPE
-        return AssetDataScope(level=AssetScopeLevel.BRANCH, branch_ids=tuple(sorted(allowed)))
+        return NO_ASSET_SCOPE
+
+
+def _has_regional_assignment(repository, user_id: str) -> bool:
+    """¿Alguna asignación de rol vigente del usuario cae sobre una unidad REGION?"""
+    from datetime import date
+
+    from backend.domain.organization.role_assignment import effective_on
+
+    if not hasattr(repository, "role_assignments"):
+        return False
+    today = date.today()
+    for row in repository.role_assignments(user_id):
+        if row.get("scope_type") != "ORG_UNIT":
+            continue
+        if not effective_on(row.get("valid_from"), row.get("valid_until"), today):
+            continue
+        if repository.org_unit_type(row.get("scope_id")) == _REGION_UNIT_TYPE:
+            return True
+    return False

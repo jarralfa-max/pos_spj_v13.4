@@ -66,6 +66,20 @@ def scope_covers_branch(scope: AssetDataScope, branch_id: str | None) -> bool:
     return bool(branch_id) and branch_id in scope_branch_ids(scope)
 
 
+def is_own(scope: AssetDataScope) -> bool:
+    return scope.level is AssetScopeLevel.OWN
+
+
+def scope_covers_asset(scope: AssetDataScope, asset) -> bool:
+    """¿El alcance cubre este activo? OWN: sólo si el usuario es su custodio."""
+    if asset is None:
+        return False
+    if is_own(scope):
+        custodian = getattr(asset, "custodian_user_id", None)
+        return bool(scope.custodian_user_id) and custodian == scope.custodian_user_id
+    return scope_covers_branch(scope, getattr(asset, "current_branch_id", None))
+
+
 class AssetDataScopeResolver(Protocol):
     """Resolves the data scope a user is authorized to see for a given
     permission code. Concrete implementation lands with the QueryServices
