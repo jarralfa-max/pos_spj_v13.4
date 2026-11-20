@@ -177,4 +177,15 @@ Sobre la corrida de `tests/architecture`:
   - La auditoría de crédito registra `CUSTOMER_CREDIT_LIMIT_REVIEW_REQUIRED` con ambos límites.
   - **A confirmar:** ninguna acción existente limpia `review_at` al revisar un perfil AUTHORIZED. La alerta sigue visible hasta que se cambie esa fecha, igual que con la revisión periódica de hoy.
   - Prueba: `test_sdlc_crm_001_merge_credit_loyalty.py::test_both_profiles_keep_the_survivor_limit_and_flag_it_for_review` (límites 2000 y 5000; falló antes del arreglo).
+- **Retirar el flujo legacy de `delivery_orders`** — «Elimina flujo legacy». **BLOQUEADO**: tres flujos vivos no tienen reemplazo canónico conectado. No construí ninguno; no hubo código ni migración. El censo (`git grep delivery_orders|delivery_cut_items`, sin pruebas, documentos ni migraciones) coincide con el plan de corte de `docs/sdlc/items/SDLC-ORD-003/decision.md`:
+
+  | Flujo | Dónde | Estado y por qué no se retira |
+  |---|---|---|
+  | Ajuste de peso por WhatsApp («aceptar/rechazar ajuste») | `whatsapp_service/erp/adjustment_approval.py:50-178`; lo llama `whatsapp_service/router/message_router.py:220` | VIVO. Lee `delivery_orders`/`delivery_items` y escribe `total` y `adjustment_pending`. El ERP ya tiene `AcceptCustomerAdjustmentUseCase`/`RejectCustomerAdjustmentUseCase` sobre `customer_orders` (`catch_weight_use_cases.py`), pero el microservicio no está conectado (paso 4 del plan de ORD-003, SDLC-WA-029). Además, los pedidos de WhatsApp aún no nacen en `customer_orders` (SDLC-WA-003/021, bloqueados). |
+  | Sincronización de estado de un pedido de WhatsApp | `whatsapp_service/router/delivery_router.py:204` (`POST /api/delivery/orders/status`) | VIVO. Busca `venta_id` en `delivery_orders` y actualiza `ventas.estado` (legacy). No hay equivalente canónico mientras el pedido de WhatsApp viva en `ventas`/`pendiente_wa` (SDLC-WA-003/021). |
+  | Resumen de entregas en el expediente del cliente | `backend/application/customers/queries/customer_delivery_summary_query.py:67-77`, consumido por `customer_360_query_service.py:211` | VIVO. Lee por `cliente_id` legacy. Pasarlo a `customer_orders` exige el puente `clientes`/`customers` de SDLC-CRM-003, que está en ESPERA por SDLC-WA-003 (paso 2 del plan). |
+  | Liquidación legacy de repartidores | `backend/application/use_cases/settle_delivery_driver_use_case.py`, `backend/application/queries/driver_settlement_query_service.py` | Código muerto: solo lo llama `tests/integration/test_delivery_cut_uuid_relationships.py`. Se puede retirar ya (es SDLC-CORE-005, paso 5); no lo toqué para no mezclar ítems. |
+
+  - Mientras tanto, `delivery_orders.direccion` sigue sin anonimizarse; el trinquete de ORD-003 sigue sin excepciones.
+  - **Pregunta:** ¿se desbloquean primero SDLC-WA-003/021 (pedido de WhatsApp a `customer_orders`) y SDLC-WA-029 (ajustes por los casos de uso canónicos), o se acepta retirar ya solo el código muerto (SDLC-CORE-005) y dejar la tabla hasta entonces?
 
