@@ -38,6 +38,11 @@ de intents aprobados (sin spec/plan). Fechas: 2026-11-16 a 2026-11-18.
 - Prueba: `whatsapp_service/tests/test_wa013_no_invented_branch.py` (4).
 - **BLOQUEADO:** pasar el registro vivo de números a `whatsapp_channel_numbers` y enviar por el número de la sucursal. Pregunta en la tabla de abajo.
 
+### Decisión del responsable 2026-11-20 (en curso)
+- Respuesta de Alfred: «visto bueno a pasar los números de WhatsApp». Ya antes había dicho: «No hay ningún dato de WA en las tablas».
+- Hecho en `4f05b574`: `NumberRegistry` lee `whatsapp_channel_numbers`; la respuesta sale por el número que recibió el mensaje y el aviso por el de la sucursal, con el token de su cuenta; si no hay números, se avisa en el log y `/health` marca `channel_numbers` DEGRADED. Prueba: `whatsapp_service/tests/test_wa013_canonical_channel_numbers.py` (6).
+- Falta: la migración 411 que retira `whatsapp_numeros`.
+
 ## SDLC-WA-020: ids UUIDv7 (LISTO)
 - Se quitaron 9 `int()` sobre identidades: resolvedor de IA, router, flujos de pedido, cotización y sucursal, `confirm_order_use_case` y `delivery_router`. `DeliveryStatusRequest.venta_id` pasa a ser `str`.
 - Prueba de arquitectura incluida en `whatsapp_service/tests/test_wa020_uuid_product_selection.py` (6).
