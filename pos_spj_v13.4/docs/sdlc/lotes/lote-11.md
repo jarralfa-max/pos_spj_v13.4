@@ -6,13 +6,14 @@ Orden: SDLC-INV-001, SDLC-LOSS-001, SDLC-PROC-002, SDLC-TRF-001, SDLC-TRF-003, S
 | Ítem | Estado | Commits |
 |------|--------|---------|
 | SDLC-INV-001 | LISTO | `c7f52a7c`, `6f4ab517`, `2e789cb2` |
-| SDLC-LOSS-001 | LISTO | `2efbf1c8`, `df81f7f4` |
+| SDLC-LOSS-001 | LISTO | `2efbf1c8`, `df81f7f4`, `84891a19` |
 | SDLC-PROC-002 | LISTO | `8b470aa9`, `64a29a8f` |
-| SDLC-TRF-001 | LISTO | `c8ce16f5` |
+| SDLC-TRF-001 | LISTO | `c8ce16f5`, `532f032f` |
 | SDLC-TRF-003 | LISTO parcial (sin movimiento interno) | `2ea64e09` |
 | SDLC-INV-003 | LISTO | `aa0447c8`, `44d35b59`, `3bd86d4c` |
 
-Migraciones: **396** (`396_losses_approval_threshold`, sólo catálogo gobernado). Registrada en `engine.py` y
+Migraciones: **396** (`396_losses_approval_threshold`, sólo catálogo gobernado) y **397**
+(`397_seed_losses_role_permissions`, permisos de merma a roles). Registrada en `engine.py` y
 `MIGRATION_LOG.md`; probada con el motor sobre base en memoria, no sobre copia de la base real.
 
 ## SDLC-INV-001 — LISTO parcial
@@ -141,3 +142,23 @@ Migraciones: **396** (`396_losses_approval_threshold`, sólo catálogo gobernado
   mató al pytest hijo). En la primera ronda ese archivo pasó solo (37 passed, 1 xfailed, 9 min) y los 272 dieron
   0 failed; los 201 archivos restantes NO se re-corrieron tras `2e789cb2`/`aa0447c8`. Las guardias afectadas por
   esos commits sí se corrieron (arriba).
+
+## Decisiones del responsable 2026-11-20
+
+- **SDLC-LOSS-001** — «Siembra los permisos de merma a los roles» → `84891a19`, migración **397**:
+  `system_owner`/`admin` todo `MERMA.*`; `gerente` reportar, revisar, aprobar, aprobar sobre límite, rechazar,
+  aplicar a inventario, valorizar y páginas de consulta; `cajero`/`almacen` sólo reportar y enviar; el resto,
+  nada. No existe rol «supervisor» sembrado (no se creó). La segregación la sigue aplicando
+  `LossApprovalService`. Pruebas: `tests/integration/losses/test_sdlc_loss001_permissions_seed.py` (3, base
+  temporal) + `test_sdlc_loss001_approval_flow.py::test_quien_reporta_no_aprueba`;
+  `test_permissions_audit_968e0bc.py`, `test_losses_permissions_are_granular.py`, `test_standalone_migrations_registered.py` verdes.
+- **SDLC-TRF-001** — «El origen siempre debe cuantificar la mercancía antes de salir; de lo contrario no sale y
+  no se acepta» → `532f032f`: sustituye el supuesto «se acepta el peso de destino». Despacho de peso variable sin
+  peso del origen → rechazado (el diálogo de despacho pide el peso; si no se pesó al surtir, se pesa al
+  despachar); recepción de un renglón que salió sin peso → rechazada; el peso recibido vuelve a acotarse contra el
+  despachado. Pruebas: `tests/integration/transfers/test_sdlc_trf001_origin_quantifies.py` (3) y
+  `test_sdlc_trf001_receipt_capture.py` (6, ajustada a despachar pesado).
+  Pendiente menor: el libro del origen no descuenta peso (Inventario de origen no lleva peso por saldo).
+- **Resto de supuestos** (sobrante 1150/5120; costo vigente y `6f4ab517`; 5 % contra existencia; sucursal con
+  despiece = un almacén de producción; resolvedor por lote o mayor existencia; compra sin almacén → único de
+  compras o falla) → «todo lo demás ok». Sin cambios de código.
