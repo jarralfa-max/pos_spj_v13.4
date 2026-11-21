@@ -197,3 +197,25 @@ def test_without_a_lock_service_the_action_is_disabled(app, org, ventanas):
     ventanas.append(window)
     assert window.session_lock is None
     assert not window.top_bar.lock_action.isEnabled()
+
+
+def test_failed_unlocks_count_for_the_account_lockout(app, org, ventanas):
+    """Decisión del responsable 2026-11-20 (4): los intentos fallidos al
+    desbloquear cuentan para el bloqueo de cuenta, igual que en el login."""
+    from backend.security.authentication.verify_authorizer_credentials_use_case import (
+        build_authorizer_credentials_verifier,
+    )
+    from backend.security.sessions.errors import AccountLockedError
+
+    window, manager, session, _ = _ventana(org, ventanas)
+    window.session_lock.lock_now()
+    limite = PasswordPolicy().failed_attempt_limit
+    for _ in range(limite):
+        assert window.session_lock.try_unlock("no-es-la-clave") is False
+
+    assert window.session_lock.try_unlock(PASSWORD) is False      # cuenta bloqueada
+    assert window.session_lock.is_locked
+    assert manager.status(session.session_id) is SessionStatus.LOCKED
+    with pytest.raises(AccountLockedError):
+        build_authorizer_credentials_verifier(org.conn).execute(username="dueno",
+                                                                password=PASSWORD)
