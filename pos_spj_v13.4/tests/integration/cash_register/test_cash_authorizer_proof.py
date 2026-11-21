@@ -153,3 +153,37 @@ def test_an_authorizer_without_scope_in_the_branch_does_not_authorize(caja):
     assert caja.conn.execute(
         "SELECT COUNT(*) FROM cash_ledger_entries WHERE movement_type='MANUAL_WITHDRAWAL'"
     ).fetchone()[0] == 0
+
+
+def test_an_authorizer_of_another_branch_is_rejected_even_with_a_user_grant(caja):
+    """Decisión del responsable 2026-11-20 (6): el alcance de sucursal del
+    autorizador es una regla EXPLÍCITA del verificador. Antes bastaba con tener el
+    permiso por una excepción de usuario (que vale en cualquier sucursal)."""
+    caja.conn.execute(
+        "INSERT INTO usuario_permisos (id, usuario_id, modulo, accion, permitido)"
+        " VALUES (?,?,?,?,1)",
+        (new_uuid(), caja.ajeno, "CAJA", "movimiento.autorizar_exceso"))
+    caja.conn.commit()
+    autoriza = caja.presenter.resolve_authorizer(username="ajeno", password=GERENTE_PASSWORD)
+    with pytest.raises(CashPermissionDeniedError, match="alcance"):
+        _retiro(caja, autoriza)
+    assert caja.conn.execute(
+        "SELECT COUNT(*) FROM cash_ledger_entries WHERE movement_type='MANUAL_WITHDRAWAL'"
+    ).fetchone()[0] == 0
+
+
+def test_an_authorizer_assigned_to_the_branch_is_accepted(caja):
+    """El mismo autorizador, asignado a la sucursal de la operación, sí autoriza."""
+    caja.conn.execute(
+        "INSERT INTO usuario_permisos (id, usuario_id, modulo, accion, permitido)"
+        " VALUES (?,?,?,?,1)",
+        (new_uuid(), caja.ajeno, "CAJA", "movimiento.autorizar_exceso"))
+    # Misma tabla que crea la migración 047 (no corre en `make_db()`).
+    caja.conn.execute("CREATE TABLE IF NOT EXISTS usuarios_sucursales (usuario_id TEXT NOT NULL,"
+                      " sucursal_id TEXT NOT NULL, es_principal INTEGER DEFAULT 0,"
+                      " PRIMARY KEY(usuario_id, sucursal_id))")
+    caja.conn.execute("INSERT INTO usuarios_sucursales (usuario_id, sucursal_id) VALUES (?,?)",
+                      (caja.ajeno, caja.branch))
+    caja.conn.commit()
+    autoriza = caja.presenter.resolve_authorizer(username="ajeno", password=GERENTE_PASSWORD)
+    _retiro(caja, autoriza)

@@ -93,6 +93,7 @@ from backend.application.cash_register.shift_query_service import CashShiftQuery
 from backend.application.security.authorizer_permission_checker import AuthorizerPermissionChecker
 from backend.application.security.authorizer_proof import AuthorizerProofRegistry
 from backend.application.security.session_or_authorizer_checker import (
+    AuthorizerBranchScopeChecker,
     SessionOrAuthorizerBranchScopeChecker,
     SessionOrAuthorizerPermissionChecker,
 )
@@ -285,7 +286,8 @@ def build_cash_register_presenter(composition_root) -> CashRegisterPresenter:
                     connection, branch_id=getattr(session, "active_branch_id", None) or None),
             ),
             scopes=SessionOrAuthorizerBranchScopeChecker(
-                session=session, session_scopes=CashSessionBranchScopeChecker(session)),
+                session=session, session_scopes=CashSessionBranchScopeChecker(session),
+                authorizer_scopes=AuthorizerBranchScopeChecker(connection)),
         )
 
     def resolve_attr(name: str, factory):
