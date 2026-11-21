@@ -8,7 +8,7 @@ de intents aprobados (sin spec/plan). Fechas: 2026-11-16 a 2026-11-18.
 | SDLC-WA-006 | LISTO | `c12ce804`, `a73b18fa` |
 | SDLC-WA-008 | LISTO | `325dff00`, `6cdb7eac` |
 | SDLC-WA-012 | LISTO | `39e6bd08` |
-| SDLC-WA-013 | PARCIAL: la sucursal está LISTA; el registro canónico de números y el envío por número están BLOQUEADOS | `7d29603d` |
+| SDLC-WA-013 | LISTO | `7d29603d`, `4f05b574`, `40650d95` |
 | SDLC-WA-020 | LISTO | `ee9f88cd` |
 | SDLC-WA-028 | ESPERA: depende de SDLC-WA-003, que está bloqueado | — |
 
@@ -31,17 +31,17 @@ de intents aprobados (sin spec/plan). Fechas: 2026-11-16 a 2026-11-18.
 - Prueba: `whatsapp_service/tests/test_wa012_customer_identity_exact_phone.py` (7).
 - Sin hacer: el camino vivo todavía no persiste `WhatsAppIdentity`, porque eso es parte del corte SDLC-WA-019. Los validadores E.164 del ERP (RRHH, notificaciones, caja) sólo validan, no normalizan, y no se fusionaron.
 
-## SDLC-WA-013: sucursal (PARCIAL)
+## SDLC-WA-013: sucursal y números (LISTO)
 - Se quitaron del canal todos los `sucursal_id or 1`, `= 1` y `.get("sucursal_id", 1)`.
 - Un pedido o una cotización en curso sin sucursal ya no avanza: guarda la intención y le pide la sucursal al cliente, como decidió el responsable. Abrir un pedido o una cotización desde el menú también la exige.
 - `ProductMatcher.set_sucursal(ctx.sucursal_id)` se llama en cada mensaje.
 - Prueba: `whatsapp_service/tests/test_wa013_no_invented_branch.py` (4).
-- **BLOQUEADO:** pasar el registro vivo de números a `whatsapp_channel_numbers` y enviar por el número de la sucursal. Pregunta en la tabla de abajo.
 
-### Decisión del responsable 2026-11-20 (en curso)
+### Decisión del responsable 2026-11-20
 - Respuesta de Alfred: «visto bueno a pasar los números de WhatsApp». Ya antes había dicho: «No hay ningún dato de WA en las tablas».
 - Hecho en `4f05b574`: `NumberRegistry` lee `whatsapp_channel_numbers`; la respuesta sale por el número que recibió el mensaje y el aviso por el de la sucursal, con el token de su cuenta; si no hay números, se avisa en el log y `/health` marca `channel_numbers` DEGRADED. Prueba: `whatsapp_service/tests/test_wa013_canonical_channel_numbers.py` (6).
-- Falta: la migración 411 que retira `whatsapp_numeros`.
+- Hecho en `40650d95`: la migración 411 retira la tabla `whatsapp_numeros`, que ya nadie lee. Sólo la borra si está vacía: si tiene filas se detiene con un mensaje y no toca nada. Está registrada en `engine.py` y en `MIGRATION_LOG.md`. Prueba: `tests/integration/test_migration_411_retire_whatsapp_numeros.py` (4, sobre bases temporales). La guardia `test_clean_birth_guardrails` ahora exige que la tabla no exista.
+- Aceptado: hasta que exista el alta de números (SDLC-WA-043) el registro queda vacío; todo número se trata como global y el envío usa el número de la integración.
 
 ## SDLC-WA-020: ids UUIDv7 (LISTO)
 - Se quitaron 9 `int()` sobre identidades: resolvedor de IA, router, flujos de pedido, cotización y sucursal, `confirm_order_use_case` y `delivery_router`. `DeliveryStatusRequest.venta_id` pasa a ser `str`.
@@ -49,7 +49,7 @@ de intents aprobados (sin spec/plan). Fechas: 2026-11-16 a 2026-11-18.
 - Quedan anotaciones `: int` en algunas firmas. Son sólo indicaciones de tipo y no convierten el valor.
 
 ## Migraciones
-Ninguna. No se usó el rango 411–413 ni `p011`.
+- **411** `411_retire_whatsapp_numeros`: borra la tabla legacy si está vacía y se detiene si tiene filas. No se usaron 412–413 ni `p011`. Sólo se probó sobre bases temporales.
 
 ## Resultados finales
 - `python -m compileall -q .` (desde `pos_spj_v13.4/`): exit 0.
@@ -69,5 +69,5 @@ Ninguna. No se usó el rango 411–413 ni `p011`.
 | WA-006 | La «bandeja reintentable» de entrada es la reentrega de Meta (500), no `whatsapp_inbox`. Un mensaje que falla siempre se reintenta hasta que Meta lo descarta: no hay dead letter (SDLC-WA-039). Al reprocesarse, los avisos al cliente pueden repetirse; la confirmación del pedido sigue protegida por `BusinessIdempotencyService`. |
 | WA-008 | El valor enmascarado, la rotación y el estado viven en el `SecretReference` del almacén y no se duplican en `whatsapp_business_accounts`. Las columnas `meta_token`/`twilio_token` no se purgaron. El entorno sigue como respaldo cuando no hay instancia. |
 | WA-012 | Ante un empate el canal responde «un asesor confirmará tu cuenta» y se detiene, sin handoff automático. El texto lo escribió el corrector. |
-| WA-013 | **Pregunta:** ¿se pasa el registro vivo de números a `whatsapp_channel_numbers`, con envío por el número de la sucursal, antes de que exista el alta de números (SDLC-WA-043)? Hoy no hay forma de dar de alta un número canónico, y el corte dejaría el webhook sin números. |
+| WA-013 | Respondida el 2026-11-20: se cortó a `whatsapp_channel_numbers`. Para mapear rol a flujo se eligió: `BRANCH_SALES`/`BRANCH_ORDERS`/`DELIVERY` → ventas, `INTERNAL_OPERATIONS` → interno, `MARKETING` → sólo notificaciones. El aviso de una sucursal sale por `BRANCH_SALES`, luego por `BRANCH_ORDERS`, luego por `DELIVERY`. |
 | WA-013 | El matcher es compartido entre conversaciones. Si dos mensajes de sucursales distintas se intercalan durante un `await` de la IA, podrían cruzarse. |
