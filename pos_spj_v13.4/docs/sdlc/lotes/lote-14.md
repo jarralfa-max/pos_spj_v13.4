@@ -83,7 +83,7 @@ Evidencia de rojo antes del arreglo:
   - Usa presenters falsos de POS e Inventario y no importa ningún archivo del diff de este lote.
   - **No verificado en base.**
 
-## Decisiones a confirmar
+## Decisiones a confirmar (respondidas el 2026-11-20, ver abajo)
 
 - SESS-001: si la cuenta se desactiva o el usuario se queda sin ningún módulo con la sesión abierta, el shell avisa y cierra la sesión automáticamente. El intent no lo fija.
 - SESS-002:
@@ -97,3 +97,21 @@ Evidencia de rojo antes del arreglo:
 - SEC-002: la prueba de clave del autorizador vale para una operación y vence a los 120 s. El intent no fija la vigencia.
 - SEC-002: `SessionOrAuthorizerBranchScopeChecker` sigue devolviendo verdadero para el autorizador. Hoy el alcance lo da la resolución de permisos por sucursal. Si se quiere una regla explícita, por ejemplo la de `CashSessionBranchScopeChecker` aplicada al autorizador, hay que decidirla.
 - SEC-002, seguimiento fuera de alcance: POS (`sales_pos`, incluidas las devoluciones con reembolso a Caja), Cárnico, Fidelidad y Transferencias siguen pasando el id del autorizador desde la pantalla, sin canje de prueba en backend. La regla de usuario inactivo sí les aplica, porque vive en `AuthorizerPermissionChecker`.
+
+## Decisiones del responsable 2026-11-20
+
+| # | Pregunta | Respuesta (Alfred) | Qué se hizo | Commit | Prueba |
+|---|---|---|---|---|---|
+| 1 | ¿Cerrar la sesión cuando la cuenta se desactiva o el usuario se queda sin módulos? | Sí | Ya lo hacía `SessionGrantFollower` (7abb6951): avisa con un mensaje claro y emite `logout_requested`, que vuelve al login, una sola vez. Se fijan con prueba el caso sin módulos y el texto del mensaje. Sin código nuevo. | 774bea98 | `test_session_permissions_follow_grants.py::test_losing_every_module_closes_the_session_with_a_clear_message`, `::test_a_deactivated_account_is_told_why_the_session_closes` |
+| 2 | ¿TTL de 8 h absoluto, volviendo al login con caja y turno abiertos? | Sí, pero no se borran datos | Sin código nuevo: al vencer, `_logout_and_reauthenticate` revoca la sesión y suelta la ventana sin escribir en la base. La prueba recorre el camino real y comprueba que el turno sigue `OPEN` sin `closed_at`, que la venta y sus líneas siguen en la base, y que al volver a entrar el cajero recupera su turno (`ActiveShiftResolver`) y su venta (`open_sale(recover=True)`, auditoría V03). | a04c837c | `tests/integration/shell/test_session_expiry_keeps_data.py` |
+| 3 | ¿30 min únicos (1–480) para POS y terminal administrativa? | Sí | Sólo se registra la decisión. | — | — |
+| 4 | ¿Los intentos fallidos al desbloquear cuentan para el bloqueo de cuenta? | Sí | Ya contaban, porque se usa el mismo verificador del login. Se fija con prueba: tras el límite de intentos ni la clave correcta desbloquea y la cuenta queda bloqueada. | 30bce058 | `test_session_lock_shell.py::test_failed_unlocks_count_for_the_account_lockout` |
+| 5 | ¿Vigencia de 120 s para la prueba de clave del autorizador? | Sí | Sólo se registra la decisión. | — | — |
+| 6 | ¿Regla explícita de alcance por sucursal para el autorizador? | Sí | `AuthorizerBranchScopeChecker` exige que el autorizador esté activo y que uno de sus roles valga en la sucursal de la operación: sucursal propia, asignada, rol con ámbito o acceso total (`AccessScopeResolver.covers`). Se cablea en Caja y en el reembolso a Caja desde el POS. Antes, una excepción por usuario, que vale en cualquier sucursal, bastaba para autorizar fuera de su sucursal. La prueba falló antes del arreglo. | 106794f5 | `test_cash_authorizer_proof.py::test_an_authorizer_of_another_branch_is_rejected_even_with_a_user_grant`, `::test_an_authorizer_assigned_to_the_branch_is_accepted` |
+
+- Sin migraciones nuevas: el rango 408–410 queda libre.
+- Suites corridas tras los cambios, en primer plano:
+  - `tests/integration/cash_register`, `tests/e2e/test_cash_sale_refund_flow.py`, `tests/e2e/test_cash26_shift_e2e.py` y `tests/unit/security`: 443 passed.
+  - Devoluciones de POS (`test_sales_partial_return_effects.py`, `test_sales_returns.py`, `test_sales_pos_screen_flows.py`): 50 passed.
+  - `tests/integration/shell/test_session_permissions_follow_grants.py`, `test_session_lock_shell.py` y `test_session_expiry_keeps_data.py`: ver la nota del commit de este archivo.
+- Pendiente igual que antes: los demás módulos (POS fuera del reembolso, Cárnico, Fidelidad, Transferencias) no tienen todavía `authorizer_scopes` ni canje de prueba de clave.
