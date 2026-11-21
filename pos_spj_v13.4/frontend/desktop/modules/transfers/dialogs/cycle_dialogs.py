@@ -68,6 +68,14 @@ class DispatchTransferDialog(_Dialog):
         self.vehicle = StandardLineEdit(self, placeholder="Vehículo (opcional)")
         self.temperature = DecimalInput(self, precision=1, nullable=True, suffix="°C")
         self._cold = bool(detail.get("cold_chain"))
+        # SDLC-TRF-001 (decisión 2026-11-20): el origen pesa lo de peso variable.
+        self._pesos: dict[str, tuple[str, DecimalInput]] = {}
+        for l in detail["lines"]:
+            if l.get("catch_weight") and Decimal(str(l["picked"])) > 0:
+                peso = DecimalInput(self, precision=3, minimum="0", nullable=True,
+                                    suffix=" kg")
+                self._pesos[l["line_id"]] = (l["product_name"], peso)
+                self.form.addRow(f"Peso de {l['product_name']}:", peso)
         self.form.addRow("Verifica:", self.user)
         self.form.addRow("Clave:", self.password)
         self.form.addRow("Sello:", self.seal)
@@ -76,7 +84,14 @@ class DispatchTransferDialog(_Dialog):
             self.form.addRow("Temperatura:", self.temperature)
         self._finish()
 
+    def weights(self) -> dict:
+        return {lid: c.decimal_value() for lid, (_n, c) in self._pesos.items()
+                if c.decimal_value() is not None}
+
     def problem(self) -> str | None:
+        for nombre, campo in self._pesos.values():
+            if not (campo.decimal_value() or 0) > 0:
+                return f"{nombre}: pesa la mercancía antes de despacharla."
         if self._cold and self.temperature.decimal_value() is None:
             return "Cadena de frío: captura la temperatura al despachar."
         user_id, problema = self._verify(self.user.text().strip(), self.password.value())

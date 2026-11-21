@@ -112,9 +112,15 @@ class ConfirmTransferReceiptUseCase:
         }
         for line in command.lines:
             quantity, weight = remaining[line.transfer_line_id]
-            shipped_weight = shipped[line.transfer_line_id].weight
+            if (_decimal(line.observed_weight) > 0
+                    and shipped[line.transfer_line_id].weight <= 0):
+                # SDLC-TRF-001 (decisión 2026-11-20): lo que el origen no pesó no se
+                # acepta; el peso de destino no sustituye al del origen.
+                raise TransferReceiptNotAllowedError(
+                    "La línea salió del origen sin pesar: el origen debe cuantificarla; "
+                    "no se acepta el peso de destino.")
             if (_decimal(line.observed_quantity) > quantity
-                    or (shipped_weight > 0 and _decimal(line.observed_weight) > weight)):
+                    or _decimal(line.observed_weight) > weight):
                 raise TransferOverReceiptError("Receipt exceeds shipment balance")
         partial = set(line_ids) != set(shipped) or any(
             (_decimal(line.observed_quantity), _decimal(line.observed_weight))
@@ -156,6 +162,11 @@ class ConfirmTransferReceiptUseCase:
                 raise TransferReceiptNotAllowedError("Product profile identity mismatch")
             if profile.lot_required and not observed.lot_id:
                 raise TransferReceiptNotAllowedError("Lot-controlled receipt requires a lot")
+            # SDLC-TRF-001 (decisión 2026-11-20): lo que el origen no pesó no se acepta.
+            if profile.catch_weight and shipped[observed.transfer_line_id].weight <= 0:
+                raise TransferReceiptNotAllowedError(
+                    "La línea salió del origen sin pesar: el origen debe cuantificarla; "
+                    "no se acepta el peso de destino.")
             if profile.catch_weight and (
                 _decimal(observed.observed_pieces) <= 0 or _decimal(observed.observed_weight) <= 0
             ):

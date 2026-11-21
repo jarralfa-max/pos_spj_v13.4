@@ -149,8 +149,12 @@ class TransferUseCaseFactory:
         from backend.application.transfers.use_cases.transfer_dispatch_use_cases import (
             DispatchTransferShipmentUseCase,
         )
-        return DispatchTransferShipmentUseCase(self._repository, self._shipments(),
-                                               self._gateway(), self._policy)
+        from backend.infrastructure.integrations.transfer_product_profiles import (
+            build_transfer_product_profiles,
+        )
+        return DispatchTransferShipmentUseCase(
+            self._repository, self._shipments(), self._gateway(), self._policy,
+            product_profiles=build_transfer_product_profiles(self._connection))
 
     def receive_transfer(self):
         from backend.application.transfers.use_cases.transfer_receipt_use_cases import (

@@ -88,6 +88,8 @@ class TransferDetailQueryService:
             "reserved": line.reserved_quantity, "picked": line.picked_quantity,
             "dispatched": line.dispatched_quantity, "received": line.received_quantity,
             "lot_required": line.lot_required,
+            "catch_weight": self._profile(line.product_id)["catch_weight"],
+            "dispatched_weight": line.dispatched_weight,
         } for line in transfer.lines]
         embarques = []
         envios, recibos = TransferShipmentRepository(self._conn), TransferReceiptRepository(self._conn)

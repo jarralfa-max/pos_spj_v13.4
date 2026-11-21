@@ -32,7 +32,7 @@ def mundo():
     conn.close()
 
 
-def _en_transito(conn, origen, destino, producto, kg):
+def _en_transito(conn, origen, destino, producto, kg, weight=None):
     f, ciclo = _ciclo(conn)
     pide, aprueba, prepara, despacha, verifica = (new_uuid() for _ in range(5))
     tid = f.create_transfer_request().execute(CreateTransferRequestCommand(
@@ -45,7 +45,10 @@ def _en_transito(conn, origen, destino, producto, kg):
     assert ciclo.submit(tid, pide)[0]
     assert ciclo.approve(tid, aprueba)[0]
     assert ciclo.prepare(tid, prepara)[0]
-    assert ciclo.dispatch(tid, despacha, verifier_user_id=verifica)[0]
+    pesos = ({l["line_id"]: Decimal(weight) for l in ciclo.detail(tid)["lines"]}
+             if weight else None)
+    ok, mensaje, _ = ciclo.dispatch(tid, despacha, verifier_user_id=verifica, weights=pesos)
+    assert ok, mensaje
     (envio,) = ciclo.detail(tid)["shipments"]
     return ciclo, tid, envio
 
@@ -127,7 +130,7 @@ def test_peso_variable_captura_piezas_y_peso_neto(mundo):
     """Canal entera por pieza: 1 pieza, 100 kg netos observados en destino."""
     conn, origen, destino, canal, lote = mundo
     conn.execute("UPDATE products SET catch_weight_enabled=1 WHERE id=?", (canal,))
-    ciclo, tid, envio = _en_transito(conn, origen, destino, canal, "1")
+    ciclo, tid, envio = _en_transito(conn, origen, destino, canal, "1", weight="100.250")
     linea = envio["pending_lines"][0]
     assert linea["catch_weight"] is True
     sin_peso = [{"line_id": linea["line_id"], "quantity": "1", "accepted": True,

@@ -111,11 +111,12 @@ class TransferCycleService:
         return self._atomic(pasos, "Transferencia preparada: lista para despachar.")
 
     def dispatch(self, transfer_id: str, actor: str, *, verifier_user_id: str, seal: str = "",
-                 vehicle: str = "", temperature=None):
+                 vehicle: str = "", temperature=None, weights: dict | None = None):
         detalle = self._detail(transfer_id) or {}
         lineas = tuple(
             DispatchTransferShipmentLineCommand(
-                l["line_id"], Decimal(str(l["picked"])) - Decimal(str(l["dispatched"])))
+                l["line_id"], Decimal(str(l["picked"])) - Decimal(str(l["dispatched"])),
+                weight=_dec((weights or {}).get(l["line_id"])))
             for l in detalle.get("lines", ())
             if Decimal(str(l["picked"])) - Decimal(str(l["dispatched"])) > 0)
         if not lineas:
