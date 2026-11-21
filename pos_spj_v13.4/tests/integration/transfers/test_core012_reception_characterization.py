@@ -76,7 +76,8 @@ class _Espia:
 
 def test_the_screen_path_drops_weight_pieces_lot_and_temperature(mundo):
     """CAMBIADA por SDLC-TRF-001: `receive` ya pasa peso, piezas, lote,
-    temperatura y caducidad al comando."""
+    temperatura y caducidad al comando. Como el origen no pesó este renglón, la
+    recepción con peso de destino se rechaza (decisión 2026-11-20)."""
     conn, origen, destino, pollo = mundo
     ciclo, tid, envio, linea = _en_transito(conn, origen, destino, pollo)
     espia = _Espia(ciclo._uc["receive"])
@@ -87,7 +88,7 @@ def test_the_screen_path_drops_weight_pieces_lot_and_temperature(mundo):
         "pieces": "6", "lot_id": "L-CAPTURADO", "temperature": "3.5",
         "expires_on": "2099-01-01"}])
 
-    assert ok, mensaje
+    assert ok is False and "origen" in mensaje
     (renglon,) = espia.comandos[0].lines
     assert renglon.observed_quantity == Decimal("12") and renglon.accepted is True
     assert Decimal(str(renglon.observed_weight)) == Decimal("11.8")
