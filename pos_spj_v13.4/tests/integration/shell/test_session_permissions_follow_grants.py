@@ -301,3 +301,41 @@ def test_two_sequential_users_do_not_inherit_each_other(app, org, avisos, ventan
     assert _rutas(window_b) < _rutas(window_a)
     with pytest.raises(NavigationPermissionDeniedError):
         window_b.navigate("finance.workspace")
+
+
+# --- Decisión del responsable 2026-11-20 (1): cierre automático ------------------
+
+def test_losing_every_module_closes_the_session_with_a_clear_message(app, org, avisos, ventanas):
+    window, session = _ventana(org, _gerente(org), "t_gerente")
+    ventanas.append(window)
+    cierres: list[bool] = []
+    window.logout_requested.connect(lambda: cierres.append(True))
+    window.navigate(HR_ROUTE_ID)
+
+    org.conn.execute("DELETE FROM rol_permisos WHERE rol_id=(SELECT id FROM roles"
+                     " WHERE nombre='t_gerente')")
+    SqliteGrantVersionRepository(org.conn).bump()
+    org.conn.commit()
+    window.session_follower.sync()
+
+    assert cierres == [True]
+    assert any("ya no tiene módulos" in aviso and "cerrará la sesión" in aviso
+               for aviso in avisos)
+    window.session_follower.sync()          # una sola vez, aunque se repita la pasada
+    assert cierres == [True]
+
+
+def test_a_deactivated_account_is_told_why_the_session_closes(app, org, avisos, ventanas):
+    uid = _gerente(org)
+    window, _session = _ventana(org, uid, "t_gerente")
+    ventanas.append(window)
+    cierres: list[bool] = []
+    window.logout_requested.connect(lambda: cierres.append(True))
+
+    org.conn.execute("UPDATE usuarios SET activo=0 WHERE id=?", (uid,))
+    SqliteGrantVersionRepository(org.conn).bump()
+    org.conn.commit()
+    window.session_follower.sync()
+
+    assert cierres == [True]
+    assert any("ya no está activa" in aviso for aviso in avisos)
