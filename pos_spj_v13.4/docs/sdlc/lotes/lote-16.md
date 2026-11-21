@@ -54,7 +54,8 @@ de intents aprobados (sin spec/plan). Fechas: 2026-11-16 a 2026-11-18.
 ## Resultados finales
 - `python -m compileall -q .` (desde `pos_spj_v13.4/`): exit 0.
 - `tests/architecture`, corrido archivo por archivo (272 archivos): 935 passed, 0 failed, 23 xfailed, 1 skipped y 1 XPASS (`test_whatsapp_runtime_imports`, el de SDLC-WA-016, que se acepta).
-- `whatsapp_service/tests`: 874 passed y 13 failed. Las 13 son exactamente las de la línea base: `test_conversation_quote_context`, `test_cotizacion_flow_phase6`, `test_intent_resolver*` (6), `test_message_router_branch_switch`, `test_message_router_intent_resolver_integration` (2) y `test_wa_event_log_insert` (2).
+- `whatsapp_service/tests`: 880 passed y 13 failed después del corte de números del 2026-11-21 (antes, 874). Las 13 son exactamente las de la línea base: `test_conversation_quote_context`, `test_cotizacion_flow_phase6`, `test_intent_resolver*` (6), `test_message_router_branch_switch`, `test_message_router_intent_resolver_integration` (2) y `test_wa_event_log_insert` (2).
+- Después de la migración 411: `test_clean_birth_guardrails.py` (37 passed, 1 xfailed), `test_standalone_migrations_registered.py`, `test_uuid_cutover_migration_gated.py` y `test_uuid_identity_guard.py` (11 passed). `compileall` exit 0.
 - Pruebas del ERP tocadas: `test_whatsapp_client_contract.py` y `configuracion/test_whatsapp_credentials_regression.py` pasan.
 - Preexistentes ajenos a este lote:
   - `tests/test_wa_bridge.py`: 29 errores «ERP database does not exist», porque el fixture usa `:memory:`.
