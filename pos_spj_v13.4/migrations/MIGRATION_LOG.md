@@ -5733,3 +5733,12 @@ Solo agrega; no renombra ni borra nada, y es idempotente.
   `MERMA.aprobar_sobre_limite`.
 - Probada con el motor sobre base temporal en memoria. **No** se probó sobre una copia de la base real.
 - Reversa: revertir el commit; la definición sobrante no afecta a nadie.
+
+### 397 — permisos de Mermas sembrados a los roles (2026-11-21, SDLC-LOSS-001)
+
+- Decisión del responsable 2026-11-20: «siembra los permisos de merma a los roles». Sólo `INSERT OR IGNORE`
+  en `rol_permisos` (modulo `MERMA`): `system_owner`/`admin` todo; `gerente` reportar/revisar/aprobar/
+  aprobar_sobre_limite/rechazar/inventario.aplicar/valorizar y páginas; `cajero`/`almacen` sólo reportar y enviar.
+- Roles ausentes se omiten (no se crean). No existe rol «supervisor».
+- Probada sobre base temporal en memoria (`tests/integration/losses/test_sdlc_loss001_permissions_seed.py`).
+- Reversa: borrar las filas `MERMA` sembradas por esta migración.
