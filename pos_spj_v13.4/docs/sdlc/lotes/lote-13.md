@@ -207,4 +207,13 @@ Sobre la corrida de `tests/architecture`:
 - **Retiro de `delivery_orders`** — «Desbloquea primero WA-003, WA-021 y WA-029». No se tocó nada en este lote.
   - SDLC-CRM-002 queda con `delivery_orders.direccion` sin anonimizar hasta que se construyan esos tres ítems y se retire el flujo legacy.
   - Los flujos vivos y el código muerto están listados en la sección del 2026-11-20.
+- **Pruebas tras las decisiones del 2026-11-21:**
+
+  | Corrida | Resultado |
+  |---|---|
+  | `tests/integration/{crm43,customer_credit}` + `tests/unit/{customer_credit,customers}` | 318 passed |
+  | `tests/unit/test_customers_crm_ui_workspace.py` + `test_customers_crm_directory_pages.py` (pantallas de crédito) | 36 passed |
+  | 7 guardias de arquitectura de clientes/CRM, incluida `test_known_failures_only_shrink.py` | 10 passed |
+
+  No se agregó nada a `known_failures.txt` y no hubo migraciones.
 
