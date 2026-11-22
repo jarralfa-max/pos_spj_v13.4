@@ -193,3 +193,18 @@ Sobre la corrida de `tests/architecture`:
   - Guardias de arquitectura afectadas (Decimal en crédito, contrato y UoW de Fidelidad, trinquete ORD-003, fallas conocidas, migraciones registradas): ver el commit.
   - No se agregó nada a `known_failures.txt`; no hubo migraciones (rango 404–406 sin usar).
 
+## Decisiones del responsable 2026-11-21
+
+- **Marcar revisado un crédito** — `cd18b010`. «Sí».
+  - El nuevo `MarkCustomerCreditReviewedUseCase` usa el permiso existente `CLIENTES.credito.revisar`. La migración 314 ya lo siembra a los roles con gestión de crédito, así que no hubo migración nueva.
+  - Limpia `review_at`, que guarda tanto la marca de una fusión como la de la revisión periódica, y la bandeja deja de mostrar «Revisión periódica pendiente».
+  - Registra `CUSTOMER_CREDIT_MARKED_REVIEWED` en `customer_credit_audit_log` con quién, cuándo y el límite vigente.
+  - La acción «Marcar revisado» de la pantalla de perfiles de crédito (`credit_pages.py`) se habilita solo para un crédito vigente con marca.
+  - Pruebas en `test_sdlc_crm_001_merge_credit_loyalty.py::TestMarkCreditReviewed`, que fallaban antes del arreglo:
+    - la alerta desaparece tras una fusión;
+    - también tras una revisión periódica;
+    - el cajero sin permiso recibe `PERMISSION_DENIED`.
+- **Retiro de `delivery_orders`** — «Desbloquea primero WA-003, WA-021 y WA-029». No se tocó nada en este lote.
+  - SDLC-CRM-002 queda con `delivery_orders.direccion` sin anonimizar hasta que se construyan esos tres ítems y se retire el flujo legacy.
+  - Los flujos vivos y el código muerto están listados en la sección del 2026-11-20.
+
