@@ -113,5 +113,6 @@ Evidencia de rojo antes del arreglo:
 - Suites corridas tras los cambios, en primer plano:
   - `tests/integration/cash_register`, `tests/e2e/test_cash_sale_refund_flow.py`, `tests/e2e/test_cash26_shift_e2e.py` y `tests/unit/security`: 443 passed.
   - Devoluciones de POS (`test_sales_partial_return_effects.py`, `test_sales_returns.py`, `test_sales_pos_screen_flows.py`): 50 passed.
-  - `tests/integration/shell/test_session_permissions_follow_grants.py`, `test_session_lock_shell.py` y `test_session_expiry_keeps_data.py`: ver la nota del commit de este archivo.
+  - `tests/integration/shell/test_session_permissions_follow_grants.py` (9), `test_session_lock_shell.py` y `test_session_expiry_keeps_data.py` (11), y `tests/unit/shell` con la guardia de migraciones (282): todo pasa.
+  - Las pruebas de las decisiones 1, 2 y 4 son de caracterización: ya pasaban antes, porque el comportamiento existía. Sólo la de la decisión 6 falló antes del arreglo.
 - Pendiente igual que antes: los demás módulos (POS fuera del reembolso, Cárnico, Fidelidad, Transferencias) no tienen todavía `authorizer_scopes` ni canje de prueba de clave.
