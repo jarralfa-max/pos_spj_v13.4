@@ -5737,3 +5737,16 @@ Solo agrega; no renombra ni borra nada, y es idempotente.
 - Probada dos veces (idempotente) sobre una copia de la base real en el directorio temporal:
   `integrity_check` ok, sin violaciones de FK. La copia no tenía filas en `delivery_jobs`.
 - Reversa: revertir el commit. Sólo agrega; la columna nueva queda nula.
+
+### 423 — `DELIVERY.alertas.ver` para quien recibe las alertas de Pedidos (2026-11-22, SDLC-ORD-011)
+
+- Decisión del responsable (2026-11-21): la alerta de entrega fallida (y la del aviso al cliente
+  agotado) la recibe quien tenga `DELIVERY.alertas.ver` en la sucursal del pedido, no los textos de
+  rol `admin`/`gerente`.
+- El código ya era otorgable (catálogo derivado de `orders_delivery/permissions.py`), pero ningún
+  rol lo tenía. Se concede a `system_owner`, `admin` y `gerente`; una fila existente (también una
+  revocación `permitido=0`) se respeta. Sólo agrega, idempotente.
+- Los ajustes de avisos por sucursal no necesitan esquema: usan `orders_delivery_settings` (422).
+- Probada dos veces sobre una copia de la base real en el directorio temporal: antes ningún rol,
+  después `admin`, `gerente`, `system_owner`; `integrity_check` ok.
+- Reversa: revertir el commit y borrar las filas `DELIVERY`/`alertas.ver` de `rol_permisos`.
