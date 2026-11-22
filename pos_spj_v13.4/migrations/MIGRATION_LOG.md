@@ -5755,3 +5755,16 @@ Solo agrega; no renombra ni borra nada, y es idempotente.
 - Probada en memoria y sobre una copia de la base real: `admin` 83, `system_owner` 83, mismos
   titulares que FINANZAS.
 - Reversa: `DELETE FROM rol_permisos WHERE upper(modulo)='ACTIVOS'` y borrar la versión 415.
+
+### 416 — roles de Activos de §82 (2026-11-21, SDLC-ASSET-006)
+
+- Decisión del responsable (2026-11-21): «Sigue el estándar de permisos, misma lógica que Finanzas».
+- Crea 11 roles de datos (`asset_viewer`, `asset_operator`, `asset_custodian`, `asset_technician`,
+  `asset_maintenance_supervisor`, `asset_manager`, `asset_physical_auditor`, `asset_disposal_approver`,
+  `asset_data_steward`, `asset_auditor`, `asset_administrator`) y siembra sus `ACTIVOS.*` (matriz
+  congelada en la migración; tabla en `docs/sdlc/lotes/lote-17.md`).
+- Un permiso de alcance por rol (`ver.propios`/`ver.sucursal`/`ver.empresa`); segregación de §84 entre
+  roles; el administrador lleva los 83, como `admin`.
+- Un rol con el mismo nombre se reutiliza. Idempotente.
+- Probada en memoria y sobre una copia de la base real (con 414 y 415 en la misma corrida).
+- Reversa: borrar los `rol_permisos` de esos roles, los roles sin usuarios y la versión 416.

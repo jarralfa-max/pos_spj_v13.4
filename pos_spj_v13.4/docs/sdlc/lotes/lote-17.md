@@ -9,7 +9,7 @@ de intents aprobados (sin spec/plan). Fecha: 2026-11-18.
 | SDLC-ASSET-002 | LISTO | `c99c50ac` |
 | SDLC-ASSET-004 | LISTO | `c11e013f`, `1c38559a` |
 | SDLC-ASSET-005 | LISTO | `d0ed62d7` |
-| SDLC-ASSET-006 | LISTO (415) · roles §82 BLOQUEADO | `51229614` |
+| SDLC-ASSET-006 | LISTO (415, 416) | `51229614`, `11202d43` |
 | SDLC-ASSET-007 | LISTO | `48add6e8`, `969af106` |
 
 ## SDLC-ASSET-001 — DESCARTADO por decisión
@@ -45,6 +45,7 @@ Presentador resuelve por permiso; sin resolvedor, vacío. Prueba: `tests/unit/as
 
 ## Migraciones
 
+- 416 `seed_asset_roles` (registrada; probada en memoria y sobre copia de la BD real).
 - 415 `seed_asset_granular_permissions` (registrada; probada en memoria y sobre copia de la BD real).
 - 414 `retire_legacy_asset_tables` (registrada en `engine.py`; probada en memoria y sobre copia de la BD real).
 
@@ -107,8 +108,36 @@ Presentador resuelve por permiso; sin resolvedor, vacío. Prueba: `tests/unit/as
   porque la primera agotó el tope de 580 s.
 - La copia de la BD real con el motor oficial: sólo corren 414 y 415; las seis tablas legacy se van.
 
+## Decisiones del responsable 2026-11-21
+
+1. **ASSET-006 — «Sigue el estándar de permisos, misma lógica que Finanzas»** · `11202d43`, migración 416
+   - Crea los 11 roles de §82 como roles de datos (nombre en minúsculas) y siembra sus `ACTIVOS.*`.
+   - Igual que Finanzas: control separado de operación, segregación de §84 entre roles, todo para el administrador.
+   - Prueba: `tests/integration/test_asset_roles_seed.py` (10; fallaban). Exige filas exactas en `rol_permisos`,
+     un solo alcance por rol, viewer/auditor de sólo lectura y 8 pares de segregación. Copia de la BD real: ver tabla.
+
+   | Rol | Alcance | Permisos (`ACTIVOS.`…) | # |
+   |---|---|---|---|
+   | asset_viewer | ver.sucursal | ver, ver.dashboard, ver.busqueda_global y los `*.ver` operativos (custodia, transferencia, mantenimiento, orden, inspección, inventario físico, documento, garantía, seguro, baja, etiqueta); sin costos | 15 |
+   | asset_operator | ver.sucursal | viewer + crear, editar, comisionar, condicion.cambiar, custodia.asignar/reasignar/devolver/historial, prestamo.crear/devolver, transferencia.solicitar/preparar/enviar/cancelar, mantenimiento.orden.crear, documento.subir/descargar, etiqueta.crear/imprimir, baja.solicitar/cancelar | 36 |
+   | asset_custodian | ver.propios | ver, ver.dashboard, custodia.ver/historial/devolver, prestamo.devolver, documento.ver, garantia.ver, etiqueta.ver | 10 |
+   | asset_technician | ver.sucursal | mantenimiento.ver/plan.ver/orden.ver, orden.iniciar/pausar/completar, inspeccion.ver/ejecutar, condicion.cambiar, documento.ver/subir, etiqueta.ver | 15 |
+   | asset_maintenance_supervisor | ver.sucursal | plan.crear/editar, orden.aprobar/asignar/cerrar/cancelar, costo de mantenimiento ver/editar, inspeccion.crear/aprobar/anular (no crea ni completa órdenes) | 19 |
+   | asset_manager | ver.sucursal | viewer + editar(.sensible), suspender, reactivar, transferencia.aprobar/recibir/rechazar, costo/proyección, capitalizacion.*, inventario_fisico.crear/completar, diferencia.ver/resolver, baja.revisar/ejecutar, garantía/seguro gestionar, configuracion.ver/editar | 40 |
+   | asset_physical_auditor | ver.sucursal | inventario_fisico.ver/contar, diferencia.ver, custodia.ver, etiqueta.ver | 8 |
+   | asset_disposal_approver | ver.empresa | baja.ver/aprobar/rechazar, costo.ver, documento.ver | 8 |
+   | asset_data_steward | ver.empresa | editar(.sensible), configuracion.ver/editar, etiqueta.ver/crear/reemplazar, documento.ver/subir, busqueda_global | 13 |
+   | asset_auditor | ver.empresa | todo `*.ver` e `*.historial`, incluida ver.auditoria; nada de escritura | 24 |
+   | asset_administrator | ver.empresa | los 83 | 83 |
+
+   Segregación entre roles: solicitar ≠ aprobar ≠ ejecutar una baja; contar ≠ resolver diferencias; solicitar ≠
+   aprobar/recibir una transferencia; completar orden ≠ enviar capitalización; crear orden ≠ aprobarla; ejecutar ≠
+   aprobar una inspección. El administrador queda exento, como `admin`. Ningún rol asienta ni paga (§77).
+2. **ASSET-007 — un permiso que llega sólo por un rol asignado a una región no cuenta; debe estar en el rol principal
+   → «Sí».** Sin código: es el comportamiento implementado en `969af106`.
+
 ### Decisiones a confirmar (vigentes)
 
-- ASSET-006: la matriz rol × permiso × alcance de los 11 roles de §82 (arriba).
-- ASSET-007: ¿basta que el rol principal lleve los permisos de Activos, o los de un rol asignado a una región deben
-  contar también fuera de una sucursal concreta?
+- ASSET-006: la tabla rol → alcance → permisos de arriba es una deducción a partir de los nombres de §82 y de la
+  lógica de Finanzas. En particular: aprobador de bajas y datos maestros con alcance de empresa; el gerente ejecuta
+  las bajas aprobadas y configura el módulo; el técnico ve su sucursal hasta que exista ASSIGNED (SDLC-ASSET-016).
