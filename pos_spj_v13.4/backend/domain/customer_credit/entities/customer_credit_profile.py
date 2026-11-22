@@ -219,6 +219,18 @@ class CustomerCreditProfile:
         self.review_at = _utcnow()
         self._bump_version()
 
+    def mark_reviewed(self) -> None:
+        """Decisión del responsable 2026-11-21: quien revisa el perfil quita la
+        marca de revisión (la de una fusión o la periódica) y con ella la alerta
+        «Revisión periódica pendiente». No cambia estado ni límite."""
+        if self.status not in _CLOSABLE:
+            raise InvalidCustomerCreditStateError(
+                f"Sólo se marca revisado un crédito vigente (actual: {self.status.value})")
+        if not self.review_at:
+            raise InvalidCustomerCreditStateError("Este crédito no tiene una revisión pendiente")
+        self.review_at = None
+        self._bump_version()
+
     # capability checks -------------------------------------------------------
     def is_terminal(self) -> bool:
         return self.status in _TERMINAL

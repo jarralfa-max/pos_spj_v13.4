@@ -225,3 +225,59 @@ def test_merge_use_case_writes_no_credit_or_loyalty_table():
                          source, re.IGNORECASE)
     assert "CustomerCreditUnitOfWork" not in source
     assert "LoyaltyUnitOfWork" not in source
+
+
+class TestMarkCreditReviewed:
+    """Decisión del responsable 2026-11-21: «marcar revisado» quita la marca de
+    revisión (la de la fusión y la periódica) y su alerta, con auditoría."""
+
+    _ALERT = "Revisión periódica pendiente"
+
+    def _alerts(self, presenter, customer_id):
+        return [row.alerts for row in presenter.read("credit_rows")
+                if row.profile.customer_id == customer_id][0]
+
+    def test_marking_reviewed_clears_the_merge_flag_and_its_alert(self, conn):
+        import json
+
+        owner, other_owner, master, merged = _people(conn)
+        _credit_profile(conn, master, limit="2000")
+        _credit_profile(conn, merged, limit="5000")
+        assert _merge(owner, other_owner, master, merged).success
+        assert self._ALERT in self._alerts(owner, master)
+
+        result = owner.run("mark_credit_reviewed", customer_id=master,
+                           reason="límite revisado tras la fusión")
+        assert result.success, result.message
+        assert self._ALERT not in self._alerts(owner, master)
+        row = conn.execute(
+            "SELECT actor_user_id, after_json, created_at FROM customer_credit_audit_log"
+            " WHERE customer_id=? AND action='CUSTOMER_CREDIT_MARKED_REVIEWED'",
+            (master,)).fetchone()
+        assert row is not None and row[0] and row[2]
+        assert Decimal(json.loads(row[1])["credit_limit"]) == Decimal("2000")
+
+    def test_it_also_clears_the_periodic_review_mark(self, conn):
+        owner, _ = presenter_for(conn, "system_owner")
+        customer = new_customer(owner, "Abarrotes Norte")
+        _credit_profile(conn, customer)
+        conn.execute("UPDATE customer_credit_profiles SET review_at='2026-01-01T00:00:00+00:00'"
+                     " WHERE customer_id=?", (customer,))
+        conn.commit()
+        assert self._ALERT in self._alerts(owner, customer)
+        assert owner.run("mark_credit_reviewed", customer_id=customer, reason="ok").success
+        assert self._ALERT not in self._alerts(owner, customer)
+
+    def test_without_permission_it_is_refused(self, conn):
+        owner, _ = presenter_for(conn, "system_owner")
+        cashier, _ = presenter_for(conn, "cajero")
+        customer = new_customer(owner, "Cremería Este")
+        _credit_profile(conn, customer)
+        conn.execute("UPDATE customer_credit_profiles SET review_at='2026-01-01T00:00:00+00:00'"
+                     " WHERE customer_id=?", (customer,))
+        conn.commit()
+        result = cashier.run("mark_credit_reviewed", customer_id=customer, reason="ok")
+        assert not result.success
+        assert result.error_code == "PERMISSION_DENIED", result.message
+        assert conn.execute("SELECT review_at FROM customer_credit_profiles WHERE customer_id=?",
+                            (customer,)).fetchone()[0] is not None

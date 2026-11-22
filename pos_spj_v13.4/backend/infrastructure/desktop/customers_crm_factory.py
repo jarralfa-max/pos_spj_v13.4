@@ -154,6 +154,7 @@ _COMMANDS: dict[str, tuple[str, str, str]] = {
     # ── crédito ──────────────────────────────────────────────────────────────
     "request_credit": ("customer_credit.use_cases.customer_credit_use_cases", "RequestCustomerCreditUseCase", "customer"),
     "review_credit": ("customer_credit.use_cases.customer_credit_use_cases", "ReviewCustomerCreditUseCase", "customer"),
+    "mark_credit_reviewed": ("customer_credit.use_cases.customer_credit_use_cases", "MarkCustomerCreditReviewedUseCase", "customer"),
     "approve_credit": ("customer_credit.use_cases.customer_credit_use_cases", "ApproveCustomerCreditUseCase", "customer"),
     "reject_credit": ("customer_credit.use_cases.customer_credit_use_cases", "RejectCustomerCreditUseCase", "customer"),
     "update_credit_limit": ("customer_credit.use_cases.customer_credit_use_cases", "UpdateCustomerCreditLimitUseCase", "customer"),
