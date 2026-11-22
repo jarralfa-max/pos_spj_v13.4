@@ -35,6 +35,10 @@ from datetime import datetime, timedelta, timezone
 
 from backend.domain.orders_delivery.policies.notification_policy import (
     NOTICE_FAILED_ALERT_TYPE,
+    BranchNotificationSettings,
+)
+from backend.infrastructure.db.repositories.orders_delivery.settings_repository import (
+    OrdersDeliverySettingsRepository,
 )
 from backend.infrastructure.integrations.orders_delivery_internal_notifier import (
     OrdersDeliveryInternalNotifier,
@@ -47,6 +51,9 @@ from backend.shared.ids import new_uuid
 logger = logging.getLogger("spj.orders_delivery.notice_outbox")
 
 SOURCE = "orders_delivery"
+#: `OrdersDeliveryPermissions.ALERTS_VIEW`; repetido aquí para que la
+#: infraestructura no dependa de la capa de aplicación.
+ALERTS_VIEW_PERMISSION = "DELIVERY.alertas.ver"
 
 
 def _now() -> datetime:
@@ -162,9 +169,15 @@ class OrdersDeliveryNoticeOutbox:
         return enviado
 
     def _alert_branch(self, datos: dict, error: str) -> None:
+        """Destinatarios por permiso en la sucursal, y apagable por sucursal (SDLC-ORD-011)."""
+        branch_id = str(datos.get("branch_id") or "")
+        ajustes = BranchNotificationSettings.from_values(
+            lambda key: OrdersDeliverySettingsRepository(self._conn).get(branch_id, key))
+        if not ajustes.alert_enabled(NOTICE_FAILED_ALERT_TYPE):
+            return
         folio = datos.get("order_number") or datos.get("order_id") or ""
-        self._notifier_factory(self._conn).notify_roles(
-            roles=("admin", "gerente"), branch_id=str(datos.get("branch_id") or ""),
+        self._notifier_factory(self._conn).notify_permission_holders(
+            permission=ALERTS_VIEW_PERMISSION, branch_id=branch_id,
             tipo=NOTICE_FAILED_ALERT_TYPE,
             titulo=f"Aviso al cliente no entregado — pedido {folio}",
             cuerpo=f"{datos.get('body', '')} ({error})",

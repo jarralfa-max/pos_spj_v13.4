@@ -85,6 +85,7 @@ AUDIT_ACTION_LABELS: dict[str, str] = {
     "DELIVERY_ZONE_ACTIVATED": "Zona activada", "DELIVERY_ZONE_DEACTIVATED": "Zona desactivada",
     "DELIVERY_PIN_THRESHOLD_UPDATED": "Monto de PIN de entrega cambiado",
     "DELIVERY_PIN_ISSUED": "PIN de entrega emitido",
+    "DELIVERY_NOTIFICATION_SETTINGS_UPDATED": "Avisos de la sucursal cambiados",
 }
 
 AUDIT_ENTITY_LABELS: dict[str, str] = {

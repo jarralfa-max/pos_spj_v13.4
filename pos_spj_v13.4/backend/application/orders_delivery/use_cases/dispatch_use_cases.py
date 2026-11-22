@@ -16,6 +16,7 @@ from backend.application.orders_delivery.result import OrderResult, fail_from_do
 from backend.application.orders_delivery.audit import OrdersDeliveryAuditActions
 from backend.application.orders_delivery.use_cases._base import _OrdersDeliveryBaseUseCase
 from backend.application.orders_delivery.use_cases.delivery_settings_use_cases import (
+    delivery_notification_settings,
     delivery_pin_threshold,
 )
 from backend.domain.orders_delivery.delivery_job import DeliveryAttempt
@@ -58,11 +59,13 @@ logger = logging.getLogger("spj.orders_delivery.dispatch")
 
 
 def _queue_customer_notice(outbox: OrdersDeliveryNoticeOutbox, order, event_name: str,
-                           operation_id: str, *, delivery_pin: str | None = None):
+                           operation_id: str, *, delivery_pin: str | None = None,
+                           settings=None):
     """El aviso queda en `whatsapp_outbox` en la transacción del hecho
-    (SDLC-ORD-006). Antes era una sola llamada: si fallaba, se perdía."""
+    (SDLC-ORD-006). Antes era una sola llamada: si fallaba, se perdía.
+    `settings`: ajustes de avisos de la sucursal (SDLC-ORD-011)."""
     message = DeliveryNotificationPolicy.customer_message(
-        event_name, order_number=order.order_number or order.id)
+        event_name, settings, order_number=order.order_number or order.id)
     if message is None:
         return None
     if delivery_pin:
@@ -115,10 +118,13 @@ class DispatchDeliveryJobUseCase(_OrdersDeliveryBaseUseCase):
                 uow.rollback()
                 return fail_from_domain_error(exc, operation_id=operation_id)
             # SDLC-ORD-007: PIN de 4 dígitos si el pedido supera el umbral de la
-            # sucursal. Sólo se emite si hay a quién mandarlo: sin teléfono el
+            # sucursal. Sólo se emite si hay a quién mandarlo: sin teléfono, o con
+            # el aviso de despacho apagado en la sucursal (SDLC-ORD-011), el
             # cliente nunca lo recibiría y la entrega no podría cerrarse.
+            ajustes = delivery_notification_settings(uow.settings, job.branch_id)
             pin = None
-            if (order.contact_phone or "").strip() and DeliveryPinPolicy.requires_pin(
+            if (order.contact_phone or "").strip() and ajustes.customer_enabled(
+                    DeliveryEvents.DISPATCHED) and DeliveryPinPolicy.requires_pin(
                     order.totals.grand_total, delivery_pin_threshold(uow.settings, job.branch_id)):
                 pin = f"{secrets.randbelow(10 ** PIN_LENGTH):0{PIN_LENGTH}d}"
                 job.issue_delivery_pin(pin)
@@ -134,7 +140,7 @@ class DispatchDeliveryJobUseCase(_OrdersDeliveryBaseUseCase):
                     operation_id=operation_id, order_total=str(order.totals.grand_total))
             avisos = OrdersDeliveryNoticeOutbox(connection, whatsapp=self._whatsapp)
             aviso = _queue_customer_notice(avisos, order, DeliveryEvents.DISPATCHED,
-                                           operation_id, delivery_pin=pin)
+                                           operation_id, delivery_pin=pin, settings=ajustes)
 
         notification_sent = avisos.deliver(aviso)
         return OrderResult.ok(
@@ -265,12 +271,17 @@ class RecordDeliveryAttemptUseCase(_OrdersDeliveryBaseUseCase):
                 uow, event_name, entity_id=job.id, operation_id=operation_id,
                 branch_id=job.branch_id, actor_user_id=actor_user_id)
             avisos = OrdersDeliveryNoticeOutbox(connection, whatsapp=self._whatsapp)
-            aviso = _queue_customer_notice(avisos, order, event_name, operation_id)
-            if not successful and DeliveryNotificationPolicy.requires_internal_alert(event_name):
+            ajustes = delivery_notification_settings(uow.settings, job.branch_id)
+            aviso = _queue_customer_notice(avisos, order, event_name, operation_id,
+                                           settings=ajustes)
+            if (not successful and DeliveryNotificationPolicy.requires_internal_alert(event_name)
+                    and ajustes.alert_enabled(DELIVERY_FAILED_ALERT_TYPE)):
                 # En la misma transacción que el intento (SDLC-ORD-006): la alerta
                 # es una fila de la bandeja, no una llamada que pueda perderse.
-                self._internal_notifier_factory(connection).notify_roles(
-                    roles=("admin", "gerente"), branch_id=job.branch_id,
+                # Destinatarios: quien tenga DELIVERY.alertas.ver en la sucursal
+                # (SDLC-ORD-011), ya no el texto de rol.
+                self._internal_notifier_factory(connection).notify_permission_holders(
+                    permission=OrdersDeliveryPermissions.ALERTS_VIEW, branch_id=job.branch_id,
                     tipo=DELIVERY_FAILED_ALERT_TYPE,
                     titulo=f"Entrega fallida — pedido {order.order_number or order.id}",
                     cuerpo=failure_reason or "Sin motivo especificado",
