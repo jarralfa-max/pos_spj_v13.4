@@ -26,7 +26,12 @@ de intents aprobados (sin spec/plan). Fecha: 2026-11-19.
 - Prueba: `tests/ui/shell/test_notification_deep_link.py` (6; fallaban las 6 antes).
 - Estado: LISTO. Límite: si el registro no está en la primera página de resultados (50) o cambió de bandeja, se abre la página sin selección. Avisos del microservicio: SDLC-WA-005.
 
-## SDLC-ORD-011 — BLOQUEADO
+## SDLC-ORD-011 — en curso (desbloqueado 2026-11-21)
+
+- Hecho (`cc632304`): ajustes por sucursal en el dominio y el caso de uso, alertas por `DELIVERY.alertas.ver` en la sucursal, migración 423. Prueba: `tests/integration/orders_delivery/test_notification_settings_by_branch.py` (10; fallaba al recolectar). Se ajustó `test_orders_delivery_notice_retry.py::test_agotado_queda_visible_para_la_sucursal`, que fijaba el destinatario por texto de rol.
+- Falta: la pantalla en Pedidos → Configuración y las suites.
+
+### Bloqueo original (respondido)
 
 - Sigue vigente: `notification_policy.py:10-27,38-41` (plantillas y eventos fijos), `dispatch_use_cases.py` (`notify_roles(roles=("admin", "gerente"))` en la entrega fallida) y también `orders_delivery_notice_outbox.py` `_alert_branch` (mismos roles fijos para el aviso al cliente agotado).
 - Causa: la pregunta del intent («¿El negocio necesita ajustar los avisos de Pedidos por sucursal?») no tiene respuesta (BACKLOG, preguntas abiertas de Pedidos). La parte común a las dos ramas (roles fijos → permiso) tampoco se puede hacer sin suponer: el intent pide «alinear con SDLC-INV-008», pero INV-008 decidió «responsables por almacén», no un permiso, y no hay decisión sobre qué permiso de Pedidos define al destinatario.
