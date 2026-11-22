@@ -72,6 +72,11 @@ de intents aprobados (sin spec/plan). Fecha: 2026-11-18.
 - Pruebas de esta ronda: las guardias de esquema, conexión cruda, imports raíz y ratchet de UI; `test_standalone_migrations_registered` y las 7 de texto del motor; `tests/unit/central_pg/test_postgres_lane_contract.py`; `tests/unit/bootstrap` (271 passed, 1 failed); `test_update_preserves_station` (20 en total con la guardia); y `test_permissions_audit_968e0bc`.
 - La falla de `tests/unit/bootstrap` es preexistente y de entorno: `test_application_paths_step_creates_directories` falla porque el worktree nuevo no tiene `data/`.
 - Otra falla preexistente de entorno: `test_uuid_schema_migration` (3) falla con `NamedTemporaryFile` en Windows, «unable to open database file».
+- **Verificación 2026-11-21 (worktree `lote-18b`)**
+  - `test_no_forbidden_root_namespace_imports`, `test_no_schema_changes_outside_migrations`, `test_known_failures_only_shrink` y `test_standalone_migrations_registered`: 7 passed en 270 s.
+  - Motor completo sobre base temporal: desde cero y re-ejecutado dan el mismo sha256 `083e578e…` (346 versiones, 1683 objetos). Una base migrada con el motor de la base `a6ae261a` (344 versiones, 1679 objetos) termina igual tras correr el motor nuevo.
+  - Suites pendientes de CORE-003: `tests/unit/hr` 23, `tests/integration/hr` 142, `tests/unit/suppliers` 28, `tests/integration/suppliers` 121 y `tests/unit/configuracion` 194, todas en verde. Además: `tests/integration/configuracion` por archivo, 33 archivos y 351 pruebas en verde. `test_every_configuracion_page_opens.py`, que arma `build_configuracion_view` con la fábrica nueva, pasó el tope de 120 s en la corrida por archivo; vuelto a correr solo dio 27 passed (es lenta, no está colgada). También en verde `test_hr_module_migration` 4, `test_configuracion_ui_guardrails` 9, `test_configuracion_use_cases_are_authorized` 4 y `test_hr_architecture` 7.
+  - `python -m compileall -q backend frontend`: sin errores (rc 0).
 
 ## Líneas borradas de `tests/known_failures.txt` (9)
 
