@@ -162,3 +162,13 @@ Migraciones: **396** (`396_losses_approval_threshold`, sólo catálogo gobernado
 - **Resto de supuestos** (sobrante 1150/5120; costo vigente y `6f4ab517`; 5 % contra existencia; sucursal con
   despiece = un almacén de producción; resolvedor por lote o mayor existencia; compra sin almacén → único de
   compras o falla) → «todo lo demás ok». Sin cambios de código.
+
+### Resultados tras las decisiones 2026-11-20
+
+- integration/transfers: 78 passed (la corrida se quedó en pausa ~24 h por la máquina; terminó verde). La
+  caracterización `test_the_screen_path_drops_...` se ajustó en `bfdc072b`: el renglón sin peso de origen con
+  peso de destino ahora se rechaza.
+- unit/transfers + unit/losses + `test_sdlc_loss001_approval_flow.py`: 115 passed.
+- `test_permissions_audit_968e0bc.py`, `test_losses_permissions_are_granular.py`,
+  `test_profiles_and_schema_gate.py`: 47 passed; `test_standalone_migrations_registered.py`: verde.
+- No re-corridos en esta ronda: integration/losses completa, `tests/architecture` completo.
