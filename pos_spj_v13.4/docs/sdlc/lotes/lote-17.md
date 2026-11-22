@@ -136,6 +136,12 @@ Presentador resuelve por permiso; sin resolvedor, vacío. Prueba: `tests/unit/as
 2. **ASSET-007 — un permiso que llega sólo por un rol asignado a una región no cuenta; debe estar en el rol principal
    → «Sí».** Sin código: es el comportamiento implementado en `969af106`.
 
+### Resultados 2026-11-22 (worktree `lote-17c`)
+
+- Activos (unit, 4 integraciones, guardias `test_asset*`), `test_standalone_migrations_registered.py` y guardias
+  `*permission*`/`*role*` de `tests/architecture`: 416 passed, 2 skipped, 2 xfailed (conocidos).
+- `tests/unit/security tests/integration/security`: 352 passed.
+
 ### Decisiones a confirmar (vigentes)
 
 - ASSET-006: la tabla rol → alcance → permisos de arriba es una deducción a partir de los nombres de §82 y de la
