@@ -606,10 +606,14 @@ def test_deferred_debt_tables_are_born_clean_uuid_identity():
     migrator.up(conn)
     conn.commit()
 
-    for table in ("assets", "asset_maintenance", "fixed_assets",
-                  "depreciacion_acumulada"):
-        cols = {r[1]: (r[2].upper(), r[5]) for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
-        assert cols["id"] == ("TEXT", 1), f"{table}.id must be TEXT PRIMARY KEY"
+    cols = {r[1]: (r[2].upper(), r[5]) for r in conn.execute("PRAGMA table_info(fixed_assets)").fetchall()}
+    assert cols["id"] == ("TEXT", 1), "fixed_assets.id must be TEXT PRIMARY KEY"
+    # SDLC-ASSET-004: assets / asset_maintenance / depreciacion_acumulada no
+    # tenían lector ni escritor; la 414 las retira de toda base nueva.
+    for gone in ("assets", "asset_maintenance", "depreciacion_acumulada"):
+        assert conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name=?", (gone,)
+        ).fetchone() is None, f"{gone} debe desaparecer (414)"
 
     # FASE 20: fixed_assets pertenece al bounded context financiero (117);
     # las tablas de traza 083 (asset_depreciation_entries, maintenance_records,
@@ -937,17 +941,13 @@ def test_activos_tables_are_born_clean_uuid_identity():
     migrator.up(conn)
     conn.commit()
 
-    act = {r[1]: (r[2].upper(), r[5]) for r in conn.execute("PRAGMA table_info(activos)").fetchall()}
-    assert act["id"] == ("TEXT", 1)
-    assert act["responsable_id"][0] == "TEXT"
-
-    man = {r[1]: (r[2].upper(), r[5]) for r in conn.execute("PRAGMA table_info(mantenimientos)").fetchall()}
-    assert man["id"] == ("TEXT", 1)
-    assert man["activo_id"][0] == "TEXT"
-
-    dep = {r[1]: (r[2].upper(), r[5]) for r in conn.execute("PRAGMA table_info(depreciacion_acumulada)").fetchall()}
-    assert dep["id"] == ("TEXT", 1)
-    assert dep["activo_id"][0] == "TEXT"
+    # SDLC-ASSET-004: estas tablas legacy no tienen lector ni escritor; la 414
+    # las retira de toda base nueva (en una base existente sólo si están
+    # vacías: con filas esperan a migrarse al EAM, SDLC-ASSET-010).
+    for gone in ("activos", "mantenimientos", "depreciacion_acumulada"):
+        assert conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name=?", (gone,)
+        ).fetchone() is None, f"{gone} debe desaparecer (414)"
 
 
     # Los escritores legacy que esta prueba leía para comprobar que acuñaban

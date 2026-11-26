@@ -45,7 +45,7 @@ class TestAssetsPresenterWorkOrders:
 
     def test_work_orders_delegates_to_query_service(self):
         class _FakeWOService:
-            def list_all_open(self, *, branch_id):
+            def list_all_open(self, *, branch_id, scope=None):
                 assert branch_id == "br-1"
                 return [_wo("1", "REQUESTED")]
 
@@ -59,7 +59,7 @@ class TestAssetsPresenterWorkOrders:
 class TestWorkOrdersBoardPage:
     def test_reload_groups_by_status(self, app):
         class _FakeWOService:
-            def list_all_open(self, *, branch_id):
+            def list_all_open(self, *, branch_id, scope=None):
                 return [_wo("1", "REQUESTED"), _wo("2", "IN_PROGRESS"), _wo("3", "REQUESTED")]
 
         presenter = AssetsPresenter(
@@ -73,7 +73,7 @@ class TestWorkOrdersBoardPage:
 
     def test_reload_shows_empty_state(self, app):
         class _EmptyWOService:
-            def list_all_open(self, *, branch_id):
+            def list_all_open(self, *, branch_id, scope=None):
                 return []
 
         presenter = AssetsPresenter(
@@ -84,7 +84,7 @@ class TestWorkOrdersBoardPage:
 
     def test_reload_shows_error_state_on_exception(self, app):
         class _BrokenWOService:
-            def list_all_open(self, *, branch_id):
+            def list_all_open(self, *, branch_id, scope=None):
                 raise RuntimeError("boom")
 
         presenter = AssetsPresenter(
@@ -98,7 +98,7 @@ class TestWorkOrdersBoardPage:
 class TestMaintenanceAgendaPage:
     def test_reload_sorts_by_scheduled_date(self, app):
         class _FakeWOService:
-            def list_all_open(self, *, branch_id):
+            def list_all_open(self, *, branch_id, scope=None):
                 return [
                     _wo("1", "SCHEDULED", scheduled_at="2026-09-20"),
                     _wo("2", "SCHEDULED", scheduled_at="2026-09-05"),
@@ -114,7 +114,7 @@ class TestMaintenanceAgendaPage:
 
     def test_reload_shows_empty_state_when_nothing_scheduled(self, app):
         class _EmptyWOService:
-            def list_all_open(self, *, branch_id):
+            def list_all_open(self, *, branch_id, scope=None):
                 return []
 
         presenter = AssetsPresenter(

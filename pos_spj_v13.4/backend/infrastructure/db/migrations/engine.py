@@ -68,7 +68,6 @@ MIGRATIONS = [
     _Migration("057",  "migrations.standalone.057_loyalty_ledger_unificado"),
     _Migration("058",  "migrations.standalone.058_scan_event_log"),
     _Migration("059",  "migrations.standalone.059_plan_cuentas"),
-    _Migration("060",  "migrations.standalone.060_depreciacion_acumulada"),
     _Migration("061",  "migrations.standalone.061_fix_finanzas_schema"),
     _Migration("062",  "migrations.standalone.062_bi_analytics_tables"),
     _Migration("063",  "migrations.standalone.063_audit_log_table"),
@@ -378,6 +377,9 @@ MIGRATIONS = [
     _Migration("402",  "migrations.standalone.402_drop_cuentas_por_cobrar"),
     _Migration("407",  "migrations.standalone.407_session_idle_lock"),
     _Migration("411",  "migrations.standalone.411_retire_whatsapp_numeros"),
+    _Migration("414",  "migrations.standalone.414_retire_legacy_asset_tables"),
+    _Migration("415",  "migrations.standalone.415_seed_asset_granular_permissions"),
+    _Migration("416",  "migrations.standalone.416_seed_asset_roles"),
     _Migration("419",  "migrations.standalone.419_bi_settings_and_alert_persistence"),
     _Migration("420",  "migrations.standalone.420_hr_supplier_schema_from_migrations"),
 ]

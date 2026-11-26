@@ -3048,6 +3048,8 @@ lotes/movimientos_lote con `id` UUIDv7 (sin columna `uuid` ni randomblob);
   financial_event_log, cuentas_por_cobrar, accounts_payable/receivable,
   treasury_capital/ledger/gastos_fijos, pagos_cobros, treasury_movements,
   production_cost_ledger, growth_ledger, activos_depreciacion.
+  *Corrección 2026-11-18 (SDLC-ASSET-004):* `activos_depreciacion` ya no tiene
+  escritor vivo (se fue con el legacy de Activos); m000 ya no la crea y la 414 la retira.
 - El DDL vive en `backend/infrastructure/db/schema/finance_schema.py`; la
   migración es el único punto de ejecución.
 
@@ -5835,3 +5837,45 @@ Se agrega `backend/domain/payments` con `PaymentIntent`, catálogos de canal/mé
 - Sólo agrega filas. Idempotente. Probada sobre una base temporal (`make_db()`), nunca sobre un `.db` real.
 - Reversa: borrar las filas `CONFIGURACION`/`sesion.editar` de `rol_permisos`, la definición
   `security.session.idle_lock_minutes` (y sus valores) y la versión 407 de `schema_migrations`.
+
+### 414 — retiro de las tablas legacy de activos (2026-11-18/20, SDLC-ASSET-004)
+
+- `activos`, `mantenimientos`, `assets`, `asset_maintenance`, `activos_depreciacion` y
+  `depreciacion_acumulada`: sin lector ni escritor, montos en REAL, compiten con
+  `fixed_assets` y el EAM.
+- Medición sobre una copia de la base real (2026-11-18): 0 filas en las seis.
+- Decisión del responsable (2026-11-20): «Sí, elimina todo lo que sea legacy».
+  - m000 ya no las crea (`_create_activos` y el bloque `activos_depreciacion` se borraron);
+    la 060 (`depreciacion_acumulada`) se borró del disco y del motor, con sus pruebas.
+  - La 414 borra las seis en bases existentes. Si alguna tiene filas, FALLA con la lista
+    (tabla y filas) y no borra ninguna: nunca se conservan en silencio.
+  - Sustituye la regla del 2026-11-18 (borrar las vacías y conservar las que tuvieran filas).
+- Guardias: `tests/architecture/test_assets_guardrails_are_not_vacuous.py` impide que el
+  código fuera de `migrations/` las use y que una migración o esquema las vuelva a crear.
+- `_cutover_spec_generated.py` aún las nombra; el corte UUID omite las tablas que no existen
+  y el archivo se regenera con su herramienta, no a mano.
+- Reversa: no hay; no tenían lector, escritor ni datos.
+
+### 415 — permisos granulares de Activos (2026-11-18, SDLC-ASSET-006)
+
+- Los 83 `ACTIVOS.*` eran otorgables (catálogo) pero no otorgados: 0 filas en `rol_permisos`.
+- Decisión del responsable (2026-11-02): «igual que Finanzas». Como la 333, siembra todos los
+  códigos sólo en `system_owner` y `admin`; no crea los roles de §82 ni abre el módulo a otros
+  roles (se decide en Configuración → Seguridad → Permisos).
+- Los códigos se leen de `backend/application/assets/permissions.py` al correr (no lista congelada).
+- Probada en memoria y sobre una copia de la base real: `admin` 83, `system_owner` 83, mismos
+  titulares que FINANZAS.
+- Reversa: `DELETE FROM rol_permisos WHERE upper(modulo)='ACTIVOS'` y borrar la versión 415.
+
+### 416 — roles de Activos de §82 (2026-11-21, SDLC-ASSET-006)
+
+- Decisión del responsable (2026-11-21): «Sigue el estándar de permisos, misma lógica que Finanzas».
+- Crea 11 roles de datos (`asset_viewer`, `asset_operator`, `asset_custodian`, `asset_technician`,
+  `asset_maintenance_supervisor`, `asset_manager`, `asset_physical_auditor`, `asset_disposal_approver`,
+  `asset_data_steward`, `asset_auditor`, `asset_administrator`) y siembra sus `ACTIVOS.*` (matriz
+  congelada en la migración; tabla en `docs/sdlc/lotes/lote-17.md`).
+- Un permiso de alcance por rol (`ver.propios`/`ver.sucursal`/`ver.empresa`); segregación de §84 entre
+  roles; el administrador lleva los 83, como `admin`.
+- Un rol con el mismo nombre se reutiliza. Idempotente.
+- Probada en memoria y sobre una copia de la base real (con 414 y 415 en la misma corrida).
+- Reversa: borrar los `rol_permisos` de esos roles, los roles sin usuarios y la versión 416.

@@ -45,7 +45,7 @@ def _asset_summary(asset_id="a1", name="Refrigerador", status=AssetStatus.AVAILA
 class TestAssetsOverviewPage:
     def test_reload_renders_kpis_from_presenter(self, app):
         class _FakeDashboard:
-            def kpis(self, *, branch_id):
+            def kpis(self, *, branch_id, scope=None):
                 return AssetDashboardKPIsDTO(10, 6, 2, 1, 1)
 
         presenter = AssetsPresenter(
@@ -56,7 +56,7 @@ class TestAssetsOverviewPage:
 
     def test_reload_shows_error_state_on_exception(self, app):
         class _BrokenDashboard:
-            def kpis(self, *, branch_id):
+            def kpis(self, *, branch_id, scope=None):
                 raise RuntimeError("boom")
 
         presenter = AssetsPresenter(
@@ -70,7 +70,7 @@ class TestAssetsOverviewPage:
 class TestAssetsDirectoryPage:
     def test_reload_populates_table(self, app):
         class _FakeDirectory:
-            def list_by_branch(self, branch_id):
+            def list_by_branch(self, branch_id, *, scope=None):
                 return [_asset_summary()]
 
         presenter = AssetsPresenter(
@@ -82,7 +82,7 @@ class TestAssetsDirectoryPage:
 
     def test_reload_shows_empty_state_when_no_results(self, app):
         class _EmptyDirectory:
-            def list_by_branch(self, branch_id):
+            def list_by_branch(self, branch_id, *, scope=None):
                 return []
 
         presenter = AssetsPresenter(
@@ -93,7 +93,7 @@ class TestAssetsDirectoryPage:
 
     def test_double_click_emits_entity_selected(self, app, qtbot=None):
         class _FakeDirectory:
-            def list_by_branch(self, branch_id):
+            def list_by_branch(self, branch_id, *, scope=None):
                 return [_asset_summary(asset_id="a42")]
 
         presenter = AssetsPresenter(
@@ -110,7 +110,7 @@ class TestAssetsDirectoryPage:
 class TestAssetDetailPage:
     def test_show_asset_renders_detail(self, app):
         class _FakeDetail:
-            def get(self, asset_id):
+            def get(self, asset_id, *, scope=None):
                 return AssetDetailDTO(
                     asset=_asset_summary(asset_id=asset_id), description="",
                     manufacturer="Marca X", model="M-100", serial_number="SN-1",
@@ -131,7 +131,7 @@ class TestAssetDetailPage:
 
     def test_unknown_asset_shows_empty_state(self, app):
         class _FakeDetail:
-            def get(self, asset_id):
+            def get(self, asset_id, *, scope=None):
                 return None
 
         presenter = AssetsPresenter(
@@ -151,11 +151,11 @@ class TestAssetsWorkspace:
 
     def test_directory_selection_opens_detail(self, app):
         class _FakeDirectory:
-            def list_by_branch(self, branch_id):
+            def list_by_branch(self, branch_id, *, scope=None):
                 return [_asset_summary(asset_id="a7")]
 
         class _FakeDetail:
-            def get(self, asset_id):
+            def get(self, asset_id, *, scope=None):
                 return AssetDetailDTO(
                     asset=_asset_summary(asset_id=asset_id), description="",
                     manufacturer="", model="", serial_number=None,

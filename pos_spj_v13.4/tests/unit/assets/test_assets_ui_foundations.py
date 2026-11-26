@@ -74,7 +74,7 @@ class TestAssetsPresenter:
 
     def test_dashboard_delegates_to_query_service(self):
         class _FakeDashboard:
-            def kpis(self, *, branch_id):
+            def kpis(self, *, branch_id, scope=None):
                 assert branch_id == "br-1"
                 return AssetDashboardKPIsDTO(5, 3, 1, 1, 0)
 
@@ -97,7 +97,7 @@ class TestAssetsPresenter:
         ]
 
         class _FakeDirectory:
-            def list_by_branch(self, branch_id):
+            def list_by_branch(self, branch_id, *, scope=None):
                 return items
 
         presenter = AssetsPresenter(

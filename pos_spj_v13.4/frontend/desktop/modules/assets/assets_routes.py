@@ -17,6 +17,7 @@ own module.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from frontend.desktop.components.icons import Icons
@@ -178,13 +179,18 @@ ASSET_ROUTES: tuple[AssetRoute, ...] = (
 )
 
 
-def visible_routes(capabilities: AssetsCapabilities) -> tuple[AssetRoute, ...]:
-    """Return routes authorized by UI capabilities, not raw route permissions."""
+def visible_routes(capabilities: AssetsCapabilities,
+                   can: Callable[[str], bool] | None = None) -> tuple[AssetRoute, ...]:
+    """Rutas visibles: el grupo debe estar habilitado y, si se da ``can``, el
+    usuario debe tener el permiso PROPIO de la ruta (SDLC-ASSET-005: antes
+    bastaba el del grupo y, con sólo ``ACTIVOS.ver``, se veía «Alta de activo»).
+    Mismo contrato que ``customers_crm_routes.visible_routes``."""
     if not capabilities.module_view:
         return ()
     return tuple(
         route for route in ASSET_ROUTES
-        if bool(getattr(capabilities, route.capability, False)))
+        if bool(getattr(capabilities, route.capability, False))
+        and (can is None or can(route.required_permission)))
 
 
 def grouped_routes(
