@@ -72,13 +72,17 @@ SCHEMA_CHANGES_OUTSIDE_MIGRATIONS_ALLOWLIST = {
     'pos_spj_v13.4/backend/infrastructure/db/schema/meat_processing_schema.py': 34,
     'pos_spj_v13.4/backend/infrastructure/db/schema/notifications_schema.py': 3,
     'pos_spj_v13.4/backend/infrastructure/db/schema/offline_schema.py': 2,
-    'pos_spj_v13.4/backend/infrastructure/db/schema/orders_delivery_schema.py': 15,
+    # +2 (SDLC-ORD-007, lote 19): delivery_driver_locations y orders_delivery_settings,
+    # ejecutados sólo por la migración 422. Integración ronda 2.
+    'pos_spj_v13.4/backend/infrastructure/db/schema/orders_delivery_schema.py': 17,
     'pos_spj_v13.4/backend/infrastructure/db/schema/pricing_schema.py': 9,
     'pos_spj_v13.4/backend/infrastructure/db/schema/procurement_schema.py': 39,
     'pos_spj_v13.4/backend/infrastructure/db/schema/products_schema.py': 54,
     'pos_spj_v13.4/backend/infrastructure/db/schema/quality_schema.py': 2,
     'pos_spj_v13.4/backend/infrastructure/db/schema/quotes_schema.py': 4,
-    'pos_spj_v13.4/backend/infrastructure/db/schema/sales_schema.py': 9,
+    # +2 (SDLC-ARQ-IDEM-002/003, lote 12): sales_processed_operations y la nota de
+    # columnas tardías; ejecutados sólo por las migraciones 356/400/401. Integración ronda 2.
+    'pos_spj_v13.4/backend/infrastructure/db/schema/sales_schema.py': 11,
     'pos_spj_v13.4/backend/infrastructure/db/schema/settings_schema.py': 5,
     'pos_spj_v13.4/backend/infrastructure/db/schema/software_updates_schema.py': 2,
     'pos_spj_v13.4/backend/infrastructure/db/schema/supplier_schema.py': 16,
