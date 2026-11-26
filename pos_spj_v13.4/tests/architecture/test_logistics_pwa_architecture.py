@@ -46,7 +46,8 @@ def test_offline_commands_carry_identity_and_conflicts_are_user_resolvable():
 def test_photo_evidence_is_linked_by_registered_migration():
     migration = ROOT / "migrations/standalone/173_logistics_shipment_photos.py"
     assert migration.exists() and "logistics_shipment_photos" in migration.read_text()
-    engine = (ROOT / "migrations/engine.py").read_text()
+    # SDLC-CORE-008: el registro vive en el motor de backend; migrations/engine.py es shim.
+    engine = (ROOT / "backend/infrastructure/db/migrations/engine.py").read_text()
     assert '"173",  "migrations.standalone.173_logistics_shipment_photos"' in engine
 
 

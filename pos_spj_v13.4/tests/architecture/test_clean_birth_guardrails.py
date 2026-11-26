@@ -1077,6 +1077,10 @@ DDL_ALLOWLIST = {
     # Herramienta excepcional de conservación de datos (producción); NO es el
     # flujo normal de desarrollo. Reescribe tablas por diseño.
     "backend/infrastructure/db/uuid_cutover.py",
+    # Motor de migraciones (SDLC-CORE-008, decisión del responsable 2026-11-20):
+    # se mudó desde `migrations/engine.py`; su único DDL es la tabla de control
+    # `schema_migrations`. Es código de migración, no un servicio.
+    "backend/infrastructure/db/migrations/engine.py",
     # Bootstrap centralizado aprobado: espejo del esquema canónico para
     # conexiones nuevas (invoca migraciones, no define entidades propias).
     # Migrador de esquema delivery: infra de schema (pendiente de fusión a
