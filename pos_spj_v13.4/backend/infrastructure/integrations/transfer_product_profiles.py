@@ -17,6 +17,8 @@ from __future__ import annotations
 import sqlite3
 from decimal import Decimal
 
+from backend.shared.ids import derived_uuidv7
+
 from backend.application.transfers.integrations.product_profiles import (
     CanonicalProductTransferProfileQueryService,
     ProductQualityTransferRules,
@@ -97,6 +99,6 @@ class InventoryHoldQualityGateway:
         with InventoryUnitOfWork(self._conn, owns_transaction=False) as uow:
             uow.audit.record(entity_type="TRANSFER_RECEIPT", entity_id=receipt_id,
                              action="HELD_FOR_INSPECTION", user_id=None,
-                             operation_id=f"{operation_id}:{transfer_line_id}",
+                             operation_id=derived_uuidv7(operation_id, str(transfer_line_id)),
                              reason=reason or "Perfil del producto", product_id=product_id,
                              lot_id=lot_id)

@@ -130,7 +130,7 @@ def default_cost_reader(connection):
 
 def _finance_operation_id(adjustment_id: str) -> str:
     """Una sola solicitud contable por ajuste: el reverso la encuentra por aquí."""
-    return f"{adjustment_id}:finance"
+    return derived_uuidv7(adjustment_id, "finance")
 
 
 def valuate_adjustment(adjustment, cost_reader) -> dict | None:
