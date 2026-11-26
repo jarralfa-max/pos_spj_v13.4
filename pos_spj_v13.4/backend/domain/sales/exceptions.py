@@ -196,6 +196,17 @@ class PricingUnavailableError(SalesDomainError):
     sólo podía nacer de un precio sin capturar: el carrito no la acepta."""
 
 
+class SaleConcurrentModificationError(SalesDomainError):
+    """Otra sesión guardó la venta después de que ésta la leyó (SDLC-ARQ-IDEM-004):
+    se recarga y se repite, nunca se pisa en silencio."""
+
+
+class PricingEngineFailedError(SalesDomainError):
+    """Precios no respondió (SDLC-SALES-001): distinto de "sin precio
+    configurado". La línea no se cobra al precio de catálogo en silencio:
+    sólo con la autorización de otro usuario con `POS.precio.sobrescribir`."""
+
+
 class ProductNotSellableError(SalesDomainError):
     """El catálogo marca el producto como no vendible (§64)."""
 

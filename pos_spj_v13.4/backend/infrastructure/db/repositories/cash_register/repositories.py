@@ -327,7 +327,12 @@ class CashSettlementRepository(_Repository):
         cursor = self.execute(
             "SELECT a.payment_record_id, a.method_type, a.amount, a.external_reference"
             " FROM payment_allocations a JOIN payment_records p ON p.id=a.payment_record_id"
-            " WHERE p.shift_id=? AND p.status='CONFIRMED' ORDER BY a.created_at, a.id",
+            # SDLC-ARQ-IDEM-003, decisión del responsable 2026-11-16: el corte deja
+            # fuera los cobros ELECTRÓNICOS de una venta reversada. El efectivo se
+            # queda: su reverso vive en el ledger y el esperado lo resta de ahí.
+            " WHERE p.shift_id=? AND (p.status='CONFIRMED'"
+            " OR (p.status='REVERSED' AND a.affects_drawer=1))"
+            " ORDER BY a.created_at, a.id",
             (shift_id,))
         names = [item[0] for item in cursor.description]
         return [dict(zip(names, row)) for row in cursor.fetchall()]
@@ -348,6 +353,14 @@ class CashSettlementRepository(_Repository):
         if row is None:
             return None
         return dict(zip((item[0] for item in cursor.description), row))
+
+    def mark_sale_reversed(self, sale_id: str) -> int:
+        """SDLC-ARQ-IDEM-003: el registro de cobro de una venta reversada deja de
+        estar CONFIRMED. Devuelve cuántos cambió (0 si no había o ya estaba)."""
+        cursor = self.execute(
+            "UPDATE payment_records SET status='REVERSED' WHERE sale_id=? AND status='CONFIRMED'",
+            (sale_id,))
+        return cursor.rowcount
 
     def add_payment_record(self, *, payment_id: str, sale_id: str,
                            shift_id: str, branch_id: str,

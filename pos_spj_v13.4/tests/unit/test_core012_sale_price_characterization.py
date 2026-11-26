@@ -60,14 +60,15 @@ def test_the_engine_receives_branch_customer_and_quantity():
                                   "quantity": Decimal("3")})]
 
 
-def test_an_engine_exception_is_swallowed_and_logged(caplog):
-    """CARACTERIZACIÓN — CAMBIA: SDLC-SALES-001. Hoy la excepción no sube: se
-    registra y se responde None, igual que "sin precio"."""
+def test_an_engine_exception_is_logged_and_raised(caplog):
+    """CAMBIÓ con SDLC-SALES-001: la falla ya no se confunde con "sin precio";
+    se registra y sube como `PricingEngineFailedError`."""
+    from backend.domain.sales.exceptions import PricingEngineFailedError
     with caplog.at_level(logging.ERROR, logger="spj.sales.pricing"):
-        precio = resolve_sale_price(_Motor(error=RuntimeError("motor caído")), branch_id="b",
-                                    customer_id=None, product_id="p", quantity=Decimal("1"))
-    assert precio is None
-    assert "se usa el del catálogo" in caplog.text
+        with pytest.raises(PricingEngineFailedError):
+            resolve_sale_price(_Motor(error=RuntimeError("motor caído")), branch_id="b",
+                               customer_id=None, product_id="p", quantity=Decimal("1"))
+    assert "No se pudo resolver el precio de p" in caplog.text
 
 
 # ── carrito ─────────────────────────────────────────────────────────────────
@@ -95,16 +96,24 @@ def _agregar(conn, motor, *, catalogo="50.00"):
     return SaleRepository(conn).get(sale_id).lines[0]
 
 
-def test_an_engine_failure_charges_the_catalog_price_silently(conn):
-    """CARACTERIZACIÓN — CAMBIA: SDLC-SALES-001 (defecto conocido). El motor falla,
-    la línea se agrega al precio de catálogo y sólo la marca del snapshot lo dice."""
-    linea = _agregar(conn, _Motor(error=RuntimeError("motor caído")))
-    assert linea.unit_price == Decimal("50.00")
-    assert linea.product_snapshot["price_source"] == "CATALOG"
+def test_an_engine_failure_no_longer_charges_the_catalog_price_silently(conn):
+    """CAMBIÓ con SDLC-SALES-001: sin autorización la línea no se agrega (la
+    ruta autorizada la cubre `test_sales001_pricing_engine_failure.py`)."""
+    auth = SalesAuthorizationPolicy(AllowAllSalesPermissionCheckerForTests())
+    cajero = new_uuid()
+    sale_id = StartSaleUseCase(auth).execute(
+        conn, branch_id=new_uuid(), cashier_user_id=cajero, operation_id=new_uuid(),
+        actor_user_id=cajero).entity_id
+    resultado = AddSaleLineUseCase(auth, pricing=_Motor(error=RuntimeError("motor caído"))).execute(
+        conn, sale_id=sale_id, product_id=new_uuid(), quantity=Decimal("2"),
+        unit_price=Decimal("50.00"), actor_user_id=cajero, operation_id=new_uuid())
+    assert not resultado.success and resultado.error_code == "PRICING_ENGINE_FAILED"
+    assert SaleRepository(conn).get(sale_id).lines == []
 
 
 def test_a_product_without_a_price_also_falls_to_the_catalog(conn):
-    """CARACTERIZACIÓN — CAMBIA: SDLC-SALES-001, si separa "sin precio" de "falló"."""
+    """Se conserva con SDLC-SALES-001: separó "sin precio" de "falló", y la
+    decisión del responsable (2026-11-02) sólo cubre la falla del motor."""
     linea = _agregar(conn, _Motor(price=None))
     assert linea.unit_price == Decimal("50.00")
     assert linea.product_snapshot["price_source"] == "CATALOG"

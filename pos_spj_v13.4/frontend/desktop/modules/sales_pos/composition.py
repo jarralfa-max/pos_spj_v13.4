@@ -149,6 +149,8 @@ def _open_drawer_after_cash_sale(handler, connection, session_context):
         result = handler(**kwargs)
         if not getattr(result, "success", False):
             return result
+        if (getattr(result, "data", None) or {}).get("replayed"):
+            return result   # SDLC-ARQ-IDEM-002: el cajón ya se abrió con el cobro original
         try:
             from backend.application.cash_register.authorization import CashAuthorizationPolicy
             from backend.application.cash_register.session_authorization import (
@@ -384,7 +386,9 @@ def build_sales_pos_presenter(
         # Abre con la venta en curso del cajero o reutiliza un borrador (V03).
         "open_sale": _h(OpenSaleForCashierUseCase(auth).execute),
         # El precio lo resuelve el caso de uso con Precios (auditoría V04).
-        "add_line": _h(AddSaleLineUseCase(auth, pricing=pricing_client).execute),
+        # Si Precios falla, otro usuario autoriza el catálogo (SDLC-SALES-001).
+        "add_line": _h(AddSaleLineUseCase(
+            auth, pricing=pricing_client, authorizer_authorization=authorizer_auth).execute),
         "update_line_quantity": _h(UpdateSaleLineQuantityUseCase(
             auth, pricing=pricing_client).execute),
         "remove_line": _h(RemoveSaleLineUseCase(auth).execute),

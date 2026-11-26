@@ -358,6 +358,7 @@ MIGRATIONS = [
     _Migration("352",  "migrations.standalone.352_org_outbox_and_branch_profiles"),
     _Migration("353",  "migrations.standalone.353_user_role_assignments"),
     _Migration("354",  "migrations.standalone.354_device_enrollment"),
+    _Migration("356",  "migrations.standalone.356_sale_payment_operation_id"),
     _Migration("357",  "migrations.standalone.357_seed_installation_reanchor_permission"),
     _Migration("358",  "migrations.standalone.358_cash_shift_version"),
     _Migration("359",  "migrations.standalone.359_cash_permissions_split"),
@@ -372,6 +373,9 @@ MIGRATIONS = [
     _Migration("392",  "migrations.standalone.392_terminal_identity"),
     _Migration("396",  "migrations.standalone.396_losses_approval_threshold"),
     _Migration("397",  "migrations.standalone.397_seed_losses_role_permissions"),
+    _Migration("400",  "migrations.standalone.400_sales_processed_operations"),
+    _Migration("401",  "migrations.standalone.401_sales_cash_append_only"),
+    _Migration("402",  "migrations.standalone.402_drop_cuentas_por_cobrar"),
     _Migration("419",  "migrations.standalone.419_bi_settings_and_alert_persistence"),
     _Migration("420",  "migrations.standalone.420_hr_supplier_schema_from_migrations"),
 ]

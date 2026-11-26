@@ -5446,6 +5446,21 @@ Solo agrega; no renombra ni borra nada, y es idempotente.
 - Sólo agrega: el rol principal sigue en `usuarios.rol`, y ningún usuario cambia de permisos.
 - Detalle: `docs/architecture/enterprise_org/02_phase2_contextual_permissions.md`.
 
+### 356 — un intento de pago, un pago (2026-11-04, SDLC-ARQ-IDEM-001)
+
+- Problema: el POS generaba un `operation_id` nuevo por clic y `sale_payments` no lo guardaba;
+  un doble clic o un reintento registraba el pago dos veces y el cobro lo llevaba dos veces a
+  Caja y a Finanzas.
+- `sale_payments.operation_id` y `sale_payment_voids.operation_id` (el del pago anulado), ambos
+  nulos; índices únicos parciales `ux_sale_payments_operation_id` y
+  `ux_sale_payment_voids_operation_id` (`WHERE operation_id IS NOT NULL`).
+- Vía `create_sales_schema` (patrón 288/341), que ahora agrega columnas faltantes a tablas ya
+  existentes. Idempotente; sin Ventas canónicas no hace nada.
+- Datos: los pagos anteriores quedan con `NULL`; nada se reescribe ni se borra.
+- Reversa: quitar ambos índices y la columna en las dos tablas (SQLite >= 3.35) junto con revertir
+  el código del ítem.
+- Detalle: `docs/sdlc/items/SDLC-ARQ-IDEM-001/spec.md`.
+
 ### 358 — versión del turno de caja (2026-11-05, SDLC-ARQ-SHIFT-004)
 
 - `cash_shifts.version` (INTEGER, default 1): cada transición compara estado y versión y la
@@ -5765,3 +5780,39 @@ Se agrega `backend/domain/payments` con `PaymentIntent`, catálogos de canal/mé
 - Roles ausentes se omiten (no se crean). No existe rol «supervisor».
 - Probada sobre base temporal en memoria (`tests/integration/losses/test_sdlc_loss001_permissions_seed.py`).
 - Reversa: borrar las filas `MERMA` sembradas por esta migración.
+
+### 400 — operaciones de Ventas ya aplicadas (2026-11-16, SDLC-ARQ-IDEM-002)
+
+- Problema: reintentar un cobro, devolución o reverso que sí se aplicó fallaba con "transición
+  inválida" y el cajero repetía la venta; una devolución repetida con cantidad pendiente se
+  registraba dos veces.
+- `sales_processed_operations` (`operation_id` único, tipo CHECKOUT/RETURN/REVERSE, venta, solicitud
+  y resultado), patrón de `cash_processed_operations` (175). El caso de uso la escribe en la misma
+  transacción que su efecto; la misma clave con otra venta u otros datos es `IDEMPOTENCY_CONFLICT`.
+- Vía `create_sales_schema` (patrón 356). Sólo agrega; idempotente; sin Ventas canónicas no hace nada.
+- Reversa: quitar la tabla junto con revertir el código del ítem.
+
+### 401 — devoluciones y ledger de caja sólo-agregar; un cobro de Caja por venta (2026-11-16, SDLC-ARQ-IDEM-003)
+
+- Problema: `SaleRepository.save` borraba y reinsertaba líneas, pagos, cupones, devoluciones y
+  facturas en cada guardado; nada impedía reescribir `sale_returns` ni `cash_ledger_entries`; el
+  reverso dejaba `payment_records` en CONFIRMED y nada impedía dos por venta.
+- Disparadores `trg_sale_returns_append_only_*` (vía `create_sales_schema`) y
+  `trg_cash_ledger_entries_append_only_*`: rechazan UPDATE y DELETE.
+- `ux_payment_records_sale` (único por `sale_id`). Con duplicados históricos no se tocan: el
+  índice protege desde el último y se avisa en el log (criterio de la 384).
+- Código: el repositorio guarda los hijos por diferencia (sólo sale lo que el agregado ya no
+  tiene; las devoluciones nunca); el reverso marca `payment_records` REVERSED, también en ventas
+  sin efectivo. El corte sigue contando CONFIRMED y REVERSED (como hasta hoy; decisión pendiente).
+- Sólo agrega; idempotente. Reversa: quitar los cuatro disparadores y el índice junto con revertir
+  el código del ítem.
+
+### 402 — se retira `cuentas_por_cobrar` (2026-11-16, SDLC-CRED-001)
+
+- Desde SDLC-CRED-001 nadie la lee ni la escribe: la exposición de crédito sale sólo de
+  `receivables`. Decisión del responsable 2026-11-16: «Sí, no contiene datos».
+- Seguro: si la tabla tiene filas la migración FALLA con mensaje claro y no toca nada.
+- Vacía: se quitan las vistas que la leen y la tabla (su índice `uq_cxc_venta_id` de la 115 y sus
+  disparadores se van con ella), con `legacy_alter_table=ON` (vistas rotas en bases reales,
+  criterio de la 292/293) y restaurando el valor previo. Idempotente.
+- Reversa: recrear la tabla con el DDL de `m000_base_schema.py` y el índice de la 115.

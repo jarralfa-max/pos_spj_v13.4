@@ -75,7 +75,7 @@ class ScanCodeRouter:
                     return SaleResult.fail(
                         f"{product.name} se vende por peso: captura el peso.",
                         "WEIGHT_REQUIRED", operation_id=operation_id, product=product)
-                return AddSaleLineUseCase(self._sales_auth, pricing=self._pricing).execute(
+                added = AddSaleLineUseCase(self._sales_auth, pricing=self._pricing).execute(
                     connection, sale_id=sale_id, product_id=product.product_id,
                     quantity=Decimal("1"), unit_price=product.effective_price,
                     actor_user_id=actor_user_id, operation_id=operation_id,
@@ -83,6 +83,11 @@ class ScanCodeRouter:
                     product_snapshot={"name": product.name, "sku": product.sku,
                                       "unit": product.unit,
                                       "by_weight": bool(product.sold_by_weight)})
+                if added.error_code in ("PRICING_ENGINE_FAILED", "BELOW_MINIMUM"):
+                    # SDLC-SALES-001: la pantalla pide la autorización con el producto.
+                    return SaleResult.fail(added.message, added.error_code,
+                                           operation_id=operation_id, product=product)
+                return added
             if context is ScanContext.PRODUCT:
                 return fail_from_domain_error(
                     ScanCodeNotResolvedError(f"Ningún producto coincide con {code!r}"),

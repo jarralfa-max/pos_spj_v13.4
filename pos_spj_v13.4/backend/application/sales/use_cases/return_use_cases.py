@@ -50,6 +50,11 @@ from backend.infrastructure.integrations.sales_cash_effects_client import SalesC
 from backend.shared.ids import derived_uuidv7
 
 
+def _qty_key(quantity) -> str:
+    """Cantidad comparable entre intentos: 1, 1.0 y 1.000 son la misma."""
+    return format(Decimal(str(quantity)).normalize(), "f")
+
+
 class _ReturnBaseUseCase(_SalesBaseUseCase):
     """El AUTORIZADOR de una devolución o un reverso es OTRO usuario. Con la
     política de sesión (que sólo responde por el cajero en turno) se le negaba
@@ -81,6 +86,17 @@ class ReturnSaleLineUseCase(_ReturnBaseUseCase):
             sale, denied = self._load_sale(uow, sale_id, actor_user_id, operation_id)
             if denied is not None:
                 return denied
+            # SDLC-ARQ-IDEM-002: la misma devolución repetida no se registra dos veces.
+            request = {"line_id": line_id, "quantity": _qty_key(quantity)}
+            replay = self._replayed(uow, operation_id=operation_id, operation_type="RETURN",
+                                    sale=sale, request=request)
+            if replay is not None:
+                result, saved = replay
+                if saved is not None:
+                    result.data.update(
+                        return_id=saved["return_id"], amount=Decimal(saved["amount"]),
+                        refunds=[(m, Decimal(a)) for m, a in saved["refunds"]])
+                return result
 
             try:
                 self._authorizer_auth.authorize_exception(
@@ -169,6 +185,12 @@ class ReturnSaleLineUseCase(_ReturnBaseUseCase):
                     return SaleResult.fail(
                         f"Caja no pudo reembolsar: {exc}. La devolución NO se registró.",
                         "CASH_EFFECTS_FAILED", operation_id=operation_id)
+            self._record_processed(
+                uow, operation_id=operation_id, operation_type="RETURN", sale_id=sale.id,
+                request=request,
+                result={"message": "Devolución registrada", "return_id": sale_return.id,
+                        "amount": str(sale_return.amount),
+                        "refunds": [[m, str(a)] for m, a in refunds]})
         return SaleResult.ok(
             "Devolución registrada", entity_id=sale.id, operation_id=operation_id,
             sale=SaleDTO.from_entity(sale), return_id=sale_return.id,
@@ -204,6 +226,11 @@ class ReverseSaleUseCase(_ReturnBaseUseCase):
             sale, denied = self._load_sale(uow, sale_id, actor_user_id, operation_id)
             if denied is not None:
                 return denied
+            # SDLC-ARQ-IDEM-002: el mismo reverso repetido devuelve el original.
+            replay = self._replayed(uow, operation_id=operation_id, operation_type="REVERSE",
+                                    sale=sale, request={})
+            if replay is not None:
+                return replay[0]
 
             try:
                 self._authorizer_auth.authorize_exception(
@@ -258,6 +285,9 @@ class ReverseSaleUseCase(_ReturnBaseUseCase):
                     return SaleResult.fail(
                         f"Caja no pudo compensar el efectivo: {exc}. La venta NO se reversó.",
                         "CASH_EFFECTS_FAILED", operation_id=operation_id)
+            self._record_processed(uow, operation_id=operation_id, operation_type="REVERSE",
+                                   sale_id=sale.id, request={},
+                                   result={"message": "Venta reversada"})
 
         return SaleResult.ok(
             "Venta reversada", entity_id=sale.id, operation_id=operation_id,

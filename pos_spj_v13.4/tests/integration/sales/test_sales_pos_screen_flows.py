@@ -480,3 +480,88 @@ def test_an_assigned_customer_is_shown_and_can_be_cleared(pos):
 
     pos._on_customer_cleared()
     assert pos.checkout.customer._display.text() == "Público en general"
+
+
+# ── Precios falla (SDLC-SALES-001) ───────────────────────────────────────────
+
+def _pricing_down(monkeypatch, *, manager):
+    """Precios lanza; sólo `manager` tiene `POS.precio.sobrescribir` como autorizador.
+    La sesión del cajero tiene TODOS los permisos: si el POS validara al
+    autorizador con ella, cualquiera autorizaría."""
+    from backend.application.security.authorizer_permission_checker import (
+        AuthorizerPermissionChecker,
+    )
+    from backend.infrastructure.integrations.sales_pricing_client import SalesPricingClient
+
+    def _boom(self, *args, **kwargs):
+        raise RuntimeError("Precios sin servicio")
+
+    monkeypatch.setattr(SalesPricingClient, "effective_price", _boom)
+    monkeypatch.setattr(
+        AuthorizerPermissionChecker, "has_permission",
+        lambda self, user_id, code: user_id == manager
+        and code == SalesPermissions.PRICE_OVERRIDE)
+
+
+def test_a_pricing_failure_asks_for_authorization_and_traces_it(pos, monkeypatch):
+    manager = new_uuid()
+    producto = _producto(pos, "Huacal")
+    _pricing_down(monkeypatch, manager=manager)
+    pos.dialogs["price_authorization"] = _stub(authorizer_user_id=manager,
+                                               reason="Precios caído")
+
+    pos._on_product_selected(producto)
+
+    [line] = pos._sale.lines
+    assert line.unit_price == Decimal("15")
+    assert pos.dialogs["price_authorization"].abiertos[-1]["title"] == (
+        "Autorizar precio de catálogo")
+
+
+def test_declining_the_pricing_authorization_adds_nothing(pos, monkeypatch):
+    producto = _producto(pos, "Huacal")
+    _pricing_down(monkeypatch, manager=new_uuid())
+    pos.dialogs["price_authorization"] = _stub(authorizer_user_id=None, _accept=False)
+
+    pos._on_product_selected(producto)
+
+    assert pos._sale.lines == ()
+
+
+def test_the_authorizer_is_checked_with_its_own_permissions(pos, monkeypatch):
+    producto = _producto(pos, "Huacal")
+    _pricing_down(monkeypatch, manager=new_uuid())
+    pos.dialogs["price_authorization"] = _stub(authorizer_user_id=new_uuid(),
+                                               reason="Precios caído")
+
+    pos._on_product_selected(producto)
+
+    assert pos._sale.lines == ()
+    assert pos.mensajes[-1][0] == "warn"
+
+
+
+def test_a_price_below_the_minimum_asks_for_authorization(pos, monkeypatch):
+    """Decisión del responsable 2026-11-16: bajo el mínimo, `POS.precio.sobrescribir`."""
+    from backend.application.security.authorizer_permission_checker import (
+        AuthorizerPermissionChecker,
+    )
+    from backend.infrastructure.integrations.sales_pricing_client import SalesPricingClient
+
+    manager = new_uuid()
+    producto = _producto(pos, "Huacal")                       # lista base: $15
+    monkeypatch.setattr(SalesPricingClient, "minimum_price",
+                        lambda self, *a, **k: Decimal("20"))
+    monkeypatch.setattr(
+        AuthorizerPermissionChecker, "has_permission",
+        lambda self, user_id, code: user_id == manager
+        and code == SalesPermissions.PRICE_OVERRIDE)
+    pos.dialogs["price_authorization"] = _stub(authorizer_user_id=manager,
+                                               reason="Liquidación")
+
+    pos._on_product_selected(producto)
+
+    [line] = pos._sale.lines
+    assert line.unit_price == Decimal("15")
+    assert pos.dialogs["price_authorization"].abiertos[-1]["title"] == (
+        "Autorizar precio bajo el mínimo")

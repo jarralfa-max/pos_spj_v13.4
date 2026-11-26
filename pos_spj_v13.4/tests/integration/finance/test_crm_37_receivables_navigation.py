@@ -45,12 +45,18 @@ def cxc_conn(finance_conn):
 
 
 def _seed_cxc(conn, cliente_id: str, *, monto: float = 500.0) -> None:
+    """SDLC-CRED-001: la deuda vive en `receivables` (antes se sembraba la tabla
+    legacy `cuentas_por_cobrar`, que el resumen ya no lee). Sin documento
+    financiero: el resumen sólo lee el saldo."""
     from backend.shared.ids import new_uuid
+    conn.execute("PRAGMA foreign_keys=OFF")
     conn.execute(
-        "INSERT INTO cuentas_por_cobrar (id, cliente_id, monto_original, saldo_pendiente,"
-        " estado, fecha) VALUES (?, ?, ?, ?, 'pendiente', datetime('now'))",
-        (new_uuid(), cliente_id, monto, monto))
+        "INSERT INTO receivables (id, customer_id, financial_document_id, original_amount,"
+        " outstanding_amount, issue_date, status, operation_id, created_at, updated_at)"
+        " VALUES (?, ?, ?, ?, ?, date('now'), 'OPEN', ?, datetime('now'), datetime('now'))",
+        (new_uuid(), cliente_id, new_uuid(), str(monto), str(monto), new_uuid()))
     conn.commit()
+    conn.execute("PRAGMA foreign_keys=ON")
 
 
 class TestShowCrmSummaryFor:

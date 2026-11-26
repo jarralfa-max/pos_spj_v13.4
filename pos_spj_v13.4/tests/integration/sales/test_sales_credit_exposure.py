@@ -89,12 +89,10 @@ def test_registering_the_same_sale_twice_does_not_double_the_debt(conn):
     assert _summary(conn, customer_id).current_exposure == Decimal("80.00")
 
 
-def test_historical_legacy_debt_still_counts(conn):
-    """Dejar de leer la tabla legacy pondría a cero a quien ya debe.
-
-    Esa deuda es real: son saldos que el cliente sigue debiendo aunque el
-    servicio que los escribía ya no exista.
-    """
+def test_the_legacy_table_no_longer_counts(conn):
+    """CAMBIÓ con SDLC-CRED-001 (REGLA CERO, sin lectura dual): la única fuente
+    del saldo es `receivables`. Decisión del responsable 2026-11-02: en la base
+    real `cuentas_por_cobrar` no tiene saldos vivos. Antes: exposición 300."""
     customer_id = new_uuid()
     conn.execute(
         "INSERT INTO cuentas_por_cobrar (id, cliente_id, saldo_pendiente, fecha, estado)"
@@ -102,10 +100,11 @@ def test_historical_legacy_debt_still_counts(conn):
         (new_uuid(), customer_id, 300.0, date.today().isoformat(), "pendiente"))
     conn.commit()
 
-    assert _summary(conn, customer_id).current_exposure == Decimal("300")
+    assert _summary(conn, customer_id).current_exposure == Decimal("0")
 
 
-def test_legacy_and_canonical_debt_add_up(conn):
+def test_only_canonical_debt_counts_and_a_collection_lowers_it(conn):
+    """CAMBIÓ con SDLC-CRED-001: antes sumaba legacy + canónica (500)."""
     customer_id = new_uuid()
     conn.execute(
         "INSERT INTO cuentas_por_cobrar (id, cliente_id, saldo_pendiente, fecha, estado)"
@@ -113,8 +112,13 @@ def test_legacy_and_canonical_debt_add_up(conn):
         (new_uuid(), customer_id, 300.0, date.today().isoformat(), "pendiente"))
     _register_credit_sale(conn, customer_id=customer_id, amount="200.00")
     conn.commit()
+    assert _summary(conn, customer_id).current_exposure == Decimal("200")
 
-    assert _summary(conn, customer_id).current_exposure == Decimal("500")
+    conn.execute(
+        "UPDATE receivables SET status='PARTIALLY_COLLECTED', outstanding_amount='50.00'"
+        " WHERE customer_id=?", (customer_id,))
+    conn.commit()
+    assert _summary(conn, customer_id).current_exposure == Decimal("50.00")
 
 
 def test_overdue_or_disputed_debt_keeps_counting(conn):

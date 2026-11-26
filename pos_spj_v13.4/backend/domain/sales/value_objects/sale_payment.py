@@ -40,18 +40,25 @@ class SalePayment:
     captured_by_user_id: str
     reference: str | None = None
     captured_at: str = field(default_factory=_now)
+    #: Clave del intento de pago (SDLC-ARQ-IDEM-001): el mismo intento repetido
+    #: (doble clic, reintento) nunca es un segundo pago. None en pagos
+    #: anteriores a la migración 356.
+    operation_id: str | None = None
 
     @classmethod
     def create(
         cls, *, sale_id: str, method: PaymentMethod, amount: Decimal,
         captured_by_user_id: str, reference: str | None = None,
+        operation_id: str | None = None,
     ) -> "SalePayment":
         validate_uuidv7(sale_id)
         validate_uuidv7(captured_by_user_id)
+        if operation_id is not None:
+            validate_uuidv7(operation_id)
         return cls(
             id=new_uuid(), sale_id=sale_id, method=method,
             amount=money(amount, allow_zero=False), captured_by_user_id=captured_by_user_id,
-            reference=(reference or "").strip() or None,
+            reference=(reference or "").strip() or None, operation_id=operation_id,
         )
 
 
@@ -74,6 +81,8 @@ class SalePaymentVoid:
     reason: str
     voided_by_user_id: str
     voided_at: str = field(default_factory=_now)
+    #: El `operation_id` del pago anulado: repetir ese intento no lo revive.
+    operation_id: str | None = None
 
     @classmethod
     def of(cls, payment: SalePayment, *, reason: str,
@@ -83,4 +92,4 @@ class SalePaymentVoid:
                    method=payment.method, amount=payment.amount, reference=payment.reference,
                    captured_by_user_id=payment.captured_by_user_id,
                    captured_at=payment.captured_at, reason=reason.strip(),
-                   voided_by_user_id=voided_by_user_id)
+                   voided_by_user_id=voided_by_user_id, operation_id=payment.operation_id)

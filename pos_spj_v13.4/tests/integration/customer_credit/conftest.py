@@ -27,6 +27,28 @@ CREATE TABLE IF NOT EXISTS cuentas_por_cobrar (
 """
 
 
+# SDLC-CRED-001: la única fuente del saldo es `receivables` (Finanzas). Sólo
+# las columnas que lee `CustomerAccountsReceivableSummaryQuery`.
+_RECEIVABLES_DDL = """
+CREATE TABLE IF NOT EXISTS receivables (
+    id TEXT NOT NULL PRIMARY KEY,
+    customer_id TEXT NOT NULL,
+    outstanding_amount TEXT NOT NULL,
+    issue_date TEXT NOT NULL,
+    due_date TEXT,
+    status TEXT NOT NULL DEFAULT 'OPEN'
+)
+"""
+
+
+def add_receivable(conn, customer_id, amount, issue_date, *, status="OPEN", due_date=None):
+    from backend.shared.ids import new_uuid
+    conn.execute("INSERT INTO receivables (id, customer_id, outstanding_amount, issue_date,"
+                 " due_date, status) VALUES (?,?,?,?,?,?)",
+                 (new_uuid(), customer_id, str(amount), issue_date, due_date, status))
+    conn.commit()
+
+
 @pytest.fixture
 def cc_conn():
     conn = sqlite3.connect(":memory:")
@@ -38,6 +60,7 @@ def cc_conn():
     create_customers_crm_schema(conn)
     _run_188(conn)
     conn.execute(_CXC_DDL)
+    conn.execute(_RECEIVABLES_DDL)
     conn.commit()
     yield conn
     conn.close()

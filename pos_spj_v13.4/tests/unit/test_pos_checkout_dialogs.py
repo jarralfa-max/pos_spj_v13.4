@@ -39,6 +39,10 @@ class _Presentador:
         self.autorizador = autorizador
         self.llamadas = []
 
+    def new_operation_id(self):
+        from backend.shared.ids import new_uuid
+        return new_uuid()
+
     def begin_checkout(self, **kw):
         self.llamadas.append(("begin", kw))
         return _ok()

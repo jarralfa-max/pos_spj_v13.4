@@ -420,7 +420,7 @@ class Sale:
 
     def record_payment(
         self, *, method: PaymentMethod, amount: Decimal, captured_by_user_id: str,
-        reference: str | None = None,
+        reference: str | None = None, operation_id: str | None = None,
     ) -> SalePayment:
         """POS-13/§30-36. Legal from CHECKOUT_PENDING or PAYMENT_PENDING —
         does NOT itself force a PAYMENT_PENDING transition (the lifecycle
@@ -433,7 +433,8 @@ class Sale:
             outstanding=self.totals.total - self.total_paid)
         payment = SalePayment.create(
             sale_id=self.id, method=method, amount=amount,
-            captured_by_user_id=captured_by_user_id, reference=reference)
+            captured_by_user_id=captured_by_user_id, reference=reference,
+            operation_id=operation_id)
         self.payments.append(payment)
         self._bump_version()
         return payment
