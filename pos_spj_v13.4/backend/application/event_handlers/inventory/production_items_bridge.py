@@ -32,6 +32,7 @@ from backend.domain.inventory.entities.inventory_movement import (
     InventoryMovementLine,
 )
 from backend.domain.inventory.enums import InventoryStatus, MovementType
+from backend.shared.ids import derived_uuidv7
 
 logger = logging.getLogger("spj.inventory.production_bridge")
 
@@ -87,11 +88,11 @@ class CanonicalProductionInventoryHandler:
 
         if consume_lines:
             self._post(conn, MovementType.PRODUCTION_CONSUMPTION, consume_lines,
-                       operation_id=f"{base_op}:consume", branch_id=branch_id,
+                       operation_id=derived_uuidv7(base_op, "consume"), branch_id=branch_id,
                        document_id=document_id, user=user)
         if output_lines:
             self._post(conn, MovementType.PRODUCTION_OUTPUT, output_lines,
-                       operation_id=f"{base_op}:output", branch_id=branch_id,
+                       operation_id=derived_uuidv7(base_op, "output"), branch_id=branch_id,
                        document_id=document_id, user=user)
 
     def _post(self, conn, movement_type, lines, *, operation_id, branch_id,

@@ -37,6 +37,7 @@ from backend.domain.finance.value_objects.money import Money
 from backend.domain.finance.value_objects.posting_reference import PostingReference
 from backend.infrastructure.db.repositories.finance.unit_of_work import FinanceUnitOfWork
 from backend.shared.events.event_names import EventName
+from backend.shared.ids import derived_uuidv7
 
 
 class CapitalizeAssetUseCase:
@@ -105,7 +106,7 @@ class CapitalizeAssetUseCase:
                     document_number=document_number or f"CAPEX-{asset.id[-8:]}",
                     issue_date=capitalization_date, due_date=None, branch_id=branch_id,
                     source_module="finance", source_document_id=asset.id,
-                    operation_id=f"{operation_id}:payable",
+                    operation_id=derived_uuidv7(operation_id, "payable"),
                     debit_nature=PurchaseDebitNature.FIXED_ASSET)
                 asset.source_document_id = payable.financial_document_id
                 credit_account = profile.account_for("payable_account_id")

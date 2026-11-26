@@ -43,6 +43,7 @@ from backend.domain.finance.value_objects.posting_reference import PostingRefere
 from backend.infrastructure.db.repositories.finance.unit_of_work import FinanceUnitOfWork
 from backend.shared.business_dates import local_business_date
 from backend.shared.events.event_names import EventName
+from backend.shared.ids import derived_uuidv7
 
 _PURPOSE = {FixedAssetStatus.DISPOSED: PostingPurpose.ASSET_DISPOSAL,
             FixedAssetStatus.SOLD: PostingPurpose.ASSET_SALE,
@@ -73,7 +74,7 @@ class DisposeAssetUseCase:
         line = depreciate_asset_in(uow, self._engine, self._depreciation, asset, period_code,
                                    disposal_date, disposed_by)
         if line is not None:
-            record_run_in(uow, period_code, [line], operation_id=f"{operation_id}:catch-up",
+            record_run_in(uow, period_code, [line], operation_id=derived_uuidv7(operation_id, "catch-up"),
                           created_by=disposed_by)
 
     def execute(self, connection, *, asset_id: str, disposal_date: date, operation_id: str,

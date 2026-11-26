@@ -88,7 +88,7 @@ class ForecastExplorerPresenter:
         self._products = SearchInventoryManagedProductsQueryService(connection)
         self._dashboard_query_service = BiDashboardQueryService(connection)
         self._service = build_demand_planning_service(connection)
-        self._settings = settings or BiSettingsService()
+        self._settings = settings or BiSettingsService.for_connection(connection)
 
     def default_horizon_days(self) -> int:
         return self._settings.get("forecast_window_days")

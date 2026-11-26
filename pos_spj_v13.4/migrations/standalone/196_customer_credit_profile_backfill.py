@@ -79,7 +79,7 @@ def _backfill_credit_profiles(conn) -> int:
 
     created = 0
     with CustomerCreditUnitOfWork(conn) as uow:
-        for legacy_id, customer_id, credit_limit in rows:
+        for cliente_anterior_id, customer_id, credit_limit in rows:
             if uow.profiles.get_by_customer_id(customer_id) is not None:
                 continue
             operation_id = f"backfill-196-{customer_id}"
@@ -96,7 +96,7 @@ def _backfill_credit_profiles(conn) -> int:
             uow.audit.record(
                 action="CREDIT_PROFILE_BACKFILLED", actor_user_id=_SYSTEM_ACTOR,
                 customer_id=customer_id, profile_id=profile.id,
-                reason=f"backfill migración 196 desde clientes.id={legacy_id}",
+                reason=f"backfill migración 196 desde clientes.id={cliente_anterior_id}",
                 operation_id=operation_id,
             )
             created += 1

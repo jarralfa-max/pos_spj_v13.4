@@ -205,3 +205,21 @@ class TestLegacyDrop:
                       "accounts_receivable", "treasury_ledger", "pagos_cobros",
                       "production_cost_ledger"):
             assert table not in LEGACY_FINANCE_TABLES
+
+
+def test_contract_read_from_the_ddl_matches_what_sqlite_builds():
+    """SDLC-CORE-008: el contrato se lee del texto del DDL (sin abrir una
+    conexión cruda en el módulo de esquema); debe coincidir con SQLite."""
+    import sqlite3
+
+    from backend.infrastructure.db.schema import finance_schema as fs
+
+    probe = sqlite3.connect(":memory:")
+    try:
+        probe.executescript(fs._DDL)
+        real = {t: {r[1] for r in probe.execute(f"PRAGMA table_info({t})")}
+                for (t,) in probe.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+    finally:
+        probe.close()
+    assert fs._expected_contract() == real

@@ -40,6 +40,7 @@ from backend.domain.inventory.policies.segregation_of_duties_policy import (
 from backend.infrastructure.db.repositories.inventory.unit_of_work import (
     InventoryUnitOfWork,
 )
+from backend.shared.ids import derived_uuidv7
 
 
 def _fail(exc, operation_id):
@@ -113,7 +114,7 @@ class QuarantineStockUseCase:
                 _status_transfer(uow, q, mtype=MovementType.QUARANTINE_ENTRY,
                                  from_status=InventoryStatus.AVAILABLE,
                                  to_status=InventoryStatus.QUARANTINED,
-                                 base_op=f"{operation_id}:enter", actor_user_id=actor_user_id)
+                                 base_op=derived_uuidv7(operation_id, "enter"), actor_user_id=actor_user_id)
                 uow.quarantines.save(q)
                 uow.audit.record(entity_type="QUARANTINE", entity_id=q.id, action="OPENED",
                                  user_id=actor_user_id, operation_id=operation_id,
@@ -158,7 +159,7 @@ class ReleaseQuarantineUseCase:
                 _status_transfer(uow, q, mtype=MovementType.QUARANTINE_RELEASE,
                                  from_status=InventoryStatus.QUARANTINED,
                                  to_status=InventoryStatus.AVAILABLE,
-                                 base_op=f"{operation_id}:release", actor_user_id=actor_user_id)
+                                 base_op=derived_uuidv7(operation_id, "release"), actor_user_id=actor_user_id)
                 q.release(user_id=actor_user_id)
                 uow.quarantines.save(q)
                 _emit(uow, InventoryEvents.INVENTORY_QUARANTINE_RELEASED, q,
@@ -201,7 +202,7 @@ class DisposeQuarantineUseCase:
                     movement_type=MovementType.EXPIRY_DISPOSAL, branch_id=q.branch_id,
                     warehouse_id=q.warehouse_id, source_module="inventory",
                     source_document_type="QUARANTINE_DISPOSAL", source_document_id=q.id,
-                    operation_id=f"{operation_id}:dispose", created_by_user_id=actor_user_id,
+                    operation_id=derived_uuidv7(operation_id, "dispose"), created_by_user_id=actor_user_id,
                     lines=[line])
                 post_movement(uow, movement, actor_user_id=actor_user_id)
                 q.dispose(user_id=actor_user_id)

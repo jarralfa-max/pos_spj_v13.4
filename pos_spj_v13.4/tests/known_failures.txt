@@ -15,13 +15,6 @@
 # - docs/sdlc/lotes/integracion-ronda-1.md
 # - CI "CI Segmented Domains", corrida 43623739104 sobre 29f14d78 (Ubuntu, Python 3.11)
 
-# --- Arquitectura: SDLC-CORE-008 (DDL fuera de migraciones, conexiones crudas, ratchet UUID, imports raíz)
-tests/architecture/test_clean_birth_guardrails.py::test_services_repositories_ui_do_not_create_schema  # SDLC-CORE-008 — unit_repository.py emite DDL
-tests/architecture/test_no_schema_changes_outside_migrations.py::test_no_create_or_alter_table_outside_migrations  # SDLC-CORE-008 — CREATE/ALTER fuera de migrations/
-tests/architecture/test_no_raw_sqlite_connect.py::test_no_raw_sqlite_connect_outside_pool  # SDLC-CORE-008 — finance_schema.py abre sqlite3 crudo
-tests/architecture/test_uuidv7_cutover_protection.py::test_uuidv7_cutover_forbidden_identity_patterns_do_not_increase  # SDLC-CORE-008 — legacy_id 2 → 7 (318_quotes)
-tests/architecture/test_no_legacy_imports.py::test_no_forbidden_root_namespace_imports  # SDLC-CORE-008 — 4 imports raíz (migrations, scripts.verify_tables)
-
 # --- Arquitectura: SDLC-CORE-009 (UI, deuda visual, herramientas de refactor)
 tests/architecture/test_design_system_guardrails.py::test_desktop_visual_debt_does_not_grow  # SDLC-CORE-009 — deuda visual nueva
 tests/architecture/test_design_system_guardrails.py::test_visual_debt_baseline_is_exact_and_kept_pruned  # SDLC-CORE-009 — línea base visual con comodines
@@ -42,12 +35,6 @@ tests/architecture/test_refactor_paths_inside_package.py::test_refactor_director
 
 # --- Arquitectura, sólo en CI (Linux): ya fallaba en 1d0ea1c6, antes de la ronda 1. En Windows pasa.
 tests/architecture/test_whatsapp_runtime_imports.py::test_import_is_independent_of_desktop_and_does_not_change_python_path  # SDLC-WA-016 — whatsapp_service/config/settings.py importa backend.* sin depender de sys.path
-
-# --- Unitarias: SDLC-CORE-010
-tests/unit/test_feature_flags_page.py::TestFeatureFlagsPageLoadsRealData::test_selecting_a_flag_loads_its_rules  # SDLC-CORE-010 — sin permiso CONFIGURACION.flag.aprobar
-tests/unit/test_feature_flags_page.py::TestFeatureFlagsFullLoop::test_create_request_approve_apply_closes_the_loop  # SDLC-CORE-010 — sin permiso CONFIGURACION.flag.aprobar
-tests/unit/test_pos_checkout_dialogs.py::test_reintentar_el_cobro_no_duplica_pagos  # SDLC-CORE-010 — PyQt5.QtWidgets no tiene MessageDialog
-tests/unit/test_transfers_ui_workspace.py::test_sidebar_filters_permissions_and_dialogs_use_accessible_standard_inputs  # SDLC-CORE-010 — barra lateral de Transferencias
 
 # --- Ventas/POS
 tests/unit/test_sales_pos_visual_validation.py::TestResolutionValidation::test_checkout_width_is_identical_at_both_resolutions  # SDLC-UI-031 — geometría dependiente del monitor (mismo tipo que UI-031)

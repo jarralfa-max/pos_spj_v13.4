@@ -63,12 +63,14 @@ class DemandPlanningService:
         series_definition: TimeSeriesDefinition,
         default_model_family: ForecastModelFamily = ForecastModelFamily.SES,
         default_confidence_level: Decimal = Decimal("0.90"),
+        revenue_series_definition: TimeSeriesDefinition | None = None,
     ) -> None:
         self._dataset_builder = dataset_builder
         self._model_repository = model_repository
         self._backtester = ForecastBacktester(dataset_builder)
         self._runner = ForecastRunner(dataset_builder, run_repository)
         self._series_definition = series_definition
+        self._revenue_series_definition = revenue_series_definition
         self._default_model_family = default_model_family
         self._default_confidence_level = default_confidence_level
 
@@ -87,12 +89,37 @@ class DemandPlanningService:
         dimension_filter: dict[str, str] = {"product": product_id}
         if branch_id:
             dimension_filter["branch"] = branch_id
+        return self._forecast(self._series_definition, dimension_filter, branch_id=branch_id,
+                              horizon_days=horizon_days, as_of=as_of, model_key=model_key)
+
+    def forecast_daily_revenue(
+        self,
+        *,
+        branch_id: str | None,
+        horizon_days: int,
+        as_of: date,
+        model_key: str = "revenue_planning_default",
+    ) -> tuple[ForecastRun, ForecastResult]:
+        """Ingreso diario proyectado (SDLC-BI-003): la serie del tablero ejecutivo,
+        con el mismo modelo, backtest e intervalo que la demanda por producto."""
+        if horizon_days <= 0:
+            raise ValueError("horizon_days must be > 0")
+        if self._revenue_series_definition is None:
+            raise ValueError("DemandPlanningService sin serie de ingreso diario")
+        dimension_filter = {"branch": branch_id} if branch_id else {}
+        return self._forecast(self._revenue_series_definition, dimension_filter,
+                              branch_id=branch_id, horizon_days=horizon_days, as_of=as_of,
+                              model_key=model_key)
+
+    def _forecast(self, series_definition: TimeSeriesDefinition, dimension_filter: dict[str, str],
+                  *, branch_id: str | None, horizon_days: int, as_of: date,
+                  model_key: str) -> tuple[ForecastRun, ForecastResult]:
         scope_policy = ScopePolicy.BRANCH if branch_id else ScopePolicy.COMPANY
         scope_value = branch_id or "ALL_BRANCHES"
 
         model = self._model_repository.get_active(model_key)
         if model is None:
-            model = self._bootstrap_model(model_key)
+            model = self._bootstrap_model(model_key, series_definition)
 
         test_to = as_of - timedelta(days=1)
         test_from = test_to - timedelta(days=_BACKTEST_HOLDOUT_DAYS - 1)
@@ -102,7 +129,7 @@ class DemandPlanningService:
         now = datetime.now(timezone.utc)
         backtest = self._backtester.run(
             backtest_id=new_uuid(),
-            series_definition=self._series_definition,
+            series_definition=series_definition,
             dimension_filter=dimension_filter,
             model_family=model.model_family,
             model_key=model.model_key,
@@ -124,7 +151,7 @@ class DemandPlanningService:
             run_id=new_uuid(),
             model=model,
             reference_backtest=backtest,
-            series_definition=self._series_definition,
+            series_definition=series_definition,
             dimension_filter=dimension_filter,
             scope_policy=scope_policy,
             scope_value=scope_value,
@@ -137,14 +164,17 @@ class DemandPlanningService:
             clamp_min=Decimal("0"),
         )
 
-    def _bootstrap_model(self, model_key: str) -> ForecastModelDefinition:
+    def _bootstrap_model(self, model_key: str,
+                         series_definition: TimeSeriesDefinition | None = None,
+                         ) -> ForecastModelDefinition:
+        series_definition = series_definition or self._series_definition
         now = datetime.now(timezone.utc)
         active = ForecastModelDefinition(
             id=new_uuid(),
             model_key=model_key,
             model_family=self._default_model_family,
             training_window_days=90,
-            minimum_history_days=self._series_definition.minimum_history_days,
+            minimum_history_days=series_definition.minimum_history_days,
             status=ForecastModelStatus.ACTIVE,
             version=1,
             created_at=now,

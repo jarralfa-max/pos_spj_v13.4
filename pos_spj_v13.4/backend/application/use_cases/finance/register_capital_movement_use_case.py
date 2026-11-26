@@ -38,7 +38,7 @@ from backend.domain.finance.value_objects.money import Money
 from backend.domain.finance.value_objects.posting_reference import PostingReference
 from backend.infrastructure.db.repositories.finance.unit_of_work import FinanceUnitOfWork
 from backend.shared.events.event_names import EventName
-from backend.shared.ids import new_uuid
+from backend.shared.ids import derived_uuidv7, new_uuid
 
 _KIND = {
     CapitalMovementKind.CONTRIBUTION: (FinancialDocumentType.CAPITAL_CONTRIBUTION,
@@ -83,7 +83,7 @@ class RegisterCapitalMovementUseCase:
             if kind is CapitalMovementKind.LOAN_RECEIVED:
                 loan = Loan.create(counterparty, money, movement_date,
                                    profile.account_for("loan_payable_account_id"),
-                                   f"{operation_id}:loan", maturity_date=maturity_date,
+                                   derived_uuidv7(operation_id, "loan"), maturity_date=maturity_date,
                                    created_by=created_by)
                 uow.capital.save_loan(loan)
                 loan_id = loan.id

@@ -50,6 +50,8 @@ def _schema(conn):
                                          active INTEGER DEFAULT 1);
         CREATE TABLE product_cost (product_id TEXT, branch_id TEXT,
                                    average_cost TEXT);
+        -- existe en el esquema real (m000); antes su ausencia se tragaba (SDLC-BI-002)
+        CREATE TABLE clientes (id TEXT PRIMARY KEY, nombre TEXT);
         CREATE TABLE ventas (
             id TEXT PRIMARY KEY, folio TEXT, sucursal_id TEXT, usuario TEXT,
             cliente_id TEXT, subtotal REAL, descuento REAL, total REAL,

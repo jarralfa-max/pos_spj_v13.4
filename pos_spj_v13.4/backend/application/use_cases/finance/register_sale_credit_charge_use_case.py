@@ -18,6 +18,7 @@ from backend.domain.finance.enums import FinancialDocumentType
 from backend.domain.finance.exceptions import FinanceDomainError, IdempotencyConflictError
 from backend.domain.finance.value_objects.money import Money
 from backend.infrastructure.db.repositories.finance.unit_of_work import FinanceUnitOfWork
+from backend.shared.ids import derived_uuidv7
 
 
 class RegisterSaleCreditChargeUseCase:
@@ -28,7 +29,7 @@ class RegisterSaleCreditChargeUseCase:
         if not payment_id:
             raise FinanceDomainError("Un cargo a crédito requiere la identidad del pago")
         money = Money.from_string(amount, currency_code)
-        charge_operation = f"{sale_id}:{payment_id}:credit-charge"
+        charge_operation = derived_uuidv7(sale_id, f"{payment_id}:credit-charge")
         with FinanceUnitOfWork(connection, owns_transaction=owns_transaction) as uow:
             previous = uow.receivable_charges.find_by_operation_id(charge_operation)
             if previous is not None:
@@ -49,7 +50,7 @@ class RegisterSaleCreditChargeUseCase:
                     uow, customer_id=customer_id, money=money, document_number=folio or sale_id,
                     issue_date=issue_date, due_date=due_date, branch_id=branch_id,
                     source_module="sales", source_document_id=sale_id,
-                    operation_id=f"{sale_id}:receivable")
+                    operation_id=derived_uuidv7(sale_id, "receivable"))
             else:
                 if receivable.customer_id != customer_id:
                     raise FinanceDomainError("La venta ya tiene deuda a nombre de otro cliente")
@@ -71,8 +72,8 @@ class VoidSaleCreditChargeUseCase:
 
     def execute(self, connection, *, sale_id: str, payment_id: str,
                 owns_transaction: bool = True) -> Receivable | None:
-        charge_operation = f"{sale_id}:{payment_id}:credit-charge"
-        void_operation = f"{charge_operation}-void"
+        charge_operation = derived_uuidv7(sale_id, f"{payment_id}:credit-charge")
+        void_operation = derived_uuidv7(charge_operation, "void")
         with FinanceUnitOfWork(connection, owns_transaction=owns_transaction) as uow:
             charge = uow.receivable_charges.find_by_operation_id(charge_operation)
             if charge is None:

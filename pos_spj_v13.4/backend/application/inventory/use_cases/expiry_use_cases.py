@@ -38,6 +38,7 @@ from backend.infrastructure.db.repositories.inventory.base import to_decimal
 from backend.infrastructure.db.repositories.inventory.unit_of_work import (
     InventoryUnitOfWork,
 )
+from backend.shared.ids import derived_uuidv7
 
 _ALERT_EVENT = {
     ExpiryRisk.WARNING: InventoryEvents.INVENTORY_LOT_EXPIRING,
@@ -88,14 +89,14 @@ class GenerateExpiryAlertsUseCase:
                         risk=assessment.risk, days_to_expiry=assessment.days_to_expiry,
                         quantity=str(to_decimal(row["quantity"]))))
                     payload = build_event_payload(
-                        event, operation_id=f"{operation_id}:{i}", entity_id=row["lot_id"],
+                        event, operation_id=derived_uuidv7(operation_id, f"{i}"), entity_id=row["lot_id"],
                         product_id=row["product_id"], lot_id=row["lot_id"],
                         branch_id=row["branch_id"], warehouse_id=row["warehouse_id"],
                         user_id=actor_user_id, risk=assessment.risk.value,
                         days_to_expiry=assessment.days_to_expiry)
                     uow.outbox.enqueue(event_id=payload["event_id"], event_name=event,
                                        payload_json=json.dumps(payload),
-                                       operation_id=f"{operation_id}:{i}")
+                                       operation_id=derived_uuidv7(operation_id, f"{i}"))
         except InventoryDomainError as exc:
             return InventoryResult.fail(str(exc), "INVENTORY_RULE_VIOLATION",
                                         operation_id=operation_id)
@@ -146,7 +147,7 @@ class ExpireInventoryUseCase:
                         branch_id=row["branch_id"], warehouse_id=row["warehouse_id"],
                         source_module="inventory", source_document_type="EXPIRY",
                         source_document_id=row["lot_id"],
-                        operation_id=f"{operation_id}:{row['balance_id']}",
+                        operation_id=derived_uuidv7(operation_id, f"{row['balance_id']}"),
                         created_by_user_id=actor_user_id, lines=[line])
                     _, already = post_movement(uow, movement, actor_user_id=actor_user_id)
                     if already:
@@ -156,7 +157,7 @@ class ExpireInventoryUseCase:
                         expired_lots.add(row["lot_id"])
                         payload = build_event_payload(
                             InventoryEvents.INVENTORY_LOT_EXPIRED,
-                            operation_id=f"{operation_id}:{row['lot_id']}",
+                            operation_id=derived_uuidv7(operation_id, f"{row['lot_id']}"),
                             entity_id=row["lot_id"], product_id=row["product_id"],
                             lot_id=row["lot_id"], branch_id=row["branch_id"],
                             warehouse_id=row["warehouse_id"], user_id=actor_user_id)
@@ -164,7 +165,7 @@ class ExpireInventoryUseCase:
                             event_id=payload["event_id"],
                             event_name=InventoryEvents.INVENTORY_LOT_EXPIRED,
                             payload_json=json.dumps(payload),
-                            operation_id=f"{operation_id}:{row['lot_id']}")
+                            operation_id=derived_uuidv7(operation_id, f"{row['lot_id']}"))
         except InventoryDomainError as exc:
             return InventoryResult.fail(str(exc), "INVENTORY_RULE_VIOLATION",
                                         operation_id=operation_id)

@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from backend.domain.analytics.exceptions import AnalyticsQueryError
+
 from backend.application.analytics.queries.bi_sales_query_service import BiSalesQueryService
 from backend.application.analytics.queries.bi_inventory_query_service import BiInventoryQueryService
 from backend.application.analytics.queries.bi_finance_query_service import BiFinanceQueryService
@@ -18,6 +20,9 @@ from backend.infrastructure.db.sales_read_source import sales_source
 
 class BiDashboardQueryService:
     def __init__(self, conn):
+        #: La conexión que comparten las consultas; `BiDashboardService` la usa
+        #: para leer los ajustes persistidos cuando no se le pasan (SDLC-BI-002).
+        self.connection = conn
         self.sales = BiSalesQueryService(conn)
         self.inventory = BiInventoryQueryService(conn)
         self.finance = BiFinanceQueryService(conn)
@@ -61,8 +66,8 @@ class BiDashboardQueryService:
         def _q(sql):
             try:
                 return self.sales._conn.execute(sql).fetchall()
-            except Exception:
-                return []
+            except Exception as e:
+                raise AnalyticsQueryError(f"Catálogos de filtros no disponibles: {e}") from e
         branches = [{"id": str(r[0]), "nombre": r[1]} for r in _q(
             "SELECT id, nombre FROM sucursales WHERE COALESCE(activa,1)=1 ORDER BY nombre")]
         categories = [r[0] for r in _q(

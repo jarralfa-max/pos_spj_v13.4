@@ -18,6 +18,8 @@ from __future__ import annotations
 
 import logging
 
+from backend.domain.analytics.exceptions import AnalyticsQueryError
+
 from backend.infrastructure.db.sales_read_source import sale_lines_source, sales_source
 
 logger = logging.getLogger("spj.bi.price_history")
@@ -52,7 +54,7 @@ class PriceHistoryQueryService:
             return [(float(r[0]), float(r[1] or 0)) for r in rows]
         except Exception as e:
             logger.warning("price_quantity_history: %s", e)
-            return []
+            raise AnalyticsQueryError(f"Consulta de historial de precios fallida: {e}") from e
 
     def latest_price(self, *, product_id: str, branch_id: str | None = None) -> float | None:
         sql = (f"SELECT dv.precio_unitario FROM {sale_lines_source(self._conn)} dv "
@@ -69,7 +71,7 @@ class PriceHistoryQueryService:
             return float(row[0]) if row else None
         except Exception as e:
             logger.warning("latest_price: %s", e)
-            return None
+            raise AnalyticsQueryError(f"Consulta del último precio fallida: {e}") from e
 
     def current_cost(self, *, product_id: str) -> float | None:
         try:
@@ -79,4 +81,4 @@ class PriceHistoryQueryService:
             return float(row[0]) if row and row[0] is not None else None
         except Exception as e:
             logger.warning("current_cost: %s", e)
-            return None
+            raise AnalyticsQueryError(f"Consulta del costo actual fallida: {e}") from e

@@ -406,11 +406,11 @@ Database = DatabaseWrapper
 def migrate_db(conn) -> None:
     """Compatibilidad legacy.
 
-    La migración formal vive en `migrations.engine.up`. Esta función existe para
+    La migración formal vive en `backend.infrastructure.db.migrations.engine.up`. Esta función existe para
     los fallbacks antiguos de `main.py` y scripts.
     """
     try:
-        from migrations import engine as migrator
+        from backend.infrastructure.db.migrations import engine as migrator
         migrator.up(unwrap(conn))
     except Exception as exc:
         logger.warning("migrate_db fallback no pudo ejecutar migrations.engine: %s", exc)

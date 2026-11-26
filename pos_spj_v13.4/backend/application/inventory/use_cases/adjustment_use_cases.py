@@ -49,6 +49,7 @@ from backend.domain.inventory.value_objects.authorization_grant import Authoriza
 from backend.infrastructure.db.repositories.inventory.unit_of_work import (
     InventoryUnitOfWork,
 )
+from backend.shared.ids import derived_uuidv7
 
 
 def _fail(exc, operation_id):
@@ -98,7 +99,7 @@ def _post_deltas(uow, adjustment, *, base_op, actor_user_id, invert=False) -> No
             movement_type=mtype, branch_id=adjustment.branch_id,
             warehouse_id=adjustment.warehouse_id, source_module="inventory",
             source_document_type="ADJUSTMENT", source_document_id=adjustment.id,
-            operation_id=f"{base_op}:{suffix}", created_by_user_id=actor_user_id,
+            operation_id=derived_uuidv7(base_op, f"{suffix}"), created_by_user_id=actor_user_id,
             lines=lines)
         post_movement(uow, movement, actor_user_id=actor_user_id)
 
@@ -268,8 +269,8 @@ class ReverseAdjustmentUseCase:
                 # Idempotencia por operation_id: si este reverso ya posteó sus
                 # movimientos (`{op}:in`/`{op}:out`), un reintento devuelve ok
                 # idempotente en vez de NOT_POSTED (el estado ya es REVERSED).
-                if (uow.ledger.find_by_operation_id(f"{operation_id}:in") is not None
-                        or uow.ledger.find_by_operation_id(f"{operation_id}:out")
+                if (uow.ledger.find_by_operation_id(derived_uuidv7(operation_id, "in")) is not None
+                        or uow.ledger.find_by_operation_id(derived_uuidv7(operation_id, "out"))
                         is not None):
                     return InventoryResult.ok("Ajuste ya reversado (idempotente)",
                                               entity_id=adjustment_id,

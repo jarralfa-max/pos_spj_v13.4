@@ -142,23 +142,9 @@ def build_configuracion_view(*, connection, session_context, parent=None,
         RoleManagementService,
         UserManagementService,
     )
-    from backend.infrastructure.db.repositories.settings.audit_log_repository import (
-        SqliteAuditLogRepository,
-    )
-    from backend.infrastructure.db.repositories.security.grant_version_repository import (
-        SqliteGrantVersionRepository,
-    )
-    from backend.infrastructure.db.repositories.replication.conflict_unit_of_work import (
-        ReplicationConflictUnitOfWork,
-    )
-    from backend.infrastructure.db.repositories.settings.installation_branch_repository import (
-        SqliteInstallationBranchRepository,
-    )
-    from backend.infrastructure.db.repositories.settings.installation_branch_unit_of_work import (
-        InstallationBranchUnitOfWork,
-    )
-    from backend.infrastructure.db.repositories.settings.user_directory_repository import (
-        SqliteUserDirectoryRepository,
+    # SDLC-CORE-003: los repositorios SQLite se arman en la raíz de composición.
+    from backend.infrastructure.desktop.configuracion_factory import (
+        build_configuracion_repositories,
     )
     from backend.application.services.user_security_service import UserSecurityService
     from backend.security.secrets.default_secret_store import build_default_secret_store
@@ -189,9 +175,6 @@ def build_configuracion_view(*, connection, session_context, parent=None,
         ConfiguracionAuthorizationPolicy,
         SessionPermissionChecker,
     )
-    from backend.infrastructure.db.repositories.settings.configuracion_security_repositories import (
-        ConfiguracionAuditLogRepository,
-    )
     from frontend.desktop.modules.configuracion.configuracion_presenter import ConfiguracionPresenter
     from frontend.desktop.modules.configuracion.software_updates_presenter import (
         SoftwareUpdatesPresenter,
@@ -211,20 +194,20 @@ def build_configuracion_view(*, connection, session_context, parent=None,
     # MISMA política (y el actor de la sesión, no el que traiga el llamador).
     action_authorizer = ConfiguracionActionAuthorizer(
         authorization, actor=lambda: str(getattr(session, "user_id", "") or ""))
-    user_directory = SqliteUserDirectoryRepository(connection)
-    audit_log = SqliteAuditLogRepository(connection)
+    repos = build_configuracion_repositories(connection)
+    user_directory = repos.user_directory
+    audit_log = repos.audit_log
     user_management_service = UserManagementService(
-        user_directory, audit_log, grant_versions=SqliteGrantVersionRepository(connection))
+        user_directory, audit_log, grant_versions=repos.grant_versions())
     role_management_service = RoleManagementService(user_directory, audit_log)
-    company_profile_service = CompanyProfileService(
-        SqliteInstallationBranchRepository(connection))
+    company_profile_service = CompanyProfileService(repos.installation_branch)
     user_security_service = UserSecurityService(
         connection, permission_checker=session.tiene_permiso if session is not None else None)
     presenter = ConfiguracionPresenter(
         query_service, session_context=session,
         address_search_factory=_address_search_factory(connection),
         authorization=authorization,
-        audit_log_repository=ConfiguracionAuditLogRepository(connection),
+        audit_log_repository=repos.configuracion_audit_log,
         approve_change_request_uc=ApproveFeatureFlagChangeRequestUseCase(connection, authorization=action_authorizer),
         reject_change_request_uc=RejectFeatureFlagChangeRequestUseCase(connection, authorization=action_authorizer),
         apply_change_request_uc=ApplyFeatureFlagChangeRequestUseCase(connection, authorization=action_authorizer),
@@ -306,7 +289,7 @@ def build_configuracion_view(*, connection, session_context, parent=None,
         save_role_uc=SaveRoleUseCase(role_management_service, authorization=authorization),
         company_profile_service=company_profile_service,
         set_installation_branch_uc=SetInstallationBranchUseCase(
-            lambda: InstallationBranchUnitOfWork(connection), authorization=authorization),
+            repos.installation_branch_uow, authorization=authorization),
         role_permission_matrix_query=RolePermissionMatrixQuery(connection),
         save_role_permissions_uc=SaveRolePermissionsUseCase(connection, authorization=authorization),
         test_integration_connection_uc=TestIntegrationConnectionUseCase(connection, secret_store, authorization=action_authorizer),
@@ -322,7 +305,7 @@ def build_configuracion_view(*, connection, session_context, parent=None,
         role_assignments=RoleAssignmentService(
             connection, authorization=authorization,
             actor=lambda: getattr(session, "user_id", "") or "", audit_log=audit_log,
-            grant_versions=SqliteGrantVersionRepository(connection)),
+            grant_versions=repos.grant_versions()),
         software_updates=SoftwareUpdatesPresenter(
             build_software_update_dependencies(connection, session_context=session),
             copy_file=copy_package_file, request_handoff=request_update_handoff),

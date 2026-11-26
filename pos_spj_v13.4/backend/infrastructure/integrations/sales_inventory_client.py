@@ -107,6 +107,7 @@ from backend.domain.sales.exceptions import (
 from backend.infrastructure.db.repositories.inventory.reservation_repository import (
     ReservationRepository,
 )
+from backend.shared.ids import derived_uuidv7
 
 logger = logging.getLogger("spj.sales.inventory_client")
 
@@ -119,7 +120,7 @@ def _reserve_operation_id(sale_id: str, product_id: str) -> str:
     de duplicarlo. Un UUID nuevo en cada intento crearía una reserva más por
     cada reintento, y el disponible bajaría sin que nadie hubiera vendido nada.
     """
-    return f"{sale_id}:reserve:{product_id}"
+    return derived_uuidv7(sale_id, f"reserve:{product_id}")
 
 
 def _sale_movement_use_case(use_case_cls, actor_user_id):
@@ -412,7 +413,7 @@ class SalesInventoryClient:
                 # Por reserva, no por producto: un producto vendido de dos
                 # lotes tiene dos reservas, y con la misma identidad la segunda
                 # se tomaría por un reintento de la primera.
-                operation_id=f"{sale_id}:fulfill:{reservation.id}",
+                operation_id=derived_uuidv7(sale_id, f"fulfill:{reservation.id}"),
                 actor_user_id=self._actor_user_id, owns_transaction=False,
             )
             if not result.success:
@@ -468,7 +469,7 @@ class SalesInventoryClient:
             movement_type=MovementType.SALE_ISSUE, branch_id=self._branch_id,
             warehouse_id=self.warehouse_id, source_module="sales",
             source_document_type="SALE", source_document_id=str(sale.id),
-            operation_id=f"{sale.id}:sale-issue",
+            operation_id=derived_uuidv7(sale.id, "sale-issue"),
             created_by_user_id=str(self._actor_user_id), lines=lines)
         result = _sale_movement_use_case(PostInventoryMovementUseCase, self._actor_user_id).execute(
             self._connection, movement, actor_user_id=str(self._actor_user_id),
@@ -536,7 +537,7 @@ class SalesInventoryClient:
             movement_type=MovementType.SALE_ISSUE, branch_id=self._branch_id,
             warehouse_id=self.warehouse_id, source_module="sales",
             source_document_type="SALE", source_document_id=str(sale_id),
-            operation_id=f"{sale_id}:sale-issue",
+            operation_id=derived_uuidv7(sale_id, "sale-issue"),
             created_by_user_id=str(self._actor_user_id), lines=lines)
         result = _sale_movement_use_case(PostInventoryMovementUseCase, self._actor_user_id).execute(
             self._connection, movement, actor_user_id=str(self._actor_user_id),
@@ -556,7 +557,7 @@ class SalesInventoryClient:
         for reservation in self._active_reservations(reservation_handle):
             result = use_case.execute(
                 self._connection, reservation_id=reservation.id,
-                operation_id=f"{reservation_handle}:release:{reservation.id}",
+                operation_id=derived_uuidv7(reservation_handle, f"release:{reservation.id}"),
                 actor_user_id=self._actor_user_id, reason=reason, owns_transaction=False,
             )
             if not result.success:

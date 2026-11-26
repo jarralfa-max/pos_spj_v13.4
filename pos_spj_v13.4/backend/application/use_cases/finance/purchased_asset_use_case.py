@@ -25,6 +25,7 @@ from backend.domain.finance.exceptions import AssetNotActiveError, FinanceDomain
 from backend.domain.finance.value_objects.money import Money
 from backend.infrastructure.db.repositories.finance.unit_of_work import FinanceUnitOfWork
 from backend.shared.events.event_names import EventName
+from backend.shared.ids import derived_uuidv7
 
 logger = logging.getLogger("spj.finance.purchased_asset")
 
@@ -48,7 +49,7 @@ def register_purchased_asset_in(uow: FinanceUnitOfWork, profile, payload: dict, 
     if existing is not None:
         return existing
     asset = FixedAsset.from_recognized_purchase(
-        f"Activo de compra {document_number}", cost, f"{operation_id}:asset",
+        f"Activo de compra {document_number}", cost, derived_uuidv7(operation_id, "asset"),
         asset_account_id=profile.account_for("asset_account_id"),
         source_document_id=document_id, source_document_number=document_number,
         acquisition_date=issue_date, supplier_id=payload.get("supplier_id") or None,

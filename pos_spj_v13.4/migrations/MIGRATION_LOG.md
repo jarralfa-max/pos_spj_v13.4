@@ -5731,3 +5731,19 @@ Solo agrega; no renombra ni borra nada, y es idempotente.
 Se agrega `backend/domain/payments` con `PaymentIntent`, catálogos de canal/método/propósito/estado y excepciones tipadas. La intención usa UUIDv7 opaco como `external_reference`, exige Decimal positivo, verifica coincidencia exacta de importe/moneda/referencia al aprobar y permite replay del mismo `provider_payment_id` sin repetir la transición. Se agregan pruebas unitarias de dominio.
 
 **Sin cambio de esquema y sin integración activa:** aún no se crean repositorios, tablas, adaptadores HTTP, endpoints webhook ni controles de POS/WhatsApp. La persistencia y el índice único de `provider_payment_id` deben llegar antes de procesar cobros reales. Ventas y Finanzas conservan sus rutas oficiales. Diseño completo en `docs/architecture/PAYMENTS_BOUNDED_CONTEXT.md`.
+
+### 419 — parámetros de BI gobernados y alertas analíticas persistidas (2026-11-18, SDLC-BI-002)
+
+- Sincroniza el catálogo gobernado con las definiciones `bi.*` (umbrales de merma, margen, caída de
+  ventas, CxC y compras; ventana de pronóstico; meta). Omisiones idénticas a las que vivían en memoria.
+- `analytical_alert_rules` (id UUIDv7 estable por tipo + métrica) y `analytical_alerts` (alerta y ciclo
+  de vida con actor y motivo; índices por fingerprint y por estado).
+- Sólo agrega. Idempotente. Probada sobre bases en memoria/temporales, no sobre una copia de la base real.
+- Reversa: borrar ambas tablas, las definiciones `bi.*` y la versión 419 de `schema_migrations`.
+
+### 420 — esquema de RRHH y Proveedores sólo desde migraciones (2026-11-19, SDLC-CORE-003)
+
+- La UI (`build_hr_presenter`, `build_supplier_presenter`) dejó de ejecutar `create_hr_schema` /
+  `create_supplier_schema` al abrirse. Esta migración ejecuta esos mismos creadores idempotentes una
+  vez, para que una base existente quede con el esquema que antes completaba la vista.
+- Sólo agrega. Idempotente. Reversa: borrar la versión 420 de `schema_migrations`.

@@ -24,7 +24,7 @@ class DatabaseMigrationStep:
             )
 
         try:
-            from migrations import engine as migration_engine
+            from backend.infrastructure.db.migrations import engine as migration_engine
 
             migration_engine.up(context.conn)
         except Exception as exc:

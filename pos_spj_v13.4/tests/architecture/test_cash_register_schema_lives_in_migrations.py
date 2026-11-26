@@ -10,7 +10,7 @@ CONFIGURATION_MIGRATION = REPO / "migrations/standalone/176_cash_register_config
 
 class CashRegisterSchemaArchitectureTests(unittest.TestCase):
     def test_schema_is_registered_for_clean_and_incremental_bootstrap(self):
-        engine = (REPO / "migrations/engine.py").read_text(encoding="utf-8")
+        engine = (REPO / "backend/infrastructure/db/migrations/engine.py").read_text(encoding="utf-8")
         base = (REPO / "migrations/m000_base_schema.py").read_text(encoding="utf-8")
         self.assertIn('"175",  "migrations.standalone.175_cash_register_bounded_context_schema"', engine)
         self.assertIn("_create_cash_register_bounded_context", base)

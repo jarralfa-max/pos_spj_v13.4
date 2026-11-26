@@ -40,6 +40,7 @@ from backend.domain.inventory.enums import (
     LotQualityStatus,
     MovementType,
 )
+from backend.shared.ids import derived_uuidv7
 
 logger = logging.getLogger("spj.inventory.purchase_receipt")
 
@@ -131,7 +132,7 @@ class PurchaseReceiptHandler:
         res = lot_uc.execute(
             self._conn, product_id=product_id, lot_code=lot_code,
             origin_type=LotOrigin.PURCHASE,
-            operation_id=f"{operation_id}:lot:{product_id}:{lot_code}",
+            operation_id=derived_uuidv7(operation_id, f"lot:{product_id}:{lot_code}"),
             actor_user_id=user, supplier_lot_code=ln.get("supplier_lot_code"),
             expiration_date=ln.get("expiration_date") or ln.get("expiration"),
             origin_document_id=document_id or None, branch_id=branch_id, **extra)

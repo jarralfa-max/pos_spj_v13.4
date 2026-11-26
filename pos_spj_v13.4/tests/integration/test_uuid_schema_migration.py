@@ -18,7 +18,7 @@ import pytest
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[2]
 IDS_PATH = PACKAGE_ROOT / "backend" / "shared" / "ids.py"
-MIGRATION_ENGINE = PACKAGE_ROOT / "migrations" / "engine.py"
+MIGRATION_ENGINE = PACKAGE_ROOT / "backend" / "infrastructure" / "db" / "migrations" / "engine.py"
 
 UUID_PATTERN = re.compile(
     r"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
