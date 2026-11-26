@@ -5747,3 +5747,21 @@ Se agrega `backend/domain/payments` con `PaymentIntent`, catálogos de canal/mé
   `create_supplier_schema` al abrirse. Esta migración ejecuta esos mismos creadores idempotentes una
   vez, para que una base existente quede con el esquema que antes completaba la vista.
 - Sólo agrega. Idempotente. Reversa: borrar la versión 420 de `schema_migrations`.
+
+### 396 — umbral de aprobación de mermas (2026-11-16, SDLC-LOSS-001)
+
+- Sólo sincroniza el catálogo gobernado: agrega `losses.approval.manager_threshold_pct` (PERCENT, 5 por omisión,
+  ámbitos global y sucursal). Sin tablas ni datos operativos nuevos.
+- Lo lee `LossApprovalService`: una línea por encima del % del stock del producto en el almacén exige
+  `MERMA.aprobar_sobre_limite`.
+- Probada con el motor sobre base temporal en memoria. **No** se probó sobre una copia de la base real.
+- Reversa: revertir el commit; la definición sobrante no afecta a nadie.
+
+### 397 — permisos de Mermas sembrados a los roles (2026-11-21, SDLC-LOSS-001)
+
+- Decisión del responsable 2026-11-20: «siembra los permisos de merma a los roles». Sólo `INSERT OR IGNORE`
+  en `rol_permisos` (modulo `MERMA`): `system_owner`/`admin` todo; `gerente` reportar/revisar/aprobar/
+  aprobar_sobre_limite/rechazar/inventario.aplicar/valorizar y páginas; `cajero`/`almacen` sólo reportar y enviar.
+- Roles ausentes se omiten (no se crean). No existe rol «supervisor».
+- Probada sobre base temporal en memoria (`tests/integration/losses/test_sdlc_loss001_permissions_seed.py`).
+- Reversa: borrar las filas `MERMA` sembradas por esta migración.

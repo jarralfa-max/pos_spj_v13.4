@@ -17,6 +17,12 @@ from backend.application.losses.register_general_loss import RegisterGeneralLoss
 from backend.application.losses.loss_inventory_integration import LossInventoryIntegrationService
 from backend.application.losses.production_loss import ProductionLossAnalysisService
 from backend.application.losses.yield_queries import YieldMonitoringQueryService
+from backend.application.losses.approval import LossApprovalService
+from backend.infrastructure.persistence.loss_approval_repository import LossApprovalRepository
+from frontend.desktop.modules.losses.pages.loss_approval_page import LossApprovalPage
+from frontend.desktop.modules.losses.presenters.loss_approval_presenter import (
+    LossApprovalPresenter,
+)
 from frontend.desktop.modules.losses.pages.yield_monitoring_page import YieldMonitoringPage
 from frontend.desktop.modules.losses.presenters.yield_monitoring_presenter import (
     YieldMonitoringPresenter,
@@ -209,6 +215,14 @@ def build_losses_wiring(
     # dos sitios donde cambiar el día que lleve caché o política.
     yield_presenter = YieldMonitoringPresenter(
         services["yield_monitoring_query_service"], context_provider)
+    # SDLC-LOSS-001: la aprobación reutiliza los servicios de inventario y
+    # valuación ya construidos (una sola instancia de cada uno).
+    services["loss_approval_service"] = LossApprovalService(
+        LossApprovalRepository(connection), authorization,
+        inventory=services["loss_inventory_service"],
+        valuation=services["loss_valuation_service"])
+    approval_presenter = LossApprovalPresenter(
+        services["loss_approval_service"], context_provider)
 
     def page_builder(page_id: str):
         if page_id == "losses_registration":
@@ -219,6 +233,8 @@ def build_losses_wiring(
             return LossAnalyticsPage(analytics_presenter)
         if page_id == "losses_yields":
             return YieldMonitoringPage(yield_presenter)
+        if page_id == "losses_pending":
+            return LossApprovalPage(approval_presenter)
         return build_page(page_id)
 
     return LossesWiring(has_permission, page_builder, services)

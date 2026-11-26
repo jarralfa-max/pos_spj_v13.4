@@ -17,6 +17,7 @@ from backend.application.event_handlers.inventory.purchase_stock_entry_bridge im
 )
 from backend.application.inventory.queries import InventoryAvailabilityQueryService
 from backend.infrastructure.db.schema.inventory_schema import create_inventory_schema
+from tests.integration.inventory._technical_location import seed_available_location
 
 
 @pytest.fixture
@@ -24,6 +25,7 @@ def conn():
     c = sqlite3.connect(":memory:")
     c.row_factory = sqlite3.Row
     create_inventory_schema(c)
+    seed_available_location(c, "b1")  # SDLC-INV-003
     c.commit()
     yield c
     c.close()

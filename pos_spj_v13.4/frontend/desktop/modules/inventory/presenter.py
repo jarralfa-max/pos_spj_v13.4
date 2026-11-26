@@ -73,7 +73,7 @@ class InventoryPresenter:
                  weight_query_factory=None, receipt_query_factory=None,
                  count_query_factory=None, adjustment_query_factory=None,
                  alert_query_factory=None, settings_query_factory=None,
-                 release_quarantine_uc=None, dispose_quarantine_uc=None,
+                 release_quarantine_uc=None,
                  open_quarantine_uc=None, product_query_factory=None,
                  create_adjustment_uc=None, approve_adjustment_uc=None,
                  post_adjustment_uc=None, reverse_adjustment_uc=None,
@@ -118,7 +118,6 @@ class InventoryPresenter:
         self._alert_factory = alert_query_factory
         self._settings_factory = settings_query_factory
         self._release_quarantine_uc = release_quarantine_uc
-        self._dispose_quarantine_uc = dispose_quarantine_uc
         self._open_quarantine_uc = open_quarantine_uc
         self._product_factory = product_query_factory
         self._create_adjustment_uc = create_adjustment_uc
@@ -1127,29 +1126,6 @@ class InventoryPresenter:
             return bool(result.success), result.message, self._result_data(result)
         except Exception:
             logger.exception("InventoryPresenter.release_quarantine failed")
-            return False, "Error inesperado; revise el log.", {}
-
-    def dispose_quarantine(self, *, quarantine_id: str,
-                           reason: str = "") -> tuple[bool, str, dict]:
-        """Dispone (da de baja) el stock de una cuarentena abierta (§31):
-        movimiento de salida definitivo, irreversible."""
-        if self._dispose_quarantine_uc is None:
-            return False, "Disposición de cuarentena no disponible.", {}
-        qid = str(quarantine_id or "").strip()
-        if not qid:
-            return False, "Selecciona una cuarentena.", {}
-        try:
-            result = self._dispose_quarantine_uc.execute(
-                self._conn(), quarantine_id=qid, operation_id=new_uuid(),
-                actor_user_id=self._actor(), reason=str(reason or "").strip())
-            if result.success and self._dispatch is not None:
-                try:
-                    self._dispatch()
-                except Exception:
-                    logger.exception("post-commit dispatch failed")
-            return bool(result.success), result.message, self._result_data(result)
-        except Exception:
-            logger.exception("InventoryPresenter.dispose_quarantine failed")
             return False, "Error inesperado; revise el log.", {}
 
     def open_quarantine(self, *, product_id: str, reason: str, quantity,

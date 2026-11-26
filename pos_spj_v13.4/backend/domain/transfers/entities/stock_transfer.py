@@ -109,7 +109,11 @@ class StockTransferLine:
 
     def dispatch(self, quantity: Decimal | str | int, weight: Decimal | str | int = ZERO) -> None:
         quantity, weight = _decimal(quantity), _decimal(weight)
-        if quantity <= ZERO or quantity > self.dispatchable_quantity or weight < ZERO or weight > self.picked_weight - self.dispatched_weight:
+        # SDLC-TRF-001 (decisión 2026-11-20): el origen cuantifica antes de salir;
+        # si no pesó al surtir, pesa al despachar.
+        weight_capped = self.picked_weight > ZERO
+        if quantity <= ZERO or quantity > self.dispatchable_quantity or weight < ZERO or (
+                weight_capped and weight > self.picked_weight - self.dispatched_weight):
             raise TransferPickingNotCompleteError("Dispatch exceeds picked line values")
         self.dispatched_quantity += quantity
         self.dispatched_weight += weight

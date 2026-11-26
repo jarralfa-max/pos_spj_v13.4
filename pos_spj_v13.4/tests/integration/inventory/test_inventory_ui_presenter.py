@@ -42,7 +42,6 @@ from backend.application.inventory.use_cases import (
     CreateZoneUseCase,
     DeactivateLocationUseCase,
     DeactivateWarehouseUseCase,
-    DisposeQuarantineUseCase,
     ExpireInventoryUseCase,
     GenerateExpiryAlertsUseCase,
     GenerateReplenishmentSuggestionsUseCase,
@@ -76,6 +75,7 @@ from backend.domain.inventory.entities.inventory_movement import (
 )
 from backend.domain.inventory.enums import MovementType
 from backend.infrastructure.db.schema.inventory_schema import create_inventory_schema
+from tests.integration.inventory._technical_location import seed_available_location
 from backend.infrastructure.hardware.scale_gateway import StubScaleGateway
 from frontend.desktop.modules.inventory.presenter import InventoryPresenter
 
@@ -97,6 +97,7 @@ def conn():
     c = sqlite3.connect(":memory:")
     c.row_factory = sqlite3.Row
     create_inventory_schema(c)
+    seed_available_location(c, "w1")  # SDLC-INV-003
     c.commit()
     yield c
     c.close()
@@ -140,7 +141,6 @@ def _presenter(conn, *, session=None, scale_gateway_factory=None):
         alert_query_factory=AlertQueryService,
         settings_query_factory=SettingsQueryService,
         release_quarantine_uc=ReleaseQuarantineUseCase(),
-        dispose_quarantine_uc=DisposeQuarantineUseCase(),
         create_adjustment_uc=CreateAdjustmentUseCase(),
         approve_adjustment_uc=ApproveAdjustmentUseCase(),
         post_adjustment_uc=PostAdjustmentUseCase(),
@@ -795,7 +795,8 @@ class TestPresenter:
 
 
 class TestQuarantineCommands:
-    """P0-B pilot — release/dispose are real authorized commands, not reads."""
+    """P0-B pilot — release is a real authorized command, not a read. Disponer se
+    retiró de Inventario: sólo Mermas da de baja (SDLC-INV-001)."""
 
     def _open_quarantine(self, conn, *, operation_id="q-1"):
         from backend.domain.inventory.enums import QuarantineReason
@@ -814,23 +815,9 @@ class TestQuarantineCommands:
         assert ok, message
         assert pres.quarantines().total == 0
 
-    def test_dispose_quarantine_issues_stock_and_closes_it(self, conn):
-        qid = self._open_quarantine(conn, operation_id="q-2")
-        pres = _presenter(conn)
-        ok, message, _ = pres.dispose_quarantine(
-            quarantine_id=qid, reason="Producto contaminado")
-        assert ok, message
-        assert pres.quarantines().total == 0
-
     def test_release_quarantine_without_selection_does_not_call_backend(self, conn):
         pres = _presenter(conn)
         ok, message, _ = pres.release_quarantine(quarantine_id="")
-        assert not ok
-        assert "Selecciona" in message
-
-    def test_dispose_quarantine_without_selection_does_not_call_backend(self, conn):
-        pres = _presenter(conn)
-        ok, message, _ = pres.dispose_quarantine(quarantine_id="")
         assert not ok
         assert "Selecciona" in message
 
@@ -843,17 +830,6 @@ class TestQuarantineCommands:
         ok, message, _ = pres.release_quarantine(quarantine_id="q-1")
         assert not ok
         assert "no disponible" in message
-
-    def test_dispose_quarantine_unavailable_when_not_wired(self, conn):
-        pres = InventoryPresenter(
-            connection_provider=lambda: conn,
-            availability_service_factory=InventoryAvailabilityQueryService,
-            replenishment_query_factory=ReplenishmentQueryService,
-            quarantine_query_factory=QuarantineQueryService)
-        ok, message, _ = pres.dispose_quarantine(quarantine_id="q-1")
-        assert not ok
-        assert "no disponible" in message
-
 
 class TestAdjustmentCommands:
     """P0-C resumption — create/approve/post/reverse are real authorized

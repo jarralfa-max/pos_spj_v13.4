@@ -18,7 +18,9 @@ from backend.domain.losses.events import LossEvents
 
 logger = logging.getLogger("spj.losses.outbox_dispatcher")
 
-REQUIRES_CONSUMER = frozenset({LossEvents.LOSS_FINANCE_RECOGNITION_REQUESTED})
+#: SDLC-LOSS-001: el reverso de inventario revierte el asiento de la merma.
+REQUIRES_CONSUMER = frozenset({LossEvents.LOSS_FINANCE_RECOGNITION_REQUESTED,
+                               LossEvents.LOSS_INVENTORY_REVERSED})
 MAX_ATTEMPTS = 10
 
 

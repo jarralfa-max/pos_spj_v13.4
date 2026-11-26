@@ -42,7 +42,9 @@ class DispatchTransferShipmentUseCase:
         inventory_gateway: InventoryTransferGateway,
         authorization: TransferAuthorizationPolicy,
         event_sink: TransferEventSink | None = None,
+        product_profiles=None,
     ) -> None:
+        self._product_profiles = product_profiles
         self._transfer_repository = transfer_repository
         self._shipment_repository = shipment_repository
         self._inventory_gateway = inventory_gateway
@@ -72,6 +74,16 @@ class DispatchTransferShipmentUseCase:
             warehouse_id=transfer.origin_node.warehouse_id,
             location_id=transfer.origin_node.location_id,
         )
+        if self._product_profiles is not None:
+            # SDLC-TRF-001 (decisión 2026-11-20): el origen cuantifica antes de salir.
+            productos = {line.id: line.product_id for line in transfer.lines}
+            for line in command.lines:
+                perfil = self._product_profiles.get_transfer_profile(
+                    productos[line.transfer_line_id])
+                if perfil.catch_weight and Decimal(str(line.weight or 0)) <= 0:
+                    raise ValueError(
+                        "Producto de peso variable: el origen debe pesarlo antes de "
+                        "despachar; sin peso no sale.")
         lines = tuple(
             TransferShipmentLine(line.transfer_line_id, line.quantity, line.weight)
             for line in command.lines

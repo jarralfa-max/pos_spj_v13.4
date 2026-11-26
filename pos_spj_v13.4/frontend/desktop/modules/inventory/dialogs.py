@@ -52,20 +52,6 @@ from frontend.desktop.modules.inventory.view_models import (
 )
 
 
-class DisposeQuarantineDialog(FormDialog):
-    """Motivo de disposición (baja definitiva) de una cuarentena — auditado."""
-
-    def __init__(self, parent=None) -> None:
-        super().__init__(parent, title="Disponer cuarentena")
-        self.reason_input = StandardTextArea(self, placeholder="Motivo de la disposición…")
-        self.reason_input.setMaximumHeight(90)
-        self.form.addRow("Motivo:", self.reason_input)
-        self.add_button_box(ok_text="Disponer")
-
-    def reason(self) -> str:
-        return self.reason_input.value()
-
-
 class OpenQuarantineDialog(FormDialog):
     """Poner stock en cuarentena: producto (búsqueda canónica), motivo,
     ubicación real (opcional — lista acotada del almacén, §P0-04 corolario) y

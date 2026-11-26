@@ -14,6 +14,8 @@ class InventoryTransferRequest:
     actor_id: str
     receipt: TransferReceipt | None = None
     allocations: tuple[TransferLotAllocation, ...] = ()
+    #: SDLC-TRF-003: almacén destino elegido al recibir.
+    warehouse_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,9 +69,9 @@ class CanonicalInventoryTransferGateway:
         self._dispatch.execute(InventoryTransferRequest(transfer, operation_id, actor_id))
 
     def receive(self, *, transfer: StockTransfer, receipt: TransferReceipt,
-                operation_id: str, actor_id: str) -> None:
+                operation_id: str, actor_id: str, warehouse_id: str | None = None) -> None:
         self._receipt.execute(InventoryTransferRequest(
-            transfer, operation_id, actor_id, receipt=receipt))
+            transfer, operation_id, actor_id, receipt=receipt, warehouse_id=warehouse_id))
 
     def dispatch_return(self, *, transfer_return: TransferReturn,
                         operation_id: str, actor_id: str) -> None:

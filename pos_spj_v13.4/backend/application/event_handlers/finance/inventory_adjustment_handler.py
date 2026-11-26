@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from backend.application.event_handlers.finance.handler_base import FinanceEventHandler
 from backend.application.services.finance.posting_engine import PostingEngine
-from backend.domain.finance.enums import JournalType, PostingPurpose
+from backend.domain.finance.enums import JournalEntryStatus, JournalType, PostingPurpose
 from backend.domain.finance.exceptions import FinanceDomainError
 from backend.domain.finance.services.journal_posting_service import LineSpec
 from backend.domain.finance.value_objects.posting_reference import PostingReference
@@ -24,6 +24,11 @@ class InventoryAdjustmentHandler(FinanceEventHandler):
         adjustment_id = str(payload.get("adjustment_id") or "")
         if not adjustment_id:
             raise FinanceDomainError("Evento de ajuste sin adjustment_id")
+        missing = payload.get("missing_cost_product_ids") or ()
+        if missing:
+            raise FinanceDomainError(
+                "El ajuste no se puede asentar: sin costo vigente para "
+                + ", ".join(str(p) for p in missing))
         entry_date = self.event_date(payload)
         amount = self.money(payload, "amount", currency)
         direction = str(payload.get("direction") or "").upper()
@@ -45,6 +50,34 @@ class InventoryAdjustmentHandler(FinanceEventHandler):
                              str(payload["operation_id"])),
             lines, currency_code=currency, branch_id=payload.get("branch_id"),
         )
+
+
+class InventoryAdjustmentReversedHandler(FinanceEventHandler):
+    """INVENTORY_ADJUSTMENT_REVERSED (SDLC-INV-001) — el reverso físico de un
+    ajuste revierte su asiento. Si el asiento original aún no existe, falla y el
+    evento queda pendiente hasta que exista."""
+
+    event_name = "INVENTORY_ADJUSTMENT_REVERSED"
+
+    def __init__(self, connection) -> None:
+        super().__init__(connection)
+        self._engine = PostingEngine()
+
+    def _handle(self, uow, payload: dict) -> None:
+        adjustment_id = str(payload.get("adjustment_id") or "")
+        if not adjustment_id:
+            raise FinanceDomainError("Reverso de ajuste sin adjustment_id")
+        original = uow.journal_entries.find_by_posting_reference(
+            "inventory", adjustment_id, PostingPurpose.INVENTORY_ADJUSTMENT)
+        if original is None:
+            raise FinanceDomainError(
+                f"No existe asiento del ajuste {adjustment_id} que revertir todavía")
+        if original.status is JournalEntryStatus.REVERSED:
+            return
+        self._engine.reverse(uow, original, self.event_date(payload),
+                             str(payload.get("reason") or "Reverso de ajuste de inventario"),
+                             str(payload["operation_id"]),
+                             created_by=payload.get("user_id"))
 
 
 class ProductionCompletedHandler(FinanceEventHandler):

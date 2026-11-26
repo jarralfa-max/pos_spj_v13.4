@@ -62,6 +62,7 @@ from backend.application.inventory.use_cases import (
 )
 from backend.domain.inventory.enums import InventoryStatus
 from backend.infrastructure.db.schema.inventory_schema import create_inventory_schema
+from tests.integration.inventory._technical_location import seed_available_location
 from frontend.desktop.modules.inventory.presenter import InventoryPresenter
 
 
@@ -76,6 +77,7 @@ def conn():
     c = sqlite3.connect(":memory:")
     c.row_factory = sqlite3.Row
     create_inventory_schema(c)
+    seed_available_location(c, "w1")  # SDLC-INV-003
     c.executescript(
         """
         CREATE TABLE products (

@@ -112,6 +112,13 @@ class ConfirmTransferReceiptUseCase:
         }
         for line in command.lines:
             quantity, weight = remaining[line.transfer_line_id]
+            if (_decimal(line.observed_weight) > 0
+                    and shipped[line.transfer_line_id].weight <= 0):
+                # SDLC-TRF-001 (decisión 2026-11-20): lo que el origen no pesó no se
+                # acepta; el peso de destino no sustituye al del origen.
+                raise TransferReceiptNotAllowedError(
+                    "La línea salió del origen sin pesar: el origen debe cuantificarla; "
+                    "no se acepta el peso de destino.")
             if (_decimal(line.observed_quantity) > quantity
                     or _decimal(line.observed_weight) > weight):
                 raise TransferOverReceiptError("Receipt exceeds shipment balance")
@@ -125,7 +132,8 @@ class ConfirmTransferReceiptUseCase:
             permission_code=(TransferPermissions.PARTIAL_RECEIVE if partial
                              else TransferPermissions.RECEIVE),
             branch_id=transfer.destination_node.branch_id,
-            warehouse_id=transfer.destination_node.warehouse_id,
+            warehouse_id=(command.destination_warehouse_id
+                          or transfer.destination_node.warehouse_id),
             location_id=transfer.destination_node.location_id,
         )
         if command.qr_payload is not None:
@@ -138,7 +146,10 @@ class ConfirmTransferReceiptUseCase:
         assessments: dict[str, tuple[ProductTransferProfile, ColdChainAssessment]] = {}
         for observed in command.lines:
             transfer_line = transfer_lines[observed.transfer_line_id]
-            requires_profile = (transfer.cold_chain_required or transfer_line.lot_required
+            # SDLC-TRF-001: con perfiles inyectados se evalúa SIEMPRE el perfil del
+            # producto (antes sólo si el renglón venía marcado, y la UI nunca marca).
+            requires_profile = (self._product_profiles is not None
+                                or transfer.cold_chain_required or transfer_line.lot_required
                                 or transfer_line.quality_required
                                 or transfer_line.temperature_required
                                 or _decimal(observed.observed_pieces) > 0)
@@ -151,6 +162,11 @@ class ConfirmTransferReceiptUseCase:
                 raise TransferReceiptNotAllowedError("Product profile identity mismatch")
             if profile.lot_required and not observed.lot_id:
                 raise TransferReceiptNotAllowedError("Lot-controlled receipt requires a lot")
+            # SDLC-TRF-001 (decisión 2026-11-20): lo que el origen no pesó no se acepta.
+            if profile.catch_weight and shipped[observed.transfer_line_id].weight <= 0:
+                raise TransferReceiptNotAllowedError(
+                    "La línea salió del origen sin pesar: el origen debe cuantificarla; "
+                    "no se acepta el peso de destino.")
             if profile.catch_weight and (
                 _decimal(observed.observed_pieces) <= 0 or _decimal(observed.observed_weight) <= 0
             ):
@@ -186,11 +202,14 @@ class ConfirmTransferReceiptUseCase:
             qr_reference=command.qr_payload,
         )
         differences = tuple(transfer.receive(receipt))
+        elegido = ({"warehouse_id": command.destination_warehouse_id}
+                   if command.destination_warehouse_id else {})
         self._inventory_gateway.receive(
             transfer=transfer,
             receipt=receipt,
             operation_id=command.operation_id,
             actor_id=command.received_by_user_id,
+            **elegido,
         )
         self._transfer_repository.save(transfer)
         self._receipt_repository.save(receipt, differences)

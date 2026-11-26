@@ -67,7 +67,6 @@ def build_inventory_presenter(connection, session_context=None) -> InventoryPres
         CreateZoneUseCase,
         DeactivateLocationUseCase,
         DeactivateWarehouseUseCase,
-        DisposeQuarantineUseCase,
         ExpireInventoryUseCase,
         GenerateExpiryAlertsUseCase,
         GenerateReplenishmentSuggestionsUseCase,
@@ -118,7 +117,6 @@ def build_inventory_presenter(connection, session_context=None) -> InventoryPres
         factory = InventoryUseCaseFactory.from_session(session_context)
         generate_uc = factory.generate_replenishment_suggestions()
         release_quarantine_uc = factory.release_quarantine()
-        dispose_quarantine_uc = factory.dispose_quarantine()
         open_quarantine_uc = factory.quarantine_stock()
         create_adjustment_uc = factory.create_adjustment()
         approve_adjustment_uc = factory.approve_adjustment()
@@ -158,7 +156,6 @@ def build_inventory_presenter(connection, session_context=None) -> InventoryPres
     else:
         generate_uc = GenerateReplenishmentSuggestionsUseCase()
         release_quarantine_uc = ReleaseQuarantineUseCase()
-        dispose_quarantine_uc = DisposeQuarantineUseCase()
         open_quarantine_uc = QuarantineStockUseCase()
         create_adjustment_uc = CreateAdjustmentUseCase()
         approve_adjustment_uc = ApproveAdjustmentUseCase()
@@ -218,7 +215,6 @@ def build_inventory_presenter(connection, session_context=None) -> InventoryPres
         alert_query_factory=AlertQueryService,
         settings_query_factory=SettingsQueryService,
         release_quarantine_uc=release_quarantine_uc,
-        dispose_quarantine_uc=dispose_quarantine_uc,
         open_quarantine_uc=open_quarantine_uc,
         product_query_factory=ProductQueryService.from_connection,
         create_adjustment_uc=create_adjustment_uc,

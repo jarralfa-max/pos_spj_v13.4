@@ -179,6 +179,19 @@ class SalesInventoryClient:
             self._warehouse_id = almacenes[0] if almacenes else self._branch_id
         return self._warehouse_id
 
+    def _fallback_location(self, product_id: str) -> str:
+        """SDLC-INV-003: dónde cae un faltante o una devolución sin ubicación de
+        origen: la regla única de Inventario. Sólo una sucursal sin almacén de
+        venta (convención anterior: almacén = sucursal) conserva la sucursal."""
+        if self.warehouse_id == self._branch_id:
+            return self._branch_id
+        from backend.application.inventory.queries.stock_location_resolver import (
+            StockLocationResolver,
+        )
+        return StockLocationResolver(self._connection).resolve(
+            product_id=product_id, branch_id=self._branch_id,
+            warehouse_id=self.warehouse_id)
+
     # ── reservar ─────────────────────────────────────────────────────────
     def reserve_for_sale(self, sale: Sale) -> str:
         """Reserva TODAS las líneas de la venta. Devuelve el asa (`sale.id`).
@@ -460,7 +473,7 @@ class SalesInventoryClient:
             if faltante > 0:
                 lines.append(InventoryMovementLine.create(
                     product_id=product_id, quantity=faltante,
-                    from_location_id=self._branch_id,
+                    from_location_id=self._fallback_location(product_id),
                     from_status=InventoryStatus.AVAILABLE,
                     reason_code="SALE_WITHOUT_STOCK", unit_cost=costos.get(product_id)))
         if not lines:
@@ -694,7 +707,8 @@ class SalesInventoryClient:
                         pendiente = Decimal("0")
             if pendiente > 0:
                 lines.append(InventoryMovementLine.create(
-                    product_id=componente, quantity=pendiente, to_location_id=self._branch_id,
+                    product_id=componente, quantity=pendiente,
+                    to_location_id=self._fallback_location(componente),
                     to_status=InventoryStatus.AVAILABLE, reason_code=reason_code,
                     unit_cost=ultimo_costo))
                 if ultimo_costo is not None:

@@ -181,6 +181,8 @@ class ConfirmTransferReceiptCommand:
     operation_id: str
     lines: tuple[ReceiveTransferLineCommand, ...]
     qr_payload: str | None = None
+    #: SDLC-TRF-003: almacén destino elegido al recibir (None = política del destino).
+    destination_warehouse_id: str | None = None
     offline: bool = False
     device_id: str | None = None
     local_sequence: int | None = None

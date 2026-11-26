@@ -76,6 +76,27 @@ class InventoryOutboxRepository(InventoryRepositoryBase):
             " FROM inventory_outbox WHERE status='PENDING' ORDER BY created_at LIMIT ?",
             (limit,))
 
+    def list_pending_named(self, event_names, limit: int = 200) -> list[dict]:
+        """Pendientes de los eventos indicados, en orden de creación (SDLC-INV-001:
+        el despachador local sólo entrega lo que tiene consumidor en proceso)."""
+        names = tuple(event_names)
+        if not names:
+            return []
+        marks = ",".join("?" for _ in names)
+        return self._query(
+            "SELECT id, event_id, event_name, payload_json, operation_id, created_at"
+            f" FROM inventory_outbox WHERE status='PENDING' AND event_name IN ({marks})"
+            " ORDER BY created_at, rowid LIMIT ?", (*names, limit))
+
+    def update_payload(self, outbox_id: str, payload_json: str) -> None:
+        self._execute("UPDATE inventory_outbox SET payload_json=? WHERE id=?",
+                      (payload_json, outbox_id))
+
+    def exists_for_operation(self, event_name: str, operation_id: str) -> bool:
+        return self._query_one(
+            "SELECT 1 FROM inventory_outbox WHERE event_name=? AND operation_id=?",
+            (event_name, operation_id)) is not None
+
     def get_by_event_id(self, event_id: str) -> dict | None:
         return self._query_one(
             "SELECT id, event_id, event_name, payload_json, operation_id, status"

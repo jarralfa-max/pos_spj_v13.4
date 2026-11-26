@@ -128,7 +128,8 @@ class TransferWorkspacePage(QWidget):
             self._report(self._presenter.dispatch(
                 tid, verifier_user_id=dialogo.verifier_user_id, seal=dialogo.seal.text().strip(),
                 vehicle=dialogo.vehicle.text().strip(),
-                temperature=dialogo.temperature.decimal_value()))
+                temperature=dialogo.temperature.decimal_value(),
+                weights=dialogo.weights()))
 
     def _do_receive(self) -> None:
         from frontend.desktop.modules.transfers.dialogs.cycle_dialogs import (
@@ -146,5 +147,7 @@ class TransferWorkspacePage(QWidget):
         envio = pendientes[0]
         dialogo = ReceiveTransferDialog(self, detail=detalle, shipment=envio)
         if dialogo.exec_() == QDialog.Accepted:
-            self._report(self._presenter.receive(tid, envio["shipment_id"], dialogo.lines()))
+            self._report(self._presenter.receive(tid, envio["shipment_id"], dialogo.lines(),
+                                                 operation_id=dialogo.operation_id,
+                                                 warehouse_id=dialogo.warehouse_id()))
 
