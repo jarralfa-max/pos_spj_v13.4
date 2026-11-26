@@ -26,7 +26,7 @@ from whatsapp_service.parser.intent_parser import IntentParser
 from whatsapp_service.config.numbers import NumeroConfig, NumeroTipo
 from whatsapp_service.config.schedules import ScheduleService
 from whatsapp_service.state.conversation import ConversationStore
-from whatsapp_service.erp.bridge import ERPBridge
+from whatsapp_service.erp.bridge import AmbiguousCustomerPhoneError, ERPBridge
 from whatsapp_service.erp.events import WAEventEmitter
 from whatsapp_service.flows.sucursal_flow import SucursalFlow
 from whatsapp_service.flows.registro_flow import RegistroFlow
@@ -37,7 +37,7 @@ from whatsapp_service.flows.cotizacion_flow import CotizacionFlow
 from whatsapp_service.flows.pago_flow import PagoFlow
 from whatsapp_service.flows.base_flow import FlowResult
 from whatsapp_service.messaging import interactive
-from whatsapp_service.messaging.sender import send_text
+from whatsapp_service.messaging.sender import replying_from, send_text
 from whatsapp_service.middleware.handoff import HandoffService
 from whatsapp_service.ai.intent_resolver import IntentResolver
 
@@ -107,7 +107,17 @@ class CustomerIdentificationMiddleware(MessageMiddleware):
     async def handle(self, rc: RouteContext) -> bool:
         if rc.ctx.cliente_id:
             return False
-        cliente = rc.router.erp.find_cliente_by_phone(rc.msg.from_number)
+        try:
+            cliente = rc.router.erp.find_cliente_by_phone(rc.msg.from_number)
+        except AmbiguousCustomerPhoneError as exc:
+            # SDLC-WA-012: dos clientes con el mismo teléfono. No se adivina a
+            # quién cargarle el pedido ni se da de alta un tercero.
+            logger.warning("Identidad sin resolver: %s", exc)
+            await send_text(
+                rc.msg.from_number,
+                "Tu número está registrado en más de una cuenta. Para cuidar tus "
+                "pedidos y tu saldo, un asesor confirmará tu cuenta antes de continuar.")
+            return True
         if cliente:
             rc.ctx.cliente_id = cliente["id"]
             rc.ctx.cliente_nombre = cliente["nombre"]
@@ -139,10 +149,14 @@ class FlowRegistry:
             return await self.router._handle_branch_selection(ctx, intent)
         if ctx.state in (FlowState.REGISTRO_NOMBRE, FlowState.REGISTRO_CONFIRMACION):
             return await self.router.registro_flow.handle(ctx, intent)
+        if (ctx.state.value.startswith("pedido_") or ctx.state.value.startswith("cotizacion_"))                 and not ctx.sucursal_id:
+            # SDLC-WA-013: sin sucursal resuelta no se inventa una; se pregunta
+            # (decisión del responsable para el número global).
+            return await self.router._ask_for_branch(ctx, intent)
         if ctx.state.value.startswith("pedido_"):
             if (ctx.state == FlowState.PEDIDO_CATEGORIA and
-                    not self.router.schedules.esta_abierta(ctx.sucursal_id or 1)):
-                proximo = self.router.schedules.proximo_horario_apertura(ctx.sucursal_id or 1)
+                    not self.router.schedules.esta_abierta(ctx.sucursal_id)):
+                proximo = self.router.schedules.proximo_horario_apertura(ctx.sucursal_id)
                 await interactive.send_fuera_de_horario(ctx.phone, proximo or "mañana")
                 ctx.pedido_programado = True
             return await self.router.pedido_flow.handle(ctx, intent)
@@ -235,6 +249,11 @@ class MessageRouter:
             return False
 
     async def route(self, msg: IncomingMessage, numero_cfg: NumeroConfig):
+        # SDLC-WA-013: las respuestas salen por el número que recibió el mensaje.
+        with replying_from(getattr(numero_cfg, "phone_number_id", None)):
+            await self._route(msg, numero_cfg)
+
+    async def _route(self, msg: IncomingMessage, numero_cfg: NumeroConfig):
         rc = RouteContext(self, msg, numero_cfg)
         rc.ctx = self.store.get(msg.from_number)
         rc.ctx.numero_tipo = numero_cfg.tipo.value
@@ -244,6 +263,11 @@ class MessageRouter:
             return
 
         ctx = rc.ctx
+        # SDLC-WA-013: el buscador tarifica y da existencia con la sucursal de
+        # esta conversación, no con la lista base.
+        matcher = getattr(self.parser, "matcher", None)
+        if matcher is not None and hasattr(matcher, "set_sucursal"):
+            matcher.set_sucursal(ctx.sucursal_id or "")
         intent = await self.intent_resolver.resolve(msg, ctx)
         rc.intent = intent
         logger.info("MSG %s → intent=%s, state=%s, products=%d",
@@ -271,7 +295,20 @@ class MessageRouter:
         self.store.save(ctx)
 
     def _intent_requires_branch(self, intent) -> bool:
-        return intent.intent in ("pedido", "cotizacion", "create_order", "create_quote", "schedule_order")
+        return (intent.intent in ("pedido", "cotizacion", "create_order", "create_quote", "schedule_order")
+                or getattr(intent, "action_id", "") in ("menu_pedido", "menu_cotizacion"))
+
+    async def _ask_for_branch(self, ctx, intent):
+        """SDLC-WA-013: guarda la intención y pide la sucursal; el pedido en
+        curso conserva sus productos y sigue al elegirla."""
+        from whatsapp_service.parser.intent_parser import ParsedIntent
+        pending = intent if self._intent_requires_branch(intent) else ParsedIntent(
+            intent="pedido" if ctx.state.value.startswith("pedido_") else "cotizacion",
+            source="branch_required")
+        self._store_pending_intent(ctx, pending)
+        await interactive.send_seleccion_sucursal(ctx.phone, self.erp.get_sucursales())
+        ctx.state = FlowState.SELECTING_BRANCH
+        return FlowResult(FlowState.SELECTING_BRANCH)
 
     def _store_pending_intent(self, ctx, intent) -> None:
         payload = self._intent_to_payload(intent)
@@ -336,7 +373,7 @@ class MessageRouter:
         for prod in getattr(intent, "products", []) or []:
             try:
                 ctx.pedido_items.append(PedidoItem(
-                    producto_id=int(prod["id"]),
+                    producto_id=str(prod["id"]),  # SDLC-WA-020: UUIDv7
                     nombre=prod["nombre"],
                     cantidad=to_decimal(prod.get("cantidad_solicitada", 1) or 1),
                     unidad=prod.get("unidad_solicitada") or prod.get("unidad", "kg"),

@@ -19,6 +19,7 @@ import sqlite3
 from typing import Dict
 from backend.shared.ids import new_uuid
 from whatsapp_service.phone_number import possible_match_key
+from backend.shared.phone import same_phone
 
 logger = logging.getLogger("wa.adjustment_approval")
 
@@ -43,18 +44,18 @@ class AdjustmentApprovalService:
         phone10 = _clean_phone(phone)
         if not phone10:
             return False
-        row = self.db.execute(
+        rows = self.db.execute(
             """
-            SELECT 1
+            SELECT d.cliente_tel
             FROM delivery_items di
             JOIN delivery_orders d ON d.id = di.delivery_id
             WHERE di.adjustment_status='pending_customer'
               AND REPLACE(REPLACE(REPLACE(COALESCE(d.cliente_tel,''), '+',''), ' ', ''), '-', '') LIKE ?
-            LIMIT 1
             """,
             (f"%{phone10}",),
-        ).fetchone()
-        return row is not None
+        ).fetchall()
+        # SDLC-WA-012: el sufijo sólo acota; el teléfono debe ser el mismo E.164.
+        return any(same_phone(phone, r[0]) for r in rows)
 
     def _columns(self, table: str) -> set:
         return {row[1] for row in self.db.execute(f"PRAGMA table_info({table})").fetchall()}
@@ -101,10 +102,11 @@ class AdjustmentApprovalService:
             WHERE di.adjustment_status='pending_customer'
               AND REPLACE(REPLACE(REPLACE(COALESCE(d.cliente_tel,''), '+',''), ' ', ''), '-', '') LIKE ?
             ORDER BY datetime(COALESCE(di.adjustment_requested_at, '1970-01-01')) DESC, di.id DESC
-            LIMIT 1
             """,
             (f"%{phone10}",),
-        ).fetchone()
+        ).fetchall()
+        # SDLC-WA-012: el sufijo sólo acota; el teléfono debe ser el mismo E.164.
+        row = next((r for r in row if same_phone(phone, r["cliente_tel"])), None)
         if not row:
             return {"ok": False, "error": "no hay ajustes pendientes"}
 

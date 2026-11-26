@@ -5,6 +5,16 @@ documentarse aquí antes del commit.
 
 ---
 
+## 411 — se retira la tabla legacy `whatsapp_numeros` (SDLC-WA-013) — 2026-11-21
+
+El registro vivo de números de WhatsApp pasa a `whatsapp_channel_numbers`, por decisión del responsable
+del 2026-11-20 («visto bueno a pasar los números»). Ya nadie lee `whatsapp_numeros`, que guardaba
+`meta_token`/`twilio_token` en claro, y el responsable confirmó que no hay datos de WA. La migración
+borra la tabla sólo si está vacía. Si tiene filas se detiene con un mensaje y no borra nada. Es
+idempotente. `m000` y `042` la siguen creando en una base nueva por historia; 411 la quita al final
+del arranque. Reversa: recrearla vacía con el DDL de `m000` y borrar la versión 411. Probada sólo
+sobre bases temporales (`tests/integration/test_migration_411_retire_whatsapp_numeros.py`).
+
 ## Alcance y roles reservados, sin migración (SDLC-ARQ-PERM-002/003/004) — 2026-11-05
 
 - **PERM-003:** `BranchScopeQueryService` resuelve con `AccessScopeResolver`, el mismo de la

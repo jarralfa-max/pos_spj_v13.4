@@ -1,7 +1,9 @@
 """Read the selected WhatsApp integration; never guess across branches.
 
 An existing instance is authoritative, including missing/revoked credentials.
-Legacy settings are readable only when no WhatsApp instance exists.
+SDLC-WA-008: the plaintext `configuraciones.wa_*` fallback was retired (the
+owner confirmed no installation uses it). Without an instance the caller falls
+back to its environment variables.
 """
 from __future__ import annotations
 
@@ -15,6 +17,8 @@ ALIASES = {
     "app_secret": ("wa_app_secret", "app_secret"),
     "internal_api_key": ("wa_internal_api_key", "internal_api_key"),
     "base_url": ("wa_base_url", "wa_microservicio_url", "base_url", "microservicio_url"),
+    "mp_access_token": ("wa_mp_access_token", "mp_access_token"),
+    "erp_api_key": ("wa_erp_api_key", "erp_api_key"),
 }
 
 
@@ -52,8 +56,4 @@ def read_whatsapp_setting(connection, key: str, secret_gateway, *, instance_id: 
         if key in {"meta_phone_id", "base_url"}:
             return next((str(config[n]) for n in aliases if config.get(n)), "")
         return ""
-    if "configuraciones" in tables:
-        row = connection.execute("SELECT valor FROM configuraciones WHERE clave=?", ("wa_" + key,)).fetchone()
-        if row and row[0]:
-            return str(row[0])
     return None

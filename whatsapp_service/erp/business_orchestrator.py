@@ -48,7 +48,7 @@ class BusinessOrchestrator:
     """
 
     def __init__(self, erp: ERPBridge, events: WAEventEmitter,
-                 sucursal_id: int = 1):
+                 sucursal_id: Optional[str] = None):
         self.erp = erp
         self.events = events
         self.sucursal_id = sucursal_id

@@ -12,7 +12,6 @@ from whatsapp_service.erp.events import WAEventEmitter
 
 if TYPE_CHECKING:
     from whatsapp_service.erp.business_orchestrator import BusinessOrchestrator
-    from whatsapp_service.state.reminder_engine import ReminderEngine
 
 
 class FlowResult:
@@ -27,17 +26,19 @@ class BaseFlow:
     """
     Clase base para todos los flows.
 
-    FASE WA: agrega orquestador y motor de recordatorios como opcionales
-    para no romper flows existentes que no los usen.
+    FASE WA: agrega el orquestador como opcional para no romper flows
+    existentes que no lo usen.
+
+    SDLC-WA-006: el motor de recordatorios (`state/reminder_engine.py`) se
+    retiró. Nadie lo instanciaba, sus eventos no tenían consumidor y su tabla
+    INTEGER chocaba con `wa_reminder_queue.id TEXT` del ERP.
     """
 
     def __init__(self, erp: ERPBridge, events: WAEventEmitter,
-                 orchestrator: Optional["BusinessOrchestrator"] = None,
-                 reminders: Optional["ReminderEngine"] = None):
+                 orchestrator: Optional["BusinessOrchestrator"] = None):
         self.erp = erp
         self.events = events
         self.orchestrator = orchestrator    # BusinessOrchestrator (opcional)
-        self.reminders = reminders          # ReminderEngine (opcional)
 
     async def handle(self, ctx: ConversationContext,
                      intent: ParsedIntent) -> FlowResult:

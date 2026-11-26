@@ -105,14 +105,42 @@ def conn():
     c.close()
 
 
+class _Allow:
+    def require(self, *_args, **_kwargs):
+        return None
+
+
+def _whatsapp_instance(conn, **config):
+    """SDLC-WA-008: la configuración del canal vive en la instancia WHATSAPP de
+    Integraciones; `configuraciones.wa_*` en claro ya no se lee."""
+    from backend.application.use_cases.configuracion.integration_management_use_cases import (
+        CreateIntegrationDefinitionUseCase, CreateIntegrationInstanceUseCase,
+    )
+    from backend.domain.integrations.enums import IntegrationCategory
+    from backend.infrastructure.db.schema.integrations_schema import create_integrations_schema
+
+    create_integrations_schema(conn)
+    definition = CreateIntegrationDefinitionUseCase(conn, authorization=_Allow()).execute(
+        code="WHATSAPP", name="WhatsApp", category=IntegrationCategory.MESSAGING)
+    return CreateIntegrationInstanceUseCase(conn, authorization=_Allow()).execute(
+        definition_id=definition.id, name="Matriz", config=config)
+
+
 def test_configuration_comes_from_the_database_before_the_environment(conn, monkeypatch):
     """Lo que el usuario configuró en Integraciones manda sobre un `.env`
     olvidado en la máquina."""
     monkeypatch.setenv("WA_BASE_URL", "http://del-entorno:9999")
-    conn.execute("INSERT INTO configuraciones VALUES ('wa_base_url', 'http://de-la-base:8000')")
+    _whatsapp_instance(conn, wa_base_url="http://de-la-base:8000")
 
     client = WhatsAppClient(connection=conn)
     assert client._base_url == "http://de-la-base:8000"
+
+
+def test_plaintext_configuraciones_is_ignored(conn, monkeypatch):
+    """SDLC-WA-008: sin instancia sólo cuenta el entorno."""
+    monkeypatch.setenv("WA_BASE_URL", "http://del-entorno:9999")
+    conn.execute("INSERT INTO configuraciones VALUES ('wa_base_url', 'http://en-claro:8000')")
+    assert WhatsAppClient(connection=conn)._base_url == "http://del-entorno:9999"
 
 
 def test_the_environment_is_the_fallback(conn, monkeypatch):
@@ -121,7 +149,7 @@ def test_the_environment_is_the_fallback(conn, monkeypatch):
 
 
 def test_a_trailing_slash_does_not_produce_a_double_slash(conn):
-    conn.execute("INSERT INTO configuraciones VALUES ('wa_base_url', 'http://host:8000/')")
+    _whatsapp_instance(conn, wa_base_url="http://host:8000/")
     assert WhatsAppClient(connection=conn)._base_url == "http://host:8000"
 
 
@@ -141,12 +169,10 @@ def test_without_a_secret_nothing_is_sent(conn, monkeypatch):
 
 def test_a_microservice_failure_never_raises(conn, monkeypatch):
     """Un WhatsApp que no sale no puede tumbar la operación que lo disparó."""
-    conn.execute("INSERT INTO configuraciones VALUES ('wa_internal_api_key', 's3cr3t')")
-
     def _cae(*_args, **_kwargs):
         raise OSError("conexión rechazada")
 
     monkeypatch.setattr("urllib.request.urlopen", _cae)
-    client = WhatsAppClient(connection=conn)
+    client = WhatsAppClient(connection=conn, internal_key="s3cr3t")
     assert client.notificar_pedido_listo("+5215512345678", "F-1") is False
     assert client.enviar_mensaje("+5215512345678", "hola") is False

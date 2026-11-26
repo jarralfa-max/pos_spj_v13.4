@@ -19,7 +19,7 @@ class SucursalFlow(BaseFlow):
         if intent.intent == "select_sucursal" and intent.action_id:
             # action_id = "suc_2" → sucursal_id = 2
             try:
-                suc_id = int(intent.action_id.split("_", 1)[1])
+                suc_id = intent.action_id.split("_", 1)[1]  # SDLC-WA-020: UUIDv7
                 suc = self.erp.get_sucursal(suc_id)
                 if suc:
                     ctx.sucursal_id = suc_id

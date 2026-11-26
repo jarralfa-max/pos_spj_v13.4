@@ -135,6 +135,19 @@ def get_wa_api_url(phone_number_id: str = None) -> str:
 MP_ACCESS_TOKEN = os.getenv("MP_ACCESS_TOKEN", "")
 MP_WEBHOOK_SECRET = os.getenv("MP_WEBHOOK_SECRET", "")
 
+
+def get_mp_access_token() -> str:
+    """SDLC-WA-008: token de cobro de Mercado Pago desde la instancia WHATSAPP
+    (credencial `wa_mp_access_token` en el almacén); `MP_ACCESS_TOKEN` del
+    entorno sólo cuando no hay instancia."""
+    return _secret_store.get("mp_access_token", MP_ACCESS_TOKEN or "")
+
+
+def get_erp_api_key() -> str:
+    """SDLC-WA-008: llave hacia la API del ERP desde la instancia WHATSAPP
+    (credencial `wa_erp_api_key`); `ERP_API_KEY` del entorno como respaldo."""
+    return _secret_store.get("erp_api_key", os.getenv("ERP_API_KEY", "") or "")
+
 # ── Rate limiting ─────────────────────────────────────────────────────────────
 MAX_MESSAGES_PER_MINUTE = int(os.getenv("MAX_MESSAGES_PER_MINUTE", "15"))
 MAX_FAILED_INTENTS = int(os.getenv("MAX_FAILED_INTENTS", "3"))

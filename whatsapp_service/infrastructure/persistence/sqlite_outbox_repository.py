@@ -2,10 +2,17 @@
 """Implementación SQLite de `WhatsAppOutboxRepository` contra
 `whatsapp_outbox` (migración 243). Mismo patrón de "claim no atómico
 entre procesos" ya documentado y aceptado en `sqlite_inbox_repository.py`
-(WA-6) — un solo proceso microservicio hoy."""
+(WA-6) — un solo proceso microservicio hoy.
+
+SDLC-WA-006: con el despachador corriendo en cada proceso (`--workers 2`),
+el reclamo pasa a ser exclusivo: un UPDATE condicionado al número de intentos
+leído, más un plazo de reclamo (`next_retry_at`) que deja fuera al mensaje
+mientras se envía. Las filas con `$.source` las encola y drena el ERP (avisos
+de Pedidos, SDLC-ORD-006); el canal no las toca para no enviar dos veces el
+mismo aviso."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 
 from whatsapp_service.domain.whatsapp.entities.outbox_message import OutboxMessage
@@ -36,6 +43,10 @@ def _from_row(row) -> OutboxMessage:
     )
 
 
+# Tiempo que un mensaje reclamado queda fuera de `claim_due` mientras se envía.
+CLAIM_LEASE_SECONDS = 300
+
+
 class SqliteWhatsAppOutboxRepository:
     def __init__(self, conn) -> None:
         self._conn = conn
@@ -53,20 +64,36 @@ class SqliteWhatsAppOutboxRepository:
         return _from_row(row) if row else None
 
     def claim_due(self, limit: int = 10) -> List[OutboxMessage]:
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(timezone.utc)
         rows = self._conn.execute(
             f"SELECT {_COLUMNS} FROM whatsapp_outbox WHERE status='PENDING' "
             "AND (next_retry_at IS NULL OR next_retry_at <= ?) "
+            "AND json_extract(payload_json, '$.source') IS NULL "
             "ORDER BY created_at LIMIT ?",
-            (now, limit),
+            (now.isoformat(), limit),
         ).fetchall()
         claimed: List[OutboxMessage] = []
         for row in rows:
             message = _from_row(row)
-            message.claim()
-            self.save(message)
-            claimed.append(message)
+            if self.try_claim(message, now=now):
+                claimed.append(message)
         return claimed
+
+    def try_claim(self, message: OutboxMessage, *, now: Optional[datetime] = None) -> bool:
+        """Reclama `message` sólo si nadie lo reclamó desde que se leyó."""
+        read_attempts = message.attempts
+        lease_until = (now or datetime.now(timezone.utc)) + timedelta(seconds=CLAIM_LEASE_SECONDS)
+        cursor = self._conn.execute(
+            "UPDATE whatsapp_outbox SET attempts=?, next_retry_at=? "
+            "WHERE id=? AND status='PENDING' AND attempts=?",
+            (read_attempts + 1, lease_until.isoformat(), message.id, read_attempts),
+        )
+        self._conn.commit()
+        if cursor.rowcount != 1:
+            return False
+        message.claim()
+        message.next_retry_at = lease_until
+        return True
 
     def save(self, message: OutboxMessage) -> None:
         self._conn.execute(
