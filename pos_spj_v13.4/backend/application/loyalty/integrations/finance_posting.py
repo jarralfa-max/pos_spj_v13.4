@@ -25,9 +25,14 @@ Reglas contables (las cuentas salen de los perfiles contables, nunca de aquí):
   confirmado → Dr pasivo / Cr ingreso; caducidad → breakage; vale cancelado o
   vencido con saldo → se libera lo pendiente. El vale PREPAGADO no se
   reconoce sin perfil (exigiría un cobro que el sistema no registra).
-* **Cupones** — no crean pasivo. Su efecto es el descuento que la venta ya
-  asentó; el puente lo RECLASIFICA a "contra-ingreso por cupones" (o a cuenta
-  por cobrar al proveedor si el cupón lo financia él).
+* **Cupones** — SDLC-LOY-001 (decisión del responsable 2026-11-19): el de VALOR
+  FIJO crea pasivo al emitirse (Dr contra-ingreso por cupones / Cr saldos
+  promocionales, perfil PROMOTIONAL_COUPON); el canje en venta lo aplica contra
+  ese pasivo y acredita el descuento que la venta cargó; lo que el canje no usó,
+  y el cupón caducado, van a breakage; el cancelado retira el reconocimiento. El
+  de porcentaje no tiene importe al emitirse: su canje se RECLASIFICA a
+  "contra-ingreso por cupones", y el financiado por un proveedor queda por
+  cobrar a él, como antes.
 * **Sorteos** — al activar la campaña se provisiona el costo estimado de cada
   premio (Dr gasto promocional / Cr provisión); al entregarlo, la provisión se
   usa; cancelada o resuelta la campaña, se libera lo que quede. Los boletos
@@ -175,7 +180,9 @@ class LoyaltyFinancePostingService:
         self._points(summary, limit)
         self._vouchers(summary, limit)
         self._closed_vouchers(summary)
+        self._coupon_issues(summary, limit)
         self._coupons(summary, limit)
+        self._closed_coupons(summary)
         self._sweepstakes(summary)
         self._rewards(summary)
         return summary
@@ -537,6 +544,50 @@ class LoyaltyFinancePostingService:
             self._apply(summary, f"coupon:{row['id']}", "COUPON_REDEMPTION", row["id"],
                         lambda uow, r=row: self._coupon_effect(uow, r))
 
+    def _coupon_issues(self, summary: LoyaltyFinanceSummary, limit: int) -> None:
+        for row in self._links.pending_coupon_issues(limit):
+            self._apply(summary, f"coupon-issue:{row['id']}", "COUPON_INSTANCE", row["id"],
+                        lambda uow, r=row: self._coupon_issue(uow, r))
+
+    def _coupon_issue(self, uow, row: dict):
+        from backend.domain.finance.enums import RecognitionBasis
+
+        valor = _dec(row["benefit_value"])
+        if valor <= 0:
+            raise _Skip("Cupón sin valor monetario")
+        self._processor.recognize(
+            uow, instrument_type=CommercialInstrumentType.PROMOTIONAL_COUPON,
+            source_module="commercial_instruments", source_instrument_id=row["id"],
+            amount=_money(valor), on_date=_day(row["issued_at"]), operation_id=new_uuid(),
+            customer_id=row.get("customer_id"), expires_at=row.get("valid_to"),
+            recognition_basis=RecognitionBasis.LIABILITY)
+        return valor
+
+    def _coupon_obligation(self, uow, instance_id: str):
+        obligacion = uow.commercial_obligations.find_by_instrument(
+            CommercialInstrumentType.PROMOTIONAL_COUPON, instance_id)
+        if obligacion is None or obligacion.recognition_basis.value != "LIABILITY":
+            return None
+        return obligacion
+
+    def _closed_coupons(self, summary: LoyaltyFinanceSummary) -> None:
+        for row in self._links.closed_coupon_instances():
+            self._apply(summary, f"coupon-close:{row['id']}", "COUPON_INSTANCE", row["id"],
+                        lambda uow, r=row: self._close_coupon(uow, r))
+
+    def _close_coupon(self, uow, row: dict):
+        """Cupón vencido → breakage; cancelado → retiro del reconocimiento."""
+        obligacion = self._coupon_obligation(uow, row["id"])
+        if obligacion is None or not obligacion.outstanding_amount.is_positive():
+            raise _Skip("Sin pasivo reconocido pendiente")
+        pendiente = obligacion.outstanding_amount
+        self._processor.release(
+            uow, instrument_type=CommercialInstrumentType.PROMOTIONAL_COUPON,
+            source_instrument_id=row["id"], amount=pendiente,
+            on_date=datetime.now(timezone.utc).date(), operation_id=new_uuid(),
+            release_id=f"close:{row['id']}", breakage=row["status"] == "EXPIRED")
+        return pendiente.amount
+
     def _coupon_effect(self, uow, row: dict):
         importe = _dec(row["amount_applied"])
         if importe <= 0:
@@ -544,6 +595,25 @@ class LoyaltyFinancePostingService:
         if not row.get("sale_id"):
             raise _Skip("Canje sin venta: el descuento lo asienta el documento que lo aplicó")
         fecha = _day(row["redeemed_at"])
+        obligacion = self._coupon_obligation(uow, row["coupon_instance_id"])
+        if obligacion is not None:
+            # SDLC-LOY-001: cupón de valor fijo con pasivo reconocido. El canje lo
+            # aplica (Dr pasivo / Cr el descuento que cargó la venta) y lo que el
+            # canje no usó ya no se usará: es breakage (el cupón es de un uso).
+            aplicado = min(_money(importe), obligacion.outstanding_amount)
+            obligacion = self._processor.redeem(
+                uow, instrument_type=CommercialInstrumentType.PROMOTIONAL_COUPON,
+                source_instrument_id=row["coupon_instance_id"], amount=aplicado,
+                on_date=fecha, operation_id=new_uuid(), redemption_id=row["id"],
+                credit_account_id=self._sale_discount_account(uow, fecha))
+            if obligacion.outstanding_amount.is_positive():
+                self._processor.release(
+                    uow, instrument_type=CommercialInstrumentType.PROMOTIONAL_COUPON,
+                    source_instrument_id=row["coupon_instance_id"],
+                    amount=obligacion.outstanding_amount, on_date=fecha,
+                    operation_id=new_uuid(), release_id=f"unused:{row['id']}", breakage=True,
+                    description="Parte del cupón que el canje no usó (breakage)")
+            return importe
         perfil = uow.posting_profiles.find_effective(
             CommercialInstrumentType.PROMOTIONAL_COUPON.value, fecha,
             instrument_type=CommercialInstrumentType.PROMOTIONAL_COUPON)

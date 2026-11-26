@@ -157,6 +157,44 @@ class ReviewCustomerCreditUseCase(_TransitionUseCase):
         profile.review(risk_level=self._risk_level)
 
 
+class MarkCustomerCreditReviewedUseCase(_BaseUseCase):
+    """Decisión del responsable 2026-11-21: «marcar revisado» quita la marca de
+    revisión del perfil (la que deja una fusión, SDLC-CRM-001, o la periódica) y
+    su alerta. Permiso ``CLIENTES.credito.revisar``. Auditoría con quién, cuándo
+    y el límite vigente."""
+
+    action = "CUSTOMER_CREDIT_MARKED_REVIEWED"
+
+    def execute(self, connection, *, actor_user_id: str, customer_id: str, operation_id: str,
+                reason: str = "") -> CustomerCreditResult:
+        try:
+            self._auth.require(actor_user_id, CustomerPermissions.CREDIT_REVIEW)
+        except CustomerDomainError as exc:
+            return CustomerCreditResult.fail(str(exc), "PERMISSION_DENIED",
+                                             operation_id=operation_id)
+        with CustomerCreditUnitOfWork(connection) as uow:
+            profile = uow.profiles.get_by_customer_id(customer_id)
+            if profile is None:
+                return CustomerCreditResult.fail(
+                    "El cliente no tiene un perfil de crédito", "NOT_FOUND",
+                    operation_id=operation_id)
+            pending_since = profile.review_at
+            try:
+                profile.mark_reviewed()
+            except CustomerCreditDomainError as exc:
+                return CustomerCreditResult.fail(str(exc), "VALIDATION",
+                                                 operation_id=operation_id)
+            uow.profiles.update(profile)
+            uow.audit.record(
+                action=self.action, actor_user_id=actor_user_id, customer_id=customer_id,
+                profile_id=profile.id, reason=reason, operation_id=operation_id,
+                before_json=json.dumps({"review_at": pending_since}),
+                after_json=json.dumps({"credit_limit": str(profile.credit_limit),
+                                       "reviewed_at": profile.updated_at}))
+        return CustomerCreditResult.ok("Crédito marcado como revisado", entity_id=profile.id,
+                                       operation_id=operation_id)
+
+
 class RejectCustomerCreditUseCase(_TransitionUseCase):
     permission = CustomerPermissions.CREDIT_REJECT
     event_name = CustomerCreditEvents.CREDIT_REJECTED

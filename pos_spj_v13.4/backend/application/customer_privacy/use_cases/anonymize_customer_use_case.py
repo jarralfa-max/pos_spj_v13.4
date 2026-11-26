@@ -43,8 +43,11 @@ tratan, con esta política:
 * SE CONSERVAN, por obligación fiscal: el perfil fiscal (RFC, razón social) y
   los domicilios FISCAL/BILLING — igual que ya se conservaba ``legal_name``.
 
-Lo que vive en otros contextos (ventas, CxC, notas del CRM, conversaciones de
-WhatsApp) no se toca aquí; queda listado en la reauditoría como pendiente.
+SDLC-CRM-002 (2026-11-14): fuera del maestro también. Tras limpiar el maestro se
+llama a un borrador por almacén (``personal_data_erasure.default_erasers()``:
+``clientes`` legacy, WhatsApp y ventas legacy), con TODAS las identidades del cliente (canónica, histórica y
+fusionadas, ``CustomerIdentityResolver``). Lo que se conserva, y por qué, está en
+``personal_data_erasure.RETAINED`` y viaja en el resultado y en la auditoría.
 
 Atomicity: both bounded contexts (customer_privacy, customers) write to
 the same connection in one transaction — same shared-connection,
@@ -55,7 +58,9 @@ from __future__ import annotations
 
 import json
 
+from backend.application.customer_privacy.personal_data_erasure import RETAINED, default_erasers
 from backend.application.customer_privacy.result import CustomerPrivacyResult
+from backend.application.customers.identity import CustomerIdentityResolver
 from backend.application.customers.authorization import CustomerAuthorizationPolicy
 from backend.application.customers.permissions import CustomerPermissions
 from backend.domain.customer_privacy.events import CustomerPrivacyEvents, build_event_payload
@@ -100,9 +105,11 @@ def _scrub_contacts_and_addresses(customers_uow, customer_id: str) -> None:
 
 
 class AnonymizeCustomerUseCase:
-    def __init__(self, authorization: CustomerAuthorizationPolicy | None = None) -> None:
+    def __init__(self, authorization: CustomerAuthorizationPolicy | None = None, *,
+                 erasers=None) -> None:
         self._auth = authorization or CustomerAuthorizationPolicy()
         self._sod = CustomerSegregationOfDutiesPolicy()
+        self._erasers = erasers
 
     def execute(
         self, connection, *, authorizer_user_id: str, request_id: str, operation_id: str,
@@ -163,6 +170,11 @@ class AnonymizeCustomerUseCase:
         customer.mark_anonymized()
         customers_uow.customers.update(customer)
         _scrub_contacts_and_addresses(customers_uow, customer.id)
+        identities = CustomerIdentityResolver(customers_uow.connection).all_ids(customer.id)
+        erasers = self._erasers if self._erasers is not None else default_erasers()
+        erased = {eraser.store: eraser.erase(customers_uow.connection, customer_ids=identities)
+                  for eraser in erasers}
+        retained = [f"{store}: {why}" for store, why in RETAINED]
 
         try:
             request.complete(f"Anonimizado por {grant.authorized_by}: {reason}")
@@ -173,7 +185,8 @@ class AnonymizeCustomerUseCase:
         privacy_uow.audit.record(
             action=CustomerPrivacyEvents.CUSTOMER_ANONYMIZED, actor_user_id=grant.requested_by,
             customer_id=customer.id, request_id=request.id, authorized_by_user_id=grant.authorized_by,
-            reason=reason, operation_id=operation_id)
+            reason=reason, operation_id=operation_id,
+            after_json=json.dumps({"erased": erased, "retained": retained}, ensure_ascii=False))
         payload = build_event_payload(
             CustomerPrivacyEvents.CUSTOMER_ANONYMIZED, operation_id=operation_id,
             customer_id=customer.id, request_id=request.id, user_id=grant.authorized_by,
@@ -182,4 +195,5 @@ class AnonymizeCustomerUseCase:
                                    json.dumps(payload), operation_id)
 
         return CustomerPrivacyResult.ok("Cliente anonimizado", entity_id=request.id,
-                                        operation_id=operation_id, customer_id=customer.id)
+                                        operation_id=operation_id, customer_id=customer.id,
+                                        erased=erased, retained=retained)

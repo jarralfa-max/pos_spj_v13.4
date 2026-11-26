@@ -83,6 +83,10 @@ class CouponInstance:
         if self.status is not CouponInstanceStatus.RESERVED:
             raise InvalidCouponInstanceStateError(
                 f"Solo se confirma un cupón RESERVED (actual: {self.status.value})")
+        if not self.sale_id:
+            # SDLC-LOY-001 (decisión 2026-11-20): el canje siempre es dentro de una venta.
+            raise InvalidCouponInstanceStateError(
+                "Un cupón sólo se canjea dentro de una venta: este apartado no tiene venta")
         self.status = CouponInstanceStatus.REDEEMED
         self.redeemed_at = _utcnow()
 

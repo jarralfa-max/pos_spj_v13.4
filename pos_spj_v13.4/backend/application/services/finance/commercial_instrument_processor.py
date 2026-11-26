@@ -66,8 +66,12 @@ class CommercialInstrumentProcessor:
         funding_party: str | None = None,
         expires_at: str | None = None,
         settlement_amount: Money | None = None,
+        recognition_basis=None,
     ) -> CommercialObligation:
-        """Create (or return, idempotently) the obligation and post recognition."""
+        """Create (or return, idempotently) the obligation and post recognition.
+
+        ``recognition_basis`` sustituye la base por omisión del tipo, validada por
+        la política (SDLC-LOY-001: cupón de valor fijo → pasivo)."""
         existing = uow.commercial_obligations.find_by_instrument(
             instrument_type, source_instrument_id)
         if existing is not None:
@@ -80,7 +84,7 @@ class CommercialInstrumentProcessor:
                                      program_id=program_id, campaign_id=campaign_id,
                                      branch_id=branch_id, funding_party=funding_party)
         basis = self._policy.recognition_basis_for(
-            instrument_type, funding_party=funding_party)
+            instrument_type, funding_party=funding_party, override=recognition_basis)
         obligation = CommercialObligation.recognize(
             instrument_type, source_module, source_instrument_id, basis, amount,
             operation_id, customer_id=customer_id, branch_id=branch_id,

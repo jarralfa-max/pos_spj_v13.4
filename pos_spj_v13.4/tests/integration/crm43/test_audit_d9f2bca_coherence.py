@@ -55,7 +55,12 @@ class TestF06Merge:
         from backend.application.customer_credit.queries.customer_accounts_receivable_summary_query import (
             CustomerAccountsReceivableSummaryQuery,
         )
+        from backend.application.services.finance.finance_bootstrap import bootstrap_finance
         from backend.application.use_cases.finance.create_receivable_use_case import CreateReceivableUseCase
+        # SDLC-CRM-001 (2026-11-19): la fusión traspasa la CxC con asiento, así que
+        # necesita el catálogo contable que la app siembra al abrir.
+        bootstrap_finance(conn, today=datetime.now().date())
+        conn.commit()
         owner, _ = presenter_for(conn, "system_owner")
         other_owner, _ = presenter_for(conn, "system_owner")
         master = new_customer(owner, "Cremería Sol")
