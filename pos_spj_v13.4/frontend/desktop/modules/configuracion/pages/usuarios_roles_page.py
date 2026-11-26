@@ -18,7 +18,8 @@ from PyQt5.QtWidgets import QDialog, QHBoxLayout, QWidget
 
 from backend.application.configuracion.permissions import ConfiguracionPermissions
 from frontend.desktop.components import (
-    ColumnSpec, SectionCard, StandardTable, ViewState, create_danger_button, create_primary_button,
+    ColumnSpec, IntegerInput, SectionCard, StandardTable, ViewState, create_danger_button,
+    create_primary_button,
     create_secondary_button, create_state_widget, create_warning_button,
 )
 from frontend.desktop.components.dialogs import MessageDialog
@@ -91,6 +92,7 @@ class UsuariosRolesPage(ConfiguracionWorkspacePage):
         self.user_scoped_roles_button.clicked.connect(self._on_user_scoped_roles)
 
         self._build_roles_card()
+        self._build_session_card()
         self._build_audit_card()
 
     def reload(self, search: str = "") -> None:
@@ -311,6 +313,29 @@ class UsuariosRolesPage(ConfiguracionWorkspacePage):
         (MessageDialog.information if ok else MessageDialog.warning)(self, "Usuarios y Roles", message)
 
     # ── Auditoría (solo lectura, sin botones de acción) ─────────────────────
+
+    def _build_session_card(self) -> None:
+        """Minutos de inactividad para bloquear la sesión (SDLC-ARQ-SESS-002)."""
+        self.session_card = None
+        if not self._presenter.session_lock_available():
+            return
+        self.session_card = SectionCard(self, title="Sesión")
+        self.idle_minutes_input = IntegerInput(self.session_card, minimum=1, maximum=480)
+        self.idle_minutes_input.setSuffix(" min")
+        self.idle_minutes_input.setAccessibleName("Minutos de inactividad para bloquear la sesión")
+        self.idle_minutes_input.setValue(self._presenter.session_idle_minutes())
+        self.save_idle_minutes_button = create_primary_button(self.session_card, "Guardar")
+        editable = self._presenter.can(ConfiguracionPermissions.SESION_EDITAR)
+        self.idle_minutes_input.setEnabled(editable)
+        self.save_idle_minutes_button.setEnabled(editable)
+        self.save_idle_minutes_button.clicked.connect(self._on_save_idle_minutes)
+        self.session_card.add(_button_row(self.session_card, self.idle_minutes_input,
+                                          self.save_idle_minutes_button))
+        self.layout().addWidget(self.session_card)
+
+    def _on_save_idle_minutes(self) -> None:
+        ok, message = self._presenter.save_session_idle_minutes(self.idle_minutes_input.value())
+        (MessageDialog.information if ok else MessageDialog.warning)(self, "Sesión", message)
 
     def _build_audit_card(self) -> None:
         self.audit_card = SectionCard(self, title="Auditoría")

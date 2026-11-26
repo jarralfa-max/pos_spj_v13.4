@@ -266,6 +266,17 @@ SETTINGS_CATALOG: tuple[SettingSpec, ...] = (
         "bi.meta_ventas_periodo", "bi", "Metas",
         "Meta de ventas del periodo", ValueType.MONEY, Decimal("0"),
         "0 = sin meta.", validation_schema={"min": 0}),
+
+    # ── Sesión (SDLC-ARQ-SESS-002) ───────────────────────────────────────
+    # 30 min de inicio, configurable desde Configuración (decisión del
+    # responsable, 2026-11-02). Tope: el TTL absoluto de la sesión (8 h).
+    SettingSpec(
+        "security.session.idle_lock_minutes", "security", "Sesión",
+        "Minutos de inactividad para bloquear la sesión", ValueType.INTEGER, 30,
+        "Pasado este tiempo sin teclado ni ratón la pantalla se bloquea y pide la "
+        "contraseña del mismo usuario. La caja y el turno siguen abiertos.",
+        validation_schema={"min": 1, "max": 480},
+        allowed_scopes=frozenset({_G, ScopeType.WORKSTATION})),
 )
 
 CATALOG_BY_KEY: dict[str, SettingSpec] = {spec.key: spec for spec in SETTINGS_CATALOG}

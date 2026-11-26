@@ -47,6 +47,17 @@ class SqlitePermissionRepository(SecurityRepositoryBase):
         row = self._query_one("SELECT rol FROM usuarios WHERE id=?", (str(user_id).strip(),))
         return None if row is None else (row["rol"] or "")
 
+    def user_is_active(self, user_id: str) -> bool:
+        """`usuarios.activo` (SDLC-SEC-002: un usuario dado de baja no autoriza).
+
+        Una tabla `usuarios` reducida, sin la columna, no conoce bajas: activo."""
+        columnas = {str(r[1]) for r in self._conn.execute("PRAGMA table_info(usuarios)")}
+        if "activo" not in columnas:
+            return True
+        row = self._query_one("SELECT COALESCE(activo, 1) AS activo FROM usuarios WHERE id=?",
+                              (str(user_id).strip(),))
+        return row is None or int(row["activo"]) == 1
+
     def role_id_for_name(self, role_name: str) -> str | None:
         row = self._query_one(
             "SELECT id FROM roles WHERE lower(trim(nombre))=?",

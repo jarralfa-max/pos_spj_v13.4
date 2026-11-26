@@ -118,6 +118,7 @@ from frontend.desktop.shell.application_shell.application_window import Applicat
 from frontend.desktop.shell.application_shell.installation_branch_follower import (
     InstallationBranchFollower,
 )
+from frontend.desktop.shell.application_shell.session_grant_follower import SessionGrantFollower
 from frontend.desktop.shell.loading.dispatching_module_activator import DispatchingModuleActivator
 from frontend.desktop.shell.loading.module_loader import ModuleLoader
 from frontend.desktop.shell.modules.health_requirement import ModuleHealthEvaluator
@@ -203,9 +204,13 @@ FINANCE_CYCLE_INTERVAL_MS = 5 * 60 * 1000
 #: Auditoría Fidelidad 968e0bc FID-10: ventas pendientes hacia Fidelidad y
 #: Finanzas (puntos, canje, vales) tras un fallo o un cierre a media operación.
 LOYALTY_SALES_INTERVAL_MS = 2 * 60 * 1000
+#: SDLC-ARQ-SESS-001: el menú sigue a las concesiones vigentes al mismo ritmo con
+#: que la sesión las consulta (`SessionGrantRefresher`, 3 s).
+SESSION_GRANTS_INTERVAL_MS = 3 * 1000
 
 
-def _build_background_services(*, context: ApplicationContext, connection):
+def _build_background_services(*, context: ApplicationContext, connection,
+                               session_grant_follower=None, session_lock=None):
     """CRM-43: los servicios de fondo de la sesión. Devuelve el supervisor y la
     fuente de la campana, que se conecta al cajón una vez creada la ventana."""
     from backend.application.crm.background_cycle import run_crm_background_cycle
@@ -291,6 +296,18 @@ def _build_background_services(*, context: ApplicationContext, connection):
     supervisor.bind("software_updates.maintenance_window", PeriodicTaskService(
         _scheduled_update_tick(connection), interval_ms=SCHEDULED_UPDATE_INTERVAL_MS,
         name="ventana de mantenimiento"))
+    if session_grant_follower is not None and session_grant_follower.enabled:
+        # SDLC-ARQ-SESS-001: el menú sigue a los permisos vigentes sin esperar clic.
+        registry.register(BackgroundServiceDescriptor(
+            "security.session_grants", "Permisos vigentes de la sesión en el menú"))
+        supervisor.bind("security.session_grants", PeriodicTaskService(
+            session_grant_follower.sync, interval_ms=SESSION_GRANTS_INTERVAL_MS,
+            run_on_start=False, name="permisos vigentes de la sesión"))
+    if session_lock is not None:
+        # SDLC-ARQ-SESS-002: bloqueo por inactividad y vencimiento de la sesión.
+        registry.register(BackgroundServiceDescriptor(
+            "security.session_lock", "Bloqueo por inactividad y vencimiento de la sesión"))
+        supervisor.bind("security.session_lock", session_lock)
     feed = NotificationInboxFeed(UserInboxService(connection), context.user_id)
     supervisor.bind("notifications.inbox", PeriodicTaskService(
         feed.refresh, interval_ms=INBOX_REFRESH_INTERVAL_MS, name="bandeja de avisos"))
@@ -374,6 +391,7 @@ def _scheduled_update_tick(connection):
 
 def build_application_window(
     *, context: ApplicationContext, connection, session_context, health_report: HealthReport,
+    session_lock_service=None,
 ) -> ApplicationWindow:
     """Build a real, live `ApplicationWindow` with all 16 migrated modules
     registered, routable, and represented in the sidebar — the same
@@ -404,7 +422,12 @@ def build_application_window(
         dispatcher.register(module_id, activator)
 
     loader = ModuleLoader(module_registry=modules, activator=dispatcher)
-    router = DesktopRouter(route_registry=routes, view_factory_registry=view_factories, initial_context=context)
+    # SDLC-ARQ-SESS-001: la guarda de rutas lee los permisos VIGENTES de la sesión.
+    current_session_context = getattr(session_context, "current_context", None)
+    router = DesktopRouter(route_registry=routes, view_factory_registry=view_factories,
+                           initial_context=context,
+                           context_source=current_session_context
+                           if callable(current_session_context) else None)
 
     resolver = SidebarResolver(
         navigation_items=nav_items, route_registry=routes, module_registry=modules,
@@ -413,9 +436,26 @@ def build_application_window(
     sidebar = GlobalSidebar(settings_key=f"{context.workstation_id}/{context.user_id}")
     sidebar.set_items(resolver.resolve(context=context, health_report=health_report))
 
-    supervisor, inbox_feed = _build_background_services(context=context, connection=connection)
+    grant_follower = SessionGrantFollower(
+        session_context=session_context,
+        resolve_sidebar_items=lambda new_context: resolver.resolve(
+            context=new_context, health_report=health_report))
+    lock_controller = None
+    if session_lock_service is not None:
+        from frontend.desktop.shell.application_shell.session_lock_controller import (
+            SessionLockController,
+        )
+        lock_controller = SessionLockController(
+            service=session_lock_service, session_id=context.session_id,
+            user_name=context.user_name, workstation_id=context.workstation_id)
+    supervisor, inbox_feed = _build_background_services(
+        context=context, connection=connection, session_grant_follower=grant_follower,
+        session_lock=lock_controller)
     window = ApplicationWindow(router=router, sidebar=sidebar, module_loader=loader,
                                service_supervisor=supervisor)
     inbox_feed.attach(window.notification_drawer)
     branch_follower.attach(window)
+    grant_follower.attach(window)
+    window.session_follower = grant_follower
+    window.set_session_lock(lock_controller)
     return window

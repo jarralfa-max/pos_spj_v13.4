@@ -55,8 +55,12 @@ class AuthorizerPermissionChecker:
         user_id = str(user_id or "").strip()
         if not user_id:
             return False
-        codes = PermissionQueryService(
-            SqlitePermissionRepository(self._conn)
-        ).permission_codes_for_user(user_id, self._branch_id)
+        repository = SqlitePermissionRepository(self._conn)
+        # SDLC-SEC-002: un usuario dado de baja nunca autoriza, aunque su rol
+        # siga teniendo el permiso.
+        if not repository.user_is_active(user_id):
+            return False
+        codes = PermissionQueryService(repository).permission_codes_for_user(
+            user_id, self._branch_id)
         # La MISMA regla que `PermissionEvaluator` (PER-07): no una copia.
         return bool(codes) and is_granted(codes, permission_code)

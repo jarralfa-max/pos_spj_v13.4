@@ -54,6 +54,21 @@ class LegacySessionAdapter:
         # son los del inicio de sesión (pruebas, autoprueba de la interfaz).
         self._refresher = grant_refresher
         self._revoked = False
+        self._revoked_context: ApplicationContext | None = None
+
+    def current_context(self) -> ApplicationContext:
+        """Contexto EFECTIVO de la sesión, con las concesiones vigentes
+        (SDLC-ARQ-SESS-001). Lo leen el router y el menú del shell; antes se
+        quedaban con el contexto del inicio de sesión. Devuelve el mismo objeto
+        mientras nada cambie. Una cuenta desactivada no conserva permisos ni
+        roles (tampoco el acceso total de un rol administrador)."""
+        self._refresh_permissions()
+        if not self._revoked:
+            return self._context
+        if self._revoked_context is None:
+            self._revoked_context = dataclasses.replace(
+                self._context, permissions=frozenset(), roles=())
+        return self._revoked_context
 
     def rebind(self, context: ApplicationContext) -> None:
         """Pasa a un contexto nuevo de la MISMA sesión (SDLC-SET-001: la estación se

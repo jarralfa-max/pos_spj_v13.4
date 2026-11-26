@@ -40,12 +40,11 @@ from backend.security.authentication.user_credentials import (
     SqliteUserCredentialsRepository,
     UserCredentialsRepository,
 )
-from backend.security.credentials.password_hasher import (
-    Argon2idPasswordHasher,
-    BcryptPasswordHasher,
-)
 from backend.security.credentials.password_policy import PasswordPolicy
-from backend.security.credentials.password_verification import MultiSchemePasswordVerifier
+from backend.security.credentials.password_verification import (
+    MultiSchemePasswordVerifier,
+    default_password_verifier,
+)
 from backend.security.sessions.account_lockout_policy import AccountLockoutPolicy
 from backend.security.sessions.authentication_attempt import AuthenticationAttempt
 
@@ -104,8 +103,7 @@ def build_authorizer_credentials_verifier(connection) -> VerifyAuthorizerCredent
     return VerifyAuthorizerCredentialsUseCase(
         credentials_repository=SqliteUserCredentialsRepository(connection),
         attempt_repository=SqliteAuthenticationAttemptRepository(connection),
-        password_verifier=MultiSchemePasswordVerifier(
-            primary=Argon2idPasswordHasher(), legacy=(BcryptPasswordHasher(),)),
+        password_verifier=default_password_verifier(),
         lockout_policy=AccountLockoutPolicy(
             failed_attempt_limit=policy.failed_attempt_limit,
             lockout_duration_seconds=policy.lockout_duration_seconds),

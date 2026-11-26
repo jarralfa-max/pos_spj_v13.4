@@ -201,6 +201,7 @@ def _cash_refund_service(connection, session_context):
         AuthorizerPermissionChecker,
     )
     from backend.application.security.session_or_authorizer_checker import (
+        AuthorizerBranchScopeChecker,
         SessionOrAuthorizerBranchScopeChecker,
         SessionOrAuthorizerPermissionChecker,
     )
@@ -216,7 +217,8 @@ def _cash_refund_service(connection, session_context):
             authorizer_checker=AuthorizerPermissionChecker(connection, branch_id=branch_id)),
         scopes=SessionOrAuthorizerBranchScopeChecker(
             session=session_context,
-            session_scopes=CashSessionBranchScopeChecker(session_context)))
+            session_scopes=CashSessionBranchScopeChecker(session_context),
+            authorizer_scopes=AuthorizerBranchScopeChecker(connection)))
 
     class _Lazy:
         """El tope se lee al reembolsar, no al abrir el POS: un cambio en Caja

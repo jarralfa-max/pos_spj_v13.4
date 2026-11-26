@@ -5816,3 +5816,12 @@ Se agrega `backend/domain/payments` con `PaymentIntent`, catálogos de canal/mé
   disparadores se van con ella), con `legacy_alter_table=ON` (vistas rotas en bases reales,
   criterio de la 292/293) y restaurando el valor previo. Idempotente.
 - Reversa: recrear la tabla con el DDL de `m000_base_schema.py` y el índice de la 115.
+
+### 407 — bloqueo de sesión por inactividad (2026-11-16, SDLC-ARQ-SESS-002)
+
+- Sincroniza el catálogo de parámetros gobernados: nace `security.session.idle_lock_minutes`
+  (entero, 30 por omisión, 1–480, ámbitos GLOBAL y WORKSTATION). Sin valor guardado rige 30.
+- Siembra `CONFIGURACION.sesion.editar` sólo a `system_owner` y `admin` (mismo criterio que la 357).
+- Sólo agrega filas. Idempotente. Probada sobre una base temporal (`make_db()`), nunca sobre un `.db` real.
+- Reversa: borrar las filas `CONFIGURACION`/`sesion.editar` de `rol_permisos`, la definición
+  `security.session.idle_lock_minutes` (y sus valores) y la versión 407 de `schema_migrations`.

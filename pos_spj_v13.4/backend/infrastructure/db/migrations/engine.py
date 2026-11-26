@@ -376,6 +376,7 @@ MIGRATIONS = [
     _Migration("400",  "migrations.standalone.400_sales_processed_operations"),
     _Migration("401",  "migrations.standalone.401_sales_cash_append_only"),
     _Migration("402",  "migrations.standalone.402_drop_cuentas_por_cobrar"),
+    _Migration("407",  "migrations.standalone.407_session_idle_lock"),
     _Migration("419",  "migrations.standalone.419_bi_settings_and_alert_persistence"),
     _Migration("420",  "migrations.standalone.420_hr_supplier_schema_from_migrations"),
 ]
