@@ -382,6 +382,8 @@ MIGRATIONS = [
     _Migration("416",  "migrations.standalone.416_seed_asset_roles"),
     _Migration("419",  "migrations.standalone.419_bi_settings_and_alert_persistence"),
     _Migration("420",  "migrations.standalone.420_hr_supplier_schema_from_migrations"),
+    _Migration("422",  "migrations.standalone.422_delivery_proof_and_driver_location"),
+    _Migration("423",  "migrations.standalone.423_delivery_alerts_permission_grant"),
 ]
 
 def _ensure_tracking_table(conn):

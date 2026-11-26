@@ -287,6 +287,28 @@ class DeliveryFailureReasonRequiredError(OrdersDeliveryDomainError):
     prompt §40's own closed catalog of failure reasons)."""
 
 
+# ── SDLC-ORD-007: PIN de entrega y ubicación en ruta ─────────────────────
+
+class DeliveryPinRequiredError(OrdersDeliveryDomainError):
+    """La entrega exige PIN (monto mayor al umbral de la sucursal) y no se tecleó."""
+
+
+class DeliveryPinInvalidError(OrdersDeliveryDomainError):
+    """El PIN tecleado no coincide con el que se emitió al despachar."""
+
+
+class InvalidDriverLocationError(OrdersDeliveryDomainError):
+    """Un punto de ubicación con coordenadas imposibles."""
+
+
+class DriverNotOnRouteError(OrdersDeliveryDomainError):
+    """El repartidor no tiene ningún job en ruta: no se registra su posición."""
+
+
+class InvalidDeliverySettingError(OrdersDeliveryDomainError):
+    """Un valor de configuración de Pedidos inválido (p. ej. monto negativo)."""
+
+
 # ── ORD-19: failed deliveries and redelivery (master prompt §40-41) ──────
 
 class InvalidRedeliveryStateError(OrdersDeliveryDomainError):

@@ -33,6 +33,7 @@ from backend.application.orders_delivery.use_cases.dispatch_use_cases import (
     DispatchDeliveryJobUseCase,
     MarkInTransitUseCase,
     RecordDeliveryAttemptUseCase,
+    RecordDriverLocationUseCase,
 )
 from backend.application.orders_delivery.use_cases.driver_use_cases import (
     AcceptAssignmentUseCase,
@@ -94,6 +95,8 @@ def _job_view(connection, job) -> dict:
         "deliveryFee": str(job.delivery_fee),
         "cashToCollect": str(job.cash_to_collect),
         "paymentMethodExpected": job.payment_method_expected,
+        # SDLC-ORD-007: la PWA pide el PIN sólo si se emitió; nunca lo recibe.
+        "pinRequired": job.requires_pin,
         "orderNumber": order.order_number if order else None,
         "contactName": order.contact_name if order else None,
         "contactPhone": order.contact_phone if order else None,
@@ -178,6 +181,7 @@ class OrdersDeliveryDriverWorkflow:
         successful: bool, recipient_name: str | None, signature_reference: str | None,
         photo_reference: str | None, pin_verified: bool, latitude: float | None,
         longitude: float | None, notes: str | None, failure_reason: str | None,
+        delivery_pin: str | None = None,
     ) -> dict:
         conn = self._conn()
         result = RecordDeliveryAttemptUseCase(_auth_for(identity)).execute(
@@ -185,9 +189,22 @@ class OrdersDeliveryDriverWorkflow:
             actor_user_id=identity.user_id, operation_id=operation_id,
             recipient_name=recipient_name, signature_reference=signature_reference,
             photo_reference=photo_reference, pin_verified=pin_verified, latitude=latitude,
-            longitude=longitude, notes=notes, failure_reason=failure_reason)
+            longitude=longitude, notes=notes, failure_reason=failure_reason,
+            delivery_pin=delivery_pin)
         _raise_for(result)
         return {"deliveryJobId": delivery_job_id, "successful": successful}
+
+    def record_location(
+        self, identity: MobileIdentity, operation_id: str, *, latitude: float,
+        longitude: float, accuracy_meters: float | None, captured_at: str | None,
+    ) -> dict:
+        conn = self._conn()
+        result = RecordDriverLocationUseCase(_auth_for(identity)).execute(
+            conn, actor_user_id=identity.user_id, operation_id=operation_id,
+            latitude=latitude, longitude=longitude, accuracy_meters=accuracy_meters,
+            captured_at=captured_at)
+        _raise_for(result)
+        return {"recorded": True, "duplicate": bool(result.data.get("duplicate"))}
 
     def record_cash_collection(
         self, identity: MobileIdentity, collection_id: str, operation_id: str, *,

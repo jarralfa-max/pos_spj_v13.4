@@ -31,6 +31,7 @@ from backend.domain.orders_delivery.exceptions import (
 from backend.domain.orders_delivery.policies.delivery_lifecycle_policy import (
     DeliveryLifecyclePolicy,
 )
+from backend.domain.orders_delivery.policies.delivery_proof_policy import DeliveryPinPolicy
 from backend.domain.orders_delivery.value_objects.delivery_evidence import DeliveryEvidence
 from backend.domain.orders_delivery.value_objects.order_money import money
 
@@ -92,6 +93,8 @@ class DeliveryJob:
     cash_to_collect: Decimal = Decimal("0")
     payment_method_expected: str | None = None
     operation_id: str | None = None
+    #: Hash del PIN de entrega emitido al despachar (SDLC-ORD-007). `None` = no exige PIN.
+    delivery_pin_hash: str | None = None
     attempts: list[DeliveryAttempt] = field(default_factory=list)
     created_at: str = field(default_factory=_now)
     updated_at: str = field(default_factory=_now)
@@ -192,6 +195,24 @@ class DeliveryJob:
             current=self.status, target=DeliveryStatus.RETURNED_TO_BRANCH)
         self.status = DeliveryStatus.RETURNED_TO_BRANCH
         self.updated_at = _now()
+
+    @property
+    def requires_pin(self) -> bool:
+        return self.delivery_pin_hash is not None
+
+    def issue_delivery_pin(self, pin: str) -> None:
+        """Guarda sólo el hash; el PIN en claro viaja al cliente, nunca se persiste aquí."""
+        self.delivery_pin_hash = DeliveryPinPolicy.hash_pin(self.id, pin)
+        self.updated_at = _now()
+
+    def verify_delivery_pin(self, pin: str | None) -> bool:
+        """`True` si había PIN y coincide; `False` si esta entrega no exige PIN.
+        Lanza si lo exige y falta o no coincide."""
+        if self.delivery_pin_hash is None:
+            return False
+        DeliveryPinPolicy.verify(delivery_job_id=self.id, pin=pin,
+                                 pin_hash=self.delivery_pin_hash)
+        return True
 
     def record_attempt(self, attempt: DeliveryAttempt) -> None:
         """§38-39: records the attempt and resolves the job's own status

@@ -11,6 +11,19 @@ from __future__ import annotations
 from decimal import Decimal
 
 from backend.application.orders_delivery.permissions import OrdersDeliveryPermissions
+from backend.application.orders_delivery.queries.delivery_settings_query_service import (
+    DeliverySettingsQueryService,
+)
+from backend.application.orders_delivery.use_cases.delivery_settings_use_cases import (
+    SetDeliveryPinThresholdUseCase,
+    UpdateDeliveryNotificationSettingsUseCase,
+)
+from backend.domain.orders_delivery.events import DeliveryEvents
+from backend.domain.orders_delivery.policies.notification_policy import (
+    DELIVERY_FAILED_ALERT_TYPE,
+    NOTICE_FAILED_ALERT_TYPE,
+    default_customer_template,
+)
 from backend.application.orders_delivery.queries.delivery_zones_query_service import (
     DeliveryZoneRow,
     DeliveryZonesQueryService,
@@ -23,6 +36,18 @@ from backend.application.orders_delivery.use_cases.zone_use_cases import (
 from backend.shared.ids import new_uuid
 from frontend.desktop.modules.orders_delivery.presenters.orders_list_presenter import (
     OrdersTableModel,
+)
+
+
+#: Etiquetas de los avisos configurables (SDLC-ORD-011), en el orden de la pantalla.
+CUSTOMER_NOTICE_LABELS: tuple[tuple[str, str], ...] = (
+    (DeliveryEvents.DISPATCHED, "Al cliente: pedido en camino"),
+    (DeliveryEvents.COMPLETED, "Al cliente: pedido entregado"),
+    (DeliveryEvents.FAILED, "Al cliente: no se pudo entregar"),
+)
+ALERT_LABELS: tuple[tuple[str, str], ...] = (
+    (DELIVERY_FAILED_ALERT_TYPE, "Alerta interna: entrega fallida"),
+    (NOTICE_FAILED_ALERT_TYPE, "Alerta interna: aviso al cliente no entregado"),
 )
 
 
@@ -60,6 +85,43 @@ class DeliverySettingsPresenter:
                 for fila in filas
             ],
             row_ids=[fila.id for fila in filas], total=len(filas))
+
+    # Avisos por sucursal (SDLC-ORD-011) -------------------------------------
+    def can_manage_notifications(self) -> bool:
+        return bool(
+            self._authorization is not None and self._actor_user_id
+            and self._authorization.has_permission(
+                self._actor_user_id, OrdersDeliveryPermissions.NOTIFICATIONS_MANAGE))
+
+    def notification_state(self) -> dict:
+        """`{"customer": [(evento, etiqueta, encendido, texto_propio, texto_fabrica)],
+        "alerts": [(tipo, etiqueta, encendida)]}`."""
+        ajustes = DeliverySettingsQueryService(self._conn).notification_settings(self._branch_id)
+        return {
+            "customer": [
+                (evento, etiqueta, ajustes.customer_enabled(evento),
+                 ajustes.templates.get(evento, ""), default_customer_template(evento) or "")
+                for evento, etiqueta in CUSTOMER_NOTICE_LABELS],
+            "alerts": [(tipo, etiqueta, ajustes.alert_enabled(tipo))
+                       for tipo, etiqueta in ALERT_LABELS],
+        }
+
+    def save_notifications(self, customer: dict, alerts: dict) -> tuple[bool, str]:
+        result = UpdateDeliveryNotificationSettingsUseCase(self._authorization).execute(
+            self._conn, branch_id=self._branch_id, customer_notices=customer,
+            internal_alerts=alerts, actor_user_id=self._actor_user_id,
+            operation_id=new_uuid())
+        return result.success, result.message
+
+    # PIN de entrega (SDLC-ORD-007) ------------------------------------------
+    def pin_threshold_text(self) -> str:
+        return f"{DeliverySettingsQueryService(self._conn).pin_threshold(self._branch_id):.2f}"
+
+    def set_pin_threshold(self, amount: str) -> tuple[bool, str]:
+        result = SetDeliveryPinThresholdUseCase(self._authorization).execute(
+            self._conn, branch_id=self._branch_id, amount=amount,
+            actor_user_id=self._actor_user_id, operation_id=new_uuid())
+        return result.success, result.message
 
     def zone(self, zone_id: str | None) -> DeliveryZoneRow | None:
         return self._zonas.get(zone_id) if zone_id else None

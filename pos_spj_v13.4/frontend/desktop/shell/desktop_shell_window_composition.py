@@ -453,7 +453,7 @@ def build_application_window(
         session_lock=lock_controller)
     window = ApplicationWindow(router=router, sidebar=sidebar, module_loader=loader,
                                service_supervisor=supervisor)
-    inbox_feed.attach(window.notification_drawer)
+    inbox_feed.attach(window.notification_drawer, navigate=window.navigate)
     branch_follower.attach(window)
     grant_follower.attach(window)
     window.session_follower = grant_follower

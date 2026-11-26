@@ -25,7 +25,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from backend.api.mobile_session import MobileIdentity, command_payload, idempotency_key_header, mobile_identity
 from backend.api.schemas.driver_logistics import (
     AcceptAssignmentRequest, ArriveRequest, DepartRequest, DispatchRequest, RecordAttemptRequest,
-    RecordCashCollectionRequest, RejectAssignmentRequest,
+    RecordCashCollectionRequest, RecordLocationRequest, RejectAssignmentRequest,
 )
 from backend.application.orders_delivery.integrations.driver_pwa_workflow import (
     DriverPwaOperationError,
@@ -56,6 +56,8 @@ class DriverPwaWorkflow(Protocol):
                        **evidence) -> dict: ...
     def record_cash_collection(self, identity: MobileIdentity, collection_id: str,
                                operation_id: str, **amounts) -> dict: ...
+    def record_location(self, identity: MobileIdentity, operation_id: str,
+                        **position) -> dict: ...
 
 
 def workflow(request: Request) -> DriverPwaWorkflow:
@@ -142,7 +144,22 @@ def record_attempt(delivery_job_id: str, command: RecordAttemptRequest,
         successful=command.successful, recipient_name=command.recipientName,
         signature_reference=command.signatureReference, photo_reference=command.photoReference,
         pin_verified=command.pinVerified, latitude=command.latitude, longitude=command.longitude,
-        notes=command.notes, failure_reason=command.failureReason)
+        notes=command.notes, failure_reason=command.failureReason,
+        delivery_pin=command.deliveryPin)
+
+
+@router.post("/delivery/mobile/locations")
+def record_location(command: RecordLocationRequest,
+                    operation_id: str = Depends(idempotency_key_header),
+                    user: MobileIdentity = Depends(mobile_identity),
+                    service: DriverPwaWorkflow = Depends(workflow)) -> dict:
+    """SDLC-ORD-007: posición del repartidor en ruta. `createdAt` del comando es
+    el momento de la captura en el teléfono (la cola offline lo conserva)."""
+    command_payload(command, user, operation_id)
+    return _call(
+        service.record_location, user, operation_id, latitude=command.latitude,
+        longitude=command.longitude, accuracy_meters=command.accuracyMeters,
+        captured_at=command.createdAt)
 
 
 @router.post("/delivery/mobile/cash-collections/{collection_id}/record")

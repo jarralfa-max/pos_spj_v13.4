@@ -61,6 +61,18 @@ class OrdersDeliveryView(QWidget):
     def active_route(self):
         return self._active_route
 
+    def open_record(self, page_id: str, record_id: str) -> bool:
+        """Deep-link desde la campana (SDLC-ORD-008): abre la página y selecciona el
+        registro. Sólo páginas que el sidebar muestra (permiso de la sesión); la
+        sucursal la respeta la propia página, que sólo lista la suya."""
+        visible = {self.sidebar.item(row).data(Qt.UserRole)
+                   for row in range(self.sidebar.count())}
+        if page_id not in visible:
+            return False
+        self.show_route(page_id)
+        select = getattr(self._pages.get(page_id), "select_record", None)
+        return bool(callable(select) and select(record_id))
+
     def show_route(self, page_id: str) -> None:
         page = self._pages.get(page_id)
         if page is None:

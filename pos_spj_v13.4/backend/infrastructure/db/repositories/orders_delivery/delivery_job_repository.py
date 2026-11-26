@@ -28,8 +28,8 @@ class DeliveryJobRepository(OrdersDeliveryRepositoryBase):
                 scheduled_window_start, scheduled_window_end, estimated_arrival_at,
                 dispatched_at, delivered_at, failed_at,
                 delivery_fee, cash_to_collect, payment_method_expected,
-                operation_id, created_at, updated_at
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                operation_id, delivery_pin_hash, created_at, updated_at
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(id) DO UPDATE SET
                 delivery_number=excluded.delivery_number,
                 delivery_zone_id=excluded.delivery_zone_id,
@@ -46,6 +46,7 @@ class DeliveryJobRepository(OrdersDeliveryRepositoryBase):
                 delivery_fee=excluded.delivery_fee,
                 cash_to_collect=excluded.cash_to_collect,
                 payment_method_expected=excluded.payment_method_expected,
+                delivery_pin_hash=excluded.delivery_pin_hash,
                 updated_at=excluded.updated_at
             """,
             (
@@ -55,7 +56,7 @@ class DeliveryJobRepository(OrdersDeliveryRepositoryBase):
                 job.scheduled_window_start, job.scheduled_window_end,
                 job.estimated_arrival_at, job.dispatched_at, job.delivered_at, job.failed_at,
                 dec_str(job.delivery_fee), dec_str(job.cash_to_collect),
-                job.payment_method_expected, job.operation_id,
+                job.payment_method_expected, job.operation_id, job.delivery_pin_hash,
                 job.created_at, job.updated_at,
             ),
         )
@@ -140,6 +141,7 @@ class DeliveryJobRepository(OrdersDeliveryRepositoryBase):
             cash_to_collect=to_decimal(row["cash_to_collect"]),
             payment_method_expected=row["payment_method_expected"],
             operation_id=row["operation_id"], attempts=attempts,
+            delivery_pin_hash=row.get("delivery_pin_hash"),
             created_at=row["created_at"], updated_at=row["updated_at"],
         )
 
