@@ -370,6 +370,8 @@ MIGRATIONS = [
     _Migration("385",  "migrations.standalone.385_single_processor_account"),
     _Migration("388",  "migrations.standalone.388_driver_cash_account"),
     _Migration("392",  "migrations.standalone.392_terminal_identity"),
+    _Migration("396",  "migrations.standalone.396_losses_approval_threshold"),
+    _Migration("397",  "migrations.standalone.397_seed_losses_role_permissions"),
     _Migration("419",  "migrations.standalone.419_bi_settings_and_alert_persistence"),
     _Migration("420",  "migrations.standalone.420_hr_supplier_schema_from_migrations"),
 ]
