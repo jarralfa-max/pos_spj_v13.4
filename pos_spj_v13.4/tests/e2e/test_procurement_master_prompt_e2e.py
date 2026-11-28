@@ -33,7 +33,10 @@ from decimal import Decimal
 
 import pytest
 
-from backend.application.inventory.use_cases import PostInventoryMovementUseCase
+from backend.application.inventory.use_cases import (
+    EnsureTechnicalLocationsUseCase,
+    PostInventoryMovementUseCase,
+)
 from backend.application.logistics.authorization import LogisticsPermissions
 from backend.application.procurement.integrations.procurement_outbox_dispatcher import (
     dispatch_procurement_outbox,
@@ -141,6 +144,9 @@ def _seed(conn) -> None:
     conn.execute("INSERT INTO warehouses (id, code, name, branch_id, warehouse_type,"
                  " created_at, updated_at) VALUES (?, 'ALM', 'Almacén general', ?, 'STORE',"
                  " ?, ?)", (WAREHOUSE, BRANCH, now, now))
+    # SDLC-INV-003: el resolvedor único exige la ubicación técnica AVAILABLE;
+    # una instalación real la siembra al crear el almacén (vía oficial).
+    EnsureTechnicalLocationsUseCase().execute(conn, warehouse_id=WAREHOUSE)
     conn.execute("INSERT INTO units_of_measure (id, code, name, dimension, active, created_at)"
                  " VALUES (?, 'COSTAL', 'Costal', 'PACKAGE', 1, ?)", (new_uuid(), now))
     units = {row[1]: row[0] for row in conn.execute("SELECT id, code FROM units_of_measure")}
