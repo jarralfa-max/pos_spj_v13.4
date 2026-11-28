@@ -15,6 +15,7 @@ from __future__ import annotations
 from decimal import ROUND_HALF_UP, Decimal
 
 from backend.domain.loyalty.exceptions import LoyaltyDomainError
+from backend.shared.ids import derived_uuidv7
 
 _CENT = Decimal("0.01")
 
@@ -73,7 +74,9 @@ class LoyaltyRewardInventoryClient:
             raise RewardStockError(
                 f"No hay existencia suficiente para entregar la recompensa (faltan {faltante}).")
         costo = self._unit_cost(product_id)
-        operacion = f"{redemption_id}:reward-issue"
+        # SDLC-CORE-002: id de operación derivado (UUIDv7 determinista), no texto
+        # concatenado; el mismo canje produce siempre la misma operación.
+        operacion = derived_uuidv7(redemption_id, "reward-issue")
         movimiento = InventoryMovement.create(
             movement_type=MovementType.ADJUSTMENT_OUT, branch_id=self._branch_id,
             warehouse_id=almacen, source_module="loyalty",

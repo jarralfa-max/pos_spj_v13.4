@@ -46,7 +46,7 @@ from backend.infrastructure.integrations.orders_delivery_internal_notifier impor
 from backend.infrastructure.integrations.orders_delivery_whatsapp_client import (
     OrdersDeliveryWhatsAppClient,
 )
-from backend.shared.ids import new_uuid
+from backend.shared.ids import derived_uuidv7, new_uuid
 
 logger = logging.getLogger("spj.orders_delivery.notice_outbox")
 
@@ -96,7 +96,9 @@ class OrdersDeliveryNoticeOutbox:
             logger.error("whatsapp_outbox no existe: el aviso del pedido %s se envía sin "
                          "reintento", order_id)
             return aviso
-        clave = f"{operation_id}:aviso"
+        # SDLC-CORE-002: llave de idempotencia derivada (UUIDv7 determinista); la
+        # misma operación del pedido da siempre el mismo aviso.
+        clave = derived_uuidv7(operation_id, "aviso")
         previo = self._conn.execute(
             "SELECT id FROM whatsapp_outbox WHERE operation_id=?", (clave,)).fetchone()
         if previo is not None:
