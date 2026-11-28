@@ -5767,6 +5767,11 @@ Se agrega `backend/domain/payments` con `PaymentIntent`, catálogos de canal/mé
   de vida con actor y motivo; índices por fingerprint y por estado).
 - Sólo agrega. Idempotente. Probada sobre bases en memoria/temporales, no sobre una copia de la base real.
 - Reversa: borrar ambas tablas, las definiciones `bi.*` y la versión 419 de `schema_migrations`.
+- Corrección en su lugar (2026-11-27, integración ronda 2): `analytical_alert_rules.id` y
+  `analytical_alerts.id` pasan a `TEXT NOT NULL PRIMARY KEY` (`test_text_pk_not_null.py`). Se
+  corrigió la 419 misma y no con una migración nueva porque no estaba liberada: no existe en
+  `claude/erp-financial-bounded-context-uqxz6b` ni en `main` (sólo en `fix/lote-18` y en
+  `fix/integracion-ronda-2`), y no hay bases reales que la hayan corrido (fase de desarrollo).
 
 ### 420 — esquema de RRHH y Proveedores sólo desde migraciones (2026-11-19, SDLC-CORE-003)
 

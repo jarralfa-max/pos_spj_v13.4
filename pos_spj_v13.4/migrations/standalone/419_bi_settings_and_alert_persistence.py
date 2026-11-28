@@ -29,7 +29,7 @@ def _tabla(conn, nombre: str) -> bool:
 def run(conn) -> None:
     conn.execute("""
         CREATE TABLE IF NOT EXISTS analytical_alert_rules (
-            id          TEXT PRIMARY KEY,
+            id          TEXT NOT NULL PRIMARY KEY,
             alert_type  TEXT NOT NULL,
             metric_key  TEXT NOT NULL,
             created_at  TEXT NOT NULL,
@@ -38,7 +38,7 @@ def run(conn) -> None:
     """)
     conn.execute("""
         CREATE TABLE IF NOT EXISTS analytical_alerts (
-            id               TEXT PRIMARY KEY,
+            id               TEXT NOT NULL PRIMARY KEY,
             rule_id          TEXT NOT NULL REFERENCES analytical_alert_rules(id),
             alert_type       TEXT NOT NULL,
             severity         TEXT NOT NULL,
