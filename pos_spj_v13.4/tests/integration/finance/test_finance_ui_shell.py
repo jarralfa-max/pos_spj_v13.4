@@ -4,6 +4,7 @@ pattern. No UI test existed for this module before; this is the regression
 net for that migration (every page must load — even on an empty database —
 without crashing, exercising the ViewState EMPTY path they never had)."""
 
+import importlib
 import os
 
 import pytest
@@ -24,6 +25,19 @@ from frontend.desktop.modules.finance.finance_view import FinanceView  # noqa: E
 @pytest.fixture(scope="module")
 def app():
     return QApplication.instance() or QApplication([])
+
+
+@pytest.fixture
+def finance_conn(finance_conn):
+    """La base de Finanzas más el esquema de Proveedores, por la vía oficial.
+
+    El área de Finanzas incluye la página de Proveedores. Desde SDLC-CORE-003
+    la vista ya no crea su esquema al abrirse: lo crea la migración 420, y es
+    la que se corre aquí (no DDL en la UI ni tablas hechas a mano).
+    """
+    importlib.import_module(
+        "migrations.standalone.420_hr_supplier_schema_from_migrations").run(finance_conn)
+    return finance_conn
 
 
 def test_finance_view_uses_side_nav_not_raw_list_widget(app, finance_conn):
