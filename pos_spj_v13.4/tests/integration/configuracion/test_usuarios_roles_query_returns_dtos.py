@@ -183,7 +183,8 @@ def test_the_usuarios_roles_page_opens(conn, qt_app):
         ConfiguracionAuthorizationPolicy,
     )
 
-    _rol(conn)
+    sembrados = len(_servicio(conn).list_roles())
+    rol_id = _rol(conn)
     _usuario(conn)
 
     # Sin sesión ni política el presentador ya no omite la autorización
@@ -200,5 +201,9 @@ def test_the_usuarios_roles_page_opens(conn, qt_app):
             authorization=ConfiguracionAuthorizationPolicy.permissive_for_tests()))
 
     assert type(pagina).__name__ == "UsuariosRolesPage"
-    # 7 roles sembrados + el creado aquí.
-    assert pagina.roles_table.rowCount() == 8
+    # Una fila por rol: los sembrados por las migraciones (7 de sistema y,
+    # desde la 416 del lote 17, 11 de Activos) más el creado aquí. Se cuentan
+    # antes de crear el rol para no fijar cuántos siembran las migraciones.
+    assert sembrados >= 7
+    assert rol_id in {r.id for r in _servicio(conn).list_roles()}
+    assert pagina.roles_table.rowCount() == sembrados + 1
