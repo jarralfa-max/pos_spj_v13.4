@@ -13,6 +13,7 @@ returned DashboardPayload (Spanish user-facing strings, UUIDv7 identity).
 from __future__ import annotations
 
 import time
+from decimal import Decimal
 
 from backend.application.analytics.dto.bi_dashboard_dto import (
     Alert, ChartData, DashboardFilters, DashboardPayload, HighlightCard,
@@ -552,7 +553,7 @@ class BiDashboardService:
         nw = self._q.forecast.next_week_prediction(f, window_days=window)
         if not nw.get("disponible", True):
             # SDLC-BI-003: sin historial suficiente no se inventa una proyección.
-            return [Prediction("next_week", "Predicción próxima semana", 0.0, unit="$",
+            return [Prediction("next_week", "Predicción próxima semana", Decimal("0.00"), unit="$",
                                detail=f"Sin pronóstico: {nw.get('motivo') or 'historial insuficiente'}.")]
         return [Prediction("next_week", "Predicción próxima semana", nw["value"],
                            unit="$", detail=f"~${nw['avg_dia']:,.2f}/día "

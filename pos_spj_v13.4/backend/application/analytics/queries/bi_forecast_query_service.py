@@ -65,14 +65,17 @@ class BiForecastQueryService:
         `window_days` ya no se usa: la ventana de entrenamiento es la del modelo
         activo (`ForecastModelDefinition.training_window_days`). Se conserva el
         parámetro por compatibilidad de firma.
+
+        Ingreso en `Decimal` a centavos, igual que el motor: un `float` aquí
+        perdería precisión de dinero (`test_no_monetary_float.py`).
         """
         points, motivo = self._forecast(f.branch_id, 7)
         if not points:
-            return {"value": 0.0, "avg_dia": 0.0, "muestras": 0,
+            return {"value": Decimal("0.00"), "avg_dia": Decimal("0.00"), "muestras": 0,
                     "disponible": False, "motivo": motivo}
         total = sum((p.point_forecast for p in points), Decimal("0")).quantize(_CENT)
         avg = (total / len(points)).quantize(_CENT)
-        return {"value": float(total), "avg_dia": float(avg), "muestras": len(points),
+        return {"value": total, "avg_dia": avg, "muestras": len(points),
                 "disponible": True, "motivo": ""}
 
     def _daily_sales(self, branch_id: str, days: int) -> list[float]:

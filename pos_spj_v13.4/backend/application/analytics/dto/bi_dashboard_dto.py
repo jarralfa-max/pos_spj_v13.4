@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
 from datetime import date, timedelta
+from decimal import Decimal
 from typing import Any
 
 
@@ -196,7 +197,7 @@ class Insight:
 class Prediction:
     key: str
     title: str
-    value: float
+    value: Decimal
     unit: str = "$"
     detail: str = ""
 
