@@ -530,6 +530,9 @@ _(fecha · ID · decisión · quién aprobó)_
 - 2026-11-22 · SDLC-WA-003 · ¿Se construye antes SDLC-WA-009 (identidad de servicio, tabla propia)? → sí, desarrollar primero SDLC-WA-009 · Alfred
 - 2026-11-22 · SDLC-ARQ-TERM-001 / SDLC-ARQ-SYNC-001 · Preguntas de la ronda 1 → aplicar las decisiones ya registradas el 2026-11-02 · Alfred
 - 2026-11-22 · Integración ronda 2 · ¿Cómo se integran los lotes? → rama de integración `fix/integracion-ronda-2` con los 8 lotes y `fix/sync-002-cableado`, empezando por el lote 18 · Alfred
+- 2026-11-27 · Integración ronda 2 · ¿Las fallas de un solo lote en rojo en la rama integrada se arreglan ahí o van al backlog? → se arreglan en `fix/integracion-ronda-2` · Alfred
+- 2026-11-27 · SDLC-SALES-001 · ¿Un precio de cliente bajo el mínimo bloquea la línea? → sí; lo revisa y aprueba un rol de rango mayor (`POS.precio.sobrescribir`); la prueba anterior se corrige · Alfred
+- 2026-11-27 · SDLC-CORE-002 · ¿La guardia también detecta ids concatenados devueltos con `return f"…"`? → sí, se amplía · Alfred
 
 ## Preguntas abiertas para el responsable
 
