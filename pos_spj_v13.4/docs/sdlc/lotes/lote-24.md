@@ -7,3 +7,4 @@ de intents aprobados (sin spec/plan). Fecha: 2026-11-30.
 
 - SDLC-ARQ-PERM-005 · LISTO · `90f8b9ac`
 - SDLC-ARQ-SCOPE-001 · LISTO (parcial: Transferencias por nodo + T3; sesión sin sucursal queda como pregunta) · `932b55fe`
+- SDLC-SEC-003 · LISTO parcial (Compras/RRHH fail-closed) + BLOQUEADO la validación central por tipo de evento (pregunta) · `ed6be2e0`
