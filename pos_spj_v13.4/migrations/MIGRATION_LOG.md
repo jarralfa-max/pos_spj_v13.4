@@ -5738,6 +5738,22 @@ Solo agrega; no renombra ni borra nada, y es idempotente.
   (SDLC-ARQ-TERM-005). Hasta entonces ningún equipo real tiene transporte y la pasada no hace nada.
   Hoy tampoco hay servidor central (respuesta del 2026-11-02).
 
+### Central: salud real, respaldo y despliegue (2026-12-01, SDLC-ARQ-HYB-003, sin migración)
+
+- `/health` del central consulta la base (`SELECT 1`) y compara `schema_migrations` con `PG_MIGRATIONS`.
+  Responde `ok` (200), `degraded` con las migraciones pendientes (503) o `error` (503, sin detalle: el
+  error va al log). Sin configurar responde `unconfigured` con 503; antes era 200.
+- Respaldo: `scripts/central_backup.py backup|verify|restore`.
+  - `pg_dump --format=custom` con archivo `.partial` que se renombra sólo si es legible.
+  - La contraseña va en `PGPASSWORD`, nunca en la línea de comandos.
+  - La restauración va siempre a otra base (`SPJ_RESTORE_PG_DSN`), en una sola transacción.
+- Despliegue versionado en `deploy/central/`: `Caddyfile`, `spj-central.service`,
+  `spj-central-backup.service`/`.timer` (diario, conserva 14) y `central.env.example`. Ninguno lleva secretos.
+- CI (`central-postgres`) instala `postgresql-client`. La prueba de ida y vuelta es
+  `tests/integration/central_pg/test_central_backup_pg.py`.
+- **No verificado aquí** (no hay PostgreSQL local): esa prueba y los artefactos sobre una VM real.
+- **Pendiente (ADR-007):** cifrar los respaldos y copiarlos fuera de la VM; métricas.
+
 ### Conflictos entre estaciones en el central (2026-11-09, SDLC-ARQ-SYNC-001, parcial, sin migración)
 
 - La proyección registra en `sync_conflicts` (OPEN) dos invariantes:
