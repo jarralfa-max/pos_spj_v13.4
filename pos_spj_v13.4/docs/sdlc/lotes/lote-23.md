@@ -10,4 +10,5 @@
 - SDLC-PAY-008 — **LISTO** — `9d1d316e`.
 - SDLC-PAY-010 — **LISTO** — `86b62ba3`.
 - SDLC-PAY-016 — **LISTO** — `fc175130`.
+- SDLC-PAY-018 — **BLOQUEADO** (parcial: depósito contra ingreso cerrado en `411affd4`; falta decidir qué cuentas usan comisión e IVA).
 - SDLC-PAY-017 — **ESPERA**: depende de SDLC-ARQ-HYB-001/002, que no están hechos.
