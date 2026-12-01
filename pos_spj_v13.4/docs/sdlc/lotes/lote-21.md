@@ -11,3 +11,5 @@ WA-003 (2026-11-22); WA-003/021/029 antes de retirar `delivery_orders` (2026-11-
 | SDLC-WA-021 | LISTO | `dcb65ea4` |
 | SDLC-WA-029 | LISTO (441) | `3b21fa47` |
 | SDLC-WA-034 | BLOQUEADO (parcial: envío ya no crea clientes) | `18c36ad5` |
+| SDLC-WA-035 | ESPERA (depende de WA-034; además pregunta abierta propia) | — |
+| SDLC-WA-038 | LISTO | `bd70e57a` |
