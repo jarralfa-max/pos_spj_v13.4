@@ -5,3 +5,4 @@ Base: `claude/erp-financial-bounded-context-uqxz6b` @ `f1ec7503`. Corrección di
 ## Estado por ítem (bitácora)
 
 - SDLC-ASSET-008 · LISTO · `e678eb59`
+- SDLC-ASSET-009 · BLOQUEADO parcial · `e221c19f` (todo hecho salvo la lista de MIME permitidos y el tamaño máximo: pregunta abierta)
