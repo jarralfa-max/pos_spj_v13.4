@@ -17,6 +17,8 @@ class DeliveryGateway:
                     estado="confirmado",
                     notas=f"delivery:{direccion}",
                 )
+                # SDLC-WA-003: con la API, un solo camino; no se reescribe `ventas`.
+                return True
             except Exception as exc:
                 self._bridge._handle_api_write_failure("programar_delivery", exc)
 

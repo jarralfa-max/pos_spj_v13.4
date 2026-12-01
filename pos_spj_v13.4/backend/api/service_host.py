@@ -159,6 +159,9 @@ def build_app(connection=None, *, secret_store=None, photos_dir: Path | None = N
     app.state.origin_purchase_workflow = MobileOriginPurchaseWorkflow(
         connection, logistics, qr,
         FilePhotoGateway(photos_dir or (_paths().user_data_dir / "logistics_photos")))
+    # SDLC-WA-003: escrituras del canal WhatsApp por el contrato del ERP.
+    from backend.application.whatsapp_channel.workflow import WhatsAppChannelWorkflow
+    app.state.whatsapp_channel_workflow = WhatsAppChannelWorkflow(connection, secret_store)
     return app
 
 

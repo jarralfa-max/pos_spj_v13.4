@@ -126,7 +126,7 @@ class OrderGateway(ABC):
 
 class QuoteGateway(ABC):
     @abstractmethod
-    def create(self, items: List[Dict], cliente_id: str,
+    def create_quote(self, items: List[Dict], cliente_id: str,
                sucursal_id: str, usuario: str = "whatsapp") -> Dict: ...
     @abstractmethod
     def convert_to_order(self, cotizacion_id: str,
@@ -456,7 +456,8 @@ class ERPBridge(CustomerGateway, OrderGateway, QuoteGateway,
         return self.crear_pedido_wa(items, cliente_id, sucursal_id, tipo_entrega,
                                     direccion=kwargs.get("direccion",""),
                                     fecha_entrega=kwargs.get("fecha_entrega",""),
-                                    notas=kwargs.get("notas",""))
+                                    notas=kwargs.get("notas",""),
+                                    operation_id=kwargs.get("operation_id", ""))
 
     def update_status(self, pedido_id: str, estado: str, notas: str = "") -> bool:
         return self.actualizar_estado_pedido(pedido_id, estado, notas)
@@ -470,108 +471,53 @@ class ERPBridge(CustomerGateway, OrderGateway, QuoteGateway,
     def crear_pedido_wa(self, items: List[Dict], cliente_id: str,
                         sucursal_id: str, tipo_entrega: str,
                         direccion: str = "", fecha_entrega: str = "",
-                        notas: str = "") -> Dict:
+                        notas: str = "", operation_id: str = "") -> Dict:
         return self.order_gateway.create(
             items=items, cliente_id=cliente_id, sucursal_id=sucursal_id,
             tipo_entrega=tipo_entrega, direccion=direccion,
-            fecha_entrega=fecha_entrega, notas=notas,
+            fecha_entrega=fecha_entrega, notas=notas, operation_id=operation_id,
         )
 
     def _crear_pedido_wa_impl(self, items: List[Dict], cliente_id: str,
                               sucursal_id: str, tipo_entrega: str,
                               direccion: str = "", fecha_entrega: str = "",
-                              notas: str = "") -> Dict:
+                              notas: str = "", operation_id: str = "") -> Dict:
         """
-        Crea un pedido desde WhatsApp.
-        Usa el API Gateway cuando está disponible; cae a SQLite como fallback.
-        Además registra evento/notificación persistente para que el ERP desktop
-        se entere aunque corra en otro proceso.
+        Crea un pedido desde WhatsApp por el contrato del ERP (SDLC-WA-003):
+        `POST /api/v1/pedidos` → `customer_orders` por `CaptureOrderUseCase`.
+
+        Un solo camino: sin API configurada no hay respaldo SQLite (escribía
+        `ventas` con `lastrowid` como identidad). El canal no manda precio: lo
+        pone el ERP, y el total/id que se devuelven son los del dueño del dato.
         """
-        if self._use_api:
-            try:
-                api_items = [
-                    {
-                        "producto_id": it["producto_id"],
-                        "nombre":      it.get("nombre", ""),
-                        "cantidad":    to_decimal(it["cantidad"]),
-                        "precio_unitario": to_decimal(it["precio_unitario"]),
-                    }
-                    for it in items
-                ]
-                data = self._api_post("/api/v1/pedidos", {
-                    "cliente_id":    cliente_id,
-                    "items":         api_items,
-                    "tipo_entrega":  tipo_entrega,
-                    "direccion":     direccion,
-                    "fecha_entrega": fecha_entrega,
-                    "notas":         notas,
-                    "sucursal_id":   sucursal_id,
-                    "canal":         "whatsapp",
-                })
-                self._notify_pos_new_order(
-                    venta_id=data["venta_id"], folio=data["folio"], total=data["total"],
-                    cliente_id=cliente_id, sucursal_id=sucursal_id, tipo_entrega=tipo_entrega,
-                    direccion=direccion, items=api_items, fecha_entrega=fecha_entrega,
-                )
-                return {
-                    "venta_id": data["venta_id"],
-                    "folio":    data["folio"],
-                    "total":    data["total"],
-                }
-            except Exception as exc:
-                self._handle_api_write_failure("crear_pedido_wa", exc)
-
-        self._assert_sqlite_write_allowed("crear_pedido_wa")
-        # Fallback SQLite — usado cuando ERP_API_URL no está configurado.
-        # Endpoint REST disponible: POST /api/v1/pedidos
-        import uuid
-        folio = f"WA-{uuid.uuid4().hex[:8].upper()}"
-        total = sum(it["cantidad"] * it["precio_unitario"] for it in items)
-
-        workflow_type = "scheduled" if fecha_entrega else ("counter" if tipo_entrega == "sucursal" else "delivery")
-        try:
-            cursor = self.db.execute("""
-                INSERT INTO ventas (folio, cliente_id, total, estado,
-                                   sucursal_id, tipo_entrega, direccion_entrega,
-                                   fecha_entrega_programada, scheduled_at, workflow_type,
-                                   source_channel, notas, canal, fecha)
-                VALUES (?, ?, ?, 'pendiente_wa', ?, ?, ?, ?, ?, ?,
-                        'whatsapp', ?, 'whatsapp', datetime('now'))
-            """, (folio, cliente_id, total, sucursal_id, tipo_entrega,
-                  direccion, fecha_entrega, fecha_entrega, workflow_type, notas))
-        except Exception:
-            cursor = self.db.execute("""
-                INSERT INTO ventas (folio, cliente_id, total, estado,
-                                   sucursal_id, tipo_entrega, direccion_entrega,
-                                   fecha_entrega_programada, notas, canal, fecha)
-                VALUES (?, ?, ?, 'pendiente_wa', ?, ?, ?, ?, ?, 'whatsapp',
-                        datetime('now'))
-            """, (folio, cliente_id, total, sucursal_id, tipo_entrega,
-                  direccion, fecha_entrega, notas))
-        venta_id = cursor.lastrowid
-
-        for it in items:
-            self.db.execute("""
-                INSERT INTO detalles_venta (venta_id, producto_id, nombre,
-                    cantidad, precio_unitario, subtotal)
-                VALUES (?, ?, ?, ?, ?, ?)
-            """, (venta_id, it["producto_id"], it["nombre"],
-                  it["cantidad"], it["precio_unitario"],
-                  it["cantidad"] * it["precio_unitario"]))
-
-        self.db.commit()
-        if fecha_entrega:
-            # SDLC-WA-005: `core.services.scheduled_demand_service` se eliminó y
-            # el ERP no tiene sustituto; antes fallaba en silencio en cada pedido.
-            logger.warning(
-                "Pedido programado %s no registrado como demanda para el pronóstico: "
-                "el ERP no tiene servicio de demanda programada.", folio)
+        if not self._use_api:
+            raise RuntimeError(
+                "[crear_pedido_wa] Sin contrato del ERP: configure ERP_API_URL y la "
+                "llave de servicio del canal (SDLC-WA-003/009).")
+        from backend.shared.ids import new_uuid
+        api_items = [{"producto_id": it["producto_id"], "nombre": it.get("nombre", ""),
+                      "cantidad": to_decimal(it["cantidad"])} for it in items]
+        data = self._api_post("/api/v1/pedidos", {
+            "operation_id":  operation_id or new_uuid(),
+            "cliente_id":    cliente_id,
+            "items":         api_items,
+            "tipo_entrega":  tipo_entrega,
+            "direccion":     direccion,
+            "fecha_entrega": fecha_entrega,
+            "notas":         notas,
+            "sucursal_id":   sucursal_id,
+            "canal":         "whatsapp",
+        })
+        pedido_id = str(data["pedido_id"])
+        total = to_decimal(data["total"])
+        lineas = data.get("items") or api_items
         self._notify_pos_new_order(
-            venta_id=venta_id, folio=folio, total=total,
-            cliente_id=cliente_id, sucursal_id=sucursal_id,
-            tipo_entrega=tipo_entrega, direccion=direccion, items=items, fecha_entrega=fecha_entrega,
+            venta_id=pedido_id, folio=data["folio"], total=total,
+            cliente_id=cliente_id, sucursal_id=sucursal_id, tipo_entrega=tipo_entrega,
+            direccion=direccion, items=lineas, fecha_entrega=fecha_entrega,
         )
-        return {"venta_id": venta_id, "folio": folio, "total": total}
+        return {"venta_id": pedido_id, "folio": str(data["folio"]), "total": total,
+                "items": lineas}
 
     def _notify_pos_new_order(self, *, venta_id: str, folio: str, total: Decimal,
                               cliente_id: str, sucursal_id: str, tipo_entrega: str,
@@ -681,9 +627,9 @@ class ERPBridge(CustomerGateway, OrderGateway, QuoteGateway,
 
     # ── Cotizaciones ──────────────────────────────────────────────────────────
 
-    # QuoteGateway impl
-    def create(self, items: List[Dict], cliente_id: str,  # type: ignore[override]
-               sucursal_id: str, usuario: str = "whatsapp") -> Dict:
+    # QuoteGateway impl (SDLC-WA-003: antes `create`, que pisaba al de pedidos)
+    def create_quote(self, items: List[Dict], cliente_id: str,
+                     sucursal_id: str, usuario: str = "whatsapp") -> Dict:
         return self.crear_cotizacion_wa(items, cliente_id, sucursal_id, usuario)
 
     def convert_to_order(self, cotizacion_id: str,
@@ -697,56 +643,30 @@ class ERPBridge(CustomerGateway, OrderGateway, QuoteGateway,
         )
 
     def _crear_cotizacion_wa_impl(self, items: List[Dict], cliente_id: str,
-                                  sucursal_id: str, usuario: str = "whatsapp") -> Dict:
-        if self._use_api:
-            try:
-                api_items = [
-                    {"producto_id": it["producto_id"],
-                     "nombre":      it.get("nombre", ""),
-                     "cantidad":    to_decimal(it["cantidad"]),
-                     "precio_unitario": to_decimal(it["precio_unitario"])}
-                    for it in items
-                ]
-                data = self._api_post("/api/v1/cotizaciones", {
-                    "cliente_id":  cliente_id,
-                    "items":       api_items,
-                    "sucursal_id": sucursal_id,
-                    "usuario":     usuario,
-                })
-                return {
-                    "cotizacion_id": data["cotizacion_id"],
-                    "folio":         data["folio"],
-                    "total":         data["total"],
-                }
-            except Exception as exc:
-                self._handle_api_write_failure("crear_cotizacion_wa", exc)
-
-        self._assert_sqlite_write_allowed("crear_cotizacion_wa")
-        # Fallback SQLite — usado cuando ERP_API_URL no está configurado.
-        # Endpoint REST disponible: POST /api/v1/cotizaciones
-        import uuid
-        folio = f"CWA-{uuid.uuid4().hex[:6].upper()}"
-        total = sum(it["cantidad"] * it["precio_unitario"] for it in items)
-
-        cursor = self.db.execute("""
-            INSERT INTO cotizaciones (folio, cliente_id, cliente_nombre, total,
-                                     estado, usuario, sucursal_id, fecha)
-            VALUES (?, ?, (SELECT nombre FROM clientes WHERE id=?),
-                    ?, 'pendiente', ?, ?, datetime('now'))
-        """, (folio, cliente_id, cliente_id, total, usuario, sucursal_id))
-        cot_id = cursor.lastrowid
-
-        for it in items:
-            self.db.execute("""
-                INSERT INTO cotizaciones_detalle (cotizacion_id, producto_id,
-                    nombre, cantidad, precio_unitario, subtotal)
-                VALUES (?, ?, ?, ?, ?, ?)
-            """, (cot_id, it["producto_id"], it["nombre"],
-                  it["cantidad"], it["precio_unitario"],
-                  it["cantidad"] * it["precio_unitario"]))
-
-        self.db.commit()
-        return {"cotizacion_id": cot_id, "folio": folio, "total": total}
+                                  sucursal_id: str, usuario: str = "whatsapp",
+                                  operation_id: str = "") -> Dict:
+        """Cotización por el contrato del ERP (SDLC-WA-003): `POST
+        /api/v1/cotizaciones` → Quotes, que tarifica. Sin respaldo SQLite."""
+        if not self._use_api:
+            raise RuntimeError(
+                "[crear_cotizacion_wa] Sin contrato del ERP: configure ERP_API_URL y la "
+                "llave de servicio del canal (SDLC-WA-003/009).")
+        from backend.shared.ids import new_uuid
+        api_items = [{"producto_id": it["producto_id"], "nombre": it.get("nombre", ""),
+                      "cantidad": to_decimal(it["cantidad"])} for it in items]
+        data = self._api_post("/api/v1/cotizaciones", {
+            "operation_id": operation_id or new_uuid(),
+            "cliente_id":   cliente_id,
+            "items":        api_items,
+            "sucursal_id":  sucursal_id,
+        })
+        return {
+            "cotizacion_id": str(data["cotizacion_id"]),
+            "folio":         str(data["folio"]),
+            "total":         to_decimal(data["total"]),
+            "valid_until":   data.get("valid_until", ""),
+            "items":         data.get("items") or api_items,
+        }
 
     # ── Anticipos ─────────────────────────────────────────────────────────────
 

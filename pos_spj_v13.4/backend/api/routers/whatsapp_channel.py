@@ -1,0 +1,75 @@
+"""Rutas del canal WhatsApp hacia el ERP (SDLC-WA-003, firmadas por SDLC-WA-009).
+
+Cada solicitud se autentica con la identidad de servicio del canal (firma HMAC,
+`kid`, nonce persistente). Sin firma válida: 401. Sin flujo configurado: 503.
+"""
+
+from __future__ import annotations
+
+import json
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+
+router = APIRouter(prefix="/v1", tags=["whatsapp-channel"])
+
+
+def channel_workflow(request: Request):
+    value = getattr(request.app.state, "whatsapp_channel_workflow", None)
+    if value is None:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE,
+                            "Canal WhatsApp no configurado en el ERP")
+    return value
+
+
+async def channel_actor(request: Request, workflow=Depends(channel_workflow)):
+    from backend.security.service_identity import ServiceAuthenticationError
+
+    body = await request.body()
+    # La ruta tal como viajó (sin decodificar), igual que la firma el canal.
+    raw = request.scope.get("raw_path") or request.url.path.encode()
+    query = request.scope.get("query_string") or b""
+    path = raw.decode("latin-1") + (f"?{query.decode('latin-1')}" if query else "")
+    try:
+        return workflow.authenticate(method=request.method, path=path,
+                                     headers=request.headers, body=body)
+    except ServiceAuthenticationError as exc:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, exc.code) from None
+
+
+async def _json(request: Request) -> dict:
+    try:
+        data = json.loads((await request.body()) or b"{}")
+    except ValueError:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "JSON inválido") from None
+    if not isinstance(data, dict):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Se esperaba un objeto JSON")
+    return data
+
+
+def _run(operacion):
+    from backend.application.whatsapp_channel.workflow import (
+        ChannelOperationRejected,
+        ChannelRequestError,
+    )
+    try:
+        return operacion()
+    except ChannelRequestError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from None
+    except ChannelOperationRejected as exc:
+        codigo = (status.HTTP_403_FORBIDDEN if exc.code == "PERMISSION_DENIED"
+                  else status.HTTP_422_UNPROCESSABLE_ENTITY)
+        raise HTTPException(codigo, {"code": exc.code, "message": exc.message}) from None
+
+
+@router.post("/pedidos")
+async def create_order(request: Request, actor=Depends(channel_actor),
+                       workflow=Depends(channel_workflow)) -> dict:
+    payload = await _json(request)
+    return _run(lambda: workflow.create_order(actor, payload))
+
+
+@router.post("/cotizaciones")
+async def create_quote(request: Request, actor=Depends(channel_actor),
+                       workflow=Depends(channel_workflow)) -> dict:
+    payload = await _json(request)
+    return _run(lambda: workflow.create_quote(actor, payload))
