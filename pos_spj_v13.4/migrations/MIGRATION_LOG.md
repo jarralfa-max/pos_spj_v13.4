@@ -5,6 +5,17 @@ documentarse aquí antes del commit.
 
 ---
 
+## Venta en espera del pago electrónico, sin migración (SDLC-PAY-008) — 2026-12-01
+
+`PAYMENT_PENDING` deja de ser un estado muerto. `StartSaleElectronicPaymentUseCase` pasa la venta
+en cobro a PAYMENT_PENDING, reserva su mercancía y crea la intención (tabla de la 460); no registra
+pago ni emite `SALE_COMPLETED` (sin Caja, asiento ni puntos). `ResolveSaleElectronicPaymentUseCase`
+consulta al proveedor: aprobado → vuelve a cobro, registra el pago MERCADO_PAGO con el id del
+proveedor y completa por `CheckoutSaleUseCase`; rechazado/cancelado/expirado/en revisión → vuelve a
+cobro sin efectos y la reserva sigue. Cambio de dominio: desde PAYMENT_PENDING la única transición
+es volver a CHECKOUT_PENDING (se quitaron PAYMENT_PENDING→COMPLETED/ACTIVE/CANCELLED, que nadie
+usaba) y ya no se paga, anula ni canjea en ese estado. Sin cambio de esquema.
+
 ## 460 — intenciones de pago y flag `pagos.mercado_pago` (SDLC-PAY-007) — 2026-12-01
 
 Crea `payment_intents` (UUIDv7 que también es la referencia externa opaca, `operation_id` e

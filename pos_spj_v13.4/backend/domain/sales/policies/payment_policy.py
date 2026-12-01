@@ -25,7 +25,9 @@ from backend.domain.sales.exceptions import (
     SalePaymentIncompleteError,
 )
 
-_PAYABLE_STATUSES = frozenset({SaleStatus.CHECKOUT_PENDING, SaleStatus.PAYMENT_PENDING})
+#: SDLC-PAY-008: PAYMENT_PENDING ya no es pagable — con un cobro electrónico
+#: en curso, otro pago (o anularlo) dejaría la venta cubierta dos veces.
+_PAYABLE_STATUSES = frozenset({SaleStatus.CHECKOUT_PENDING})
 
 #: Métodos cuyo cobro lo respalda una operación de un tercero (SDLC-PAY-002,
 #: decisión del responsable 2026-11-05): referencia obligatoria y única. El
