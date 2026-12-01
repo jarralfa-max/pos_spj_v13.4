@@ -1,0 +1,9 @@
+# Lote 21 — WhatsApp (rama `fix/lote-21`)
+
+Base: `claude/erp-financial-bounded-context-uqxz6b` @ `f1ec7503`. Corrección directa de intents
+aprobados (sin spec/plan). Fecha: 2026-11-30. Orden por decisión del responsable: WA-009 antes de
+WA-003 (2026-11-22); WA-003/021/029 antes de retirar `delivery_orders` (2026-11-21).
+
+| Ítem | Estado | Commit |
+|------|--------|--------|
+| SDLC-WA-009 | LISTO (440) | `8709a79b` |
