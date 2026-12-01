@@ -93,7 +93,7 @@ class WhatsAppChannelWorkflow:
     def _canonical_customer(self, cliente_id: str) -> str | None:
         """`customers.id` del cliente del canal: el mismo id si ya es del
         maestro; si es de `clientes` (legacy), su puente oficial."""
-        if not cliente_id:
+        if not cliente_id or cliente_id == "0":   # el flujo manda 0 sin cliente
             return None
         from backend.application.customers.use_cases.legacy_customer_bridge_use_cases import (
             ResolveLegacyCustomerUseCase,
@@ -103,6 +103,11 @@ class WhatsAppChannelWorkflow:
         )
         if CustomerUnitOfWork(self._conn).customers.get(cliente_id) is not None:
             return cliente_id
+        # Revisión del lote: el puente oficial crea un cliente aunque el id legacy
+        # no exista; un id inventado por el canal no debe crear clientes.
+        if self._conn.execute("SELECT 1 FROM clientes WHERE id=?",
+                              (cliente_id,)).fetchone() is None:
+            raise ChannelRequestError("El cliente no existe")
         return ResolveLegacyCustomerUseCase().execute(
             self._conn, legacy_customer_id=cliente_id, source="whatsapp")
 

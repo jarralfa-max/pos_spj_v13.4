@@ -147,3 +147,22 @@ def test_channel_creates_a_quote_through_quotes(env):
     assert Decimal(data["total"]) == Decimal("200.00")
     assert conn.execute("SELECT COUNT(*) FROM quotes WHERE id=?",
                         (data["cotizacion_id"],)).fetchone()[0] == 1
+
+
+def test_unknown_customer_id_is_rejected_without_creating_customers(env):
+    conn, client, kid, secret = env
+    antes = conn.execute("SELECT COUNT(*) FROM customers").fetchone()[0]
+    producto = add_product(conn, "Pollo", "70.00")
+    resp = _post(client, "/api/v1/pedidos", _pedido(conn, producto, cliente_id=new_uuid()),
+                 kid, secret)
+    assert resp.status_code == 400
+    assert conn.execute("SELECT COUNT(*) FROM customers").fetchone()[0] == antes
+
+
+def test_zero_customer_from_the_flow_means_no_customer(env):
+    conn, client, kid, secret = env
+    producto = add_product(conn, "Pollo", "70.00")
+    resp = _post(client, "/api/v1/pedidos", _pedido(conn, producto, cliente_id="0"), kid, secret)
+    assert resp.status_code == 200, resp.text
+    assert conn.execute("SELECT customer_id FROM customer_orders").fetchone()[0] is None
+
