@@ -74,6 +74,19 @@ class PaymentIntentRepository:
             return self._one(f"{_SELECT} WHERE provider_payment_id=?", (provider_payment_id,))
         return None
 
+    def is_provider_approved_payment(self, *, aggregate_type: str, aggregate_id: str,
+                                     provider_payment_id: str) -> bool:
+        """¿Ese id de pago lo aprobó el proveedor para esta venta/pedido?
+        Sin la tabla (base sin la migración 460) no hay pagos aprobados."""
+        try:
+            row = self._conn.execute(
+                "SELECT 1 FROM payment_intents WHERE aggregate_type=? AND aggregate_id=?"
+                " AND provider_payment_id=? AND status IN ('APPROVED','REFUNDED')",
+                (aggregate_type, aggregate_id, provider_payment_id)).fetchone()
+        except sqlite3.OperationalError:
+            return False
+        return row is not None
+
     # ── escritura ────────────────────────────────────────────────────────
     def add(self, intent: PaymentIntent) -> None:
         params = self._params(intent)

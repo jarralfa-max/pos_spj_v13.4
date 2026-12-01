@@ -5,6 +5,16 @@ documentarse aquí antes del commit.
 
 ---
 
+## Pago mixto con porción electrónica, sin migración (SDLC-PAY-016) — 2026-12-01
+
+`SalePaymentPolicy.ensure_fully_paid` compara al centavo con `ROUND_HALF_UP` (`to_cents`);
+`NumericInput.decimal_value()` lee el texto mostrado en vez de `value()` (float) y cuantiza a sus
+decimales; un pago MERCADO_PAGO cuya referencia es el `provider_payment_id` de una intención
+APROBADA no se anula ni se borra al cancelar la venta (se reembolsa con una devolución). Si la
+porción electrónica falla, la venta no se completa y lo ya cobrado se compensa con las acciones
+explícitas existentes (anular pago con la instrucción de devolución, o cancelar). Sin cambio de
+esquema.
+
 ## 461 — inbox durable de notificaciones de pago (SDLC-PAY-010) — 2026-12-01
 
 Crea `payment_provider_events`: una fila por notificación con firma válida, guardada antes de
