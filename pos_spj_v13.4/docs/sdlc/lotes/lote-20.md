@@ -1,0 +1,8 @@
+# Lote 20 — Terminales y sincronización (rama `fix/lote-20`)
+
+Base: `claude/erp-financial-bounded-context-uqxz6b` @ `f1ec7503`. Corrección directa
+de intents aprobados (sin spec/plan). Fecha: 2026-12-01.
+
+| Ítem | Estado | Commit |
+|------|--------|--------|
+| SDLC-SYNC-004 | LISTO | `7bcc7017` |
