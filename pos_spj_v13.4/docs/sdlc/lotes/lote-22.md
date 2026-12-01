@@ -114,7 +114,11 @@ permitidos para documentos y fotos de activos, y tamaño máximo? Sigue en 25 MB
 - `tests/architecture/test_clean_birth_guardrails.py` en dos tandas: 19 + 19 passed.
 - `tests/unit/assets`: 333 passed. `tests/unit/finance` + `tests/unit/test_finance_shell_registration.py` +
   `tests/unit/document_output` + `tests/integration/document_output`: 418 passed. `tests/integration/finance`:
-  315 passed. Activos (6 integraciones) + `tests/unit/shell` + `tests/integration/shell`: ver abajo.
+  315 passed. `tests/unit/assets` + 6 integraciones de Activos + `tests/unit/shell` + `tests/integration/shell`:
+  783 passed, pero tardó 33 min (el `timeout 590` no la cortó en Windows); lo lento es `tests/unit/shell` /
+  `tests/integration/shell` (Activos solo: ~1 min). No se colgó ninguna prueba.
+- Tras el último commit (`718d1a9d`): guardias `test_asset*`/`test_assets*` 42 passed; persistencia + composición
+  22 passed.
 
 ## Fallos preexistentes
 
