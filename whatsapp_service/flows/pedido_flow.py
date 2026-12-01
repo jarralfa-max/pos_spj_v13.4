@@ -22,6 +22,7 @@ from whatsapp_service.state.business_idempotency import BusinessIdempotencyServi
 from whatsapp_service.application.confirm_order_use_case import (
     ConfirmWhatsAppOrderCommand,
     ConfirmWhatsAppOrderUseCase,
+    confirmed_order_summary,
 )
 
 
@@ -293,6 +294,8 @@ class PedidoFlow(BaseFlow):
                     "total": uc_result.total,
                     "anticipo_requerido": uc_result.anticipo_requerido,
                     "anticipo_monto": uc_result.anticipo_monto,
+                    # SDLC-WA-021: el resumen que se confirma es el del ERP.
+                    "resumen": confirmed_order_summary(uc_result, items),
                 }
 
             result = idem.run_once(action_key, ctx.phone, "confirm_order", _create_order)
@@ -316,7 +319,7 @@ class PedidoFlow(BaseFlow):
 
             # Confirmar al cliente una sola vez, sin reenviar menú principal.
             await interactive.send_confirmacion_pedido(
-                ctx.phone, ctx.resumen_pedido(), folio)
+                ctx.phone, result.get("resumen") or ctx.resumen_pedido(), folio)
 
             ctx.reset_flow()
             ctx.last_venta_id = venta_id
