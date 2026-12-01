@@ -59,18 +59,11 @@ def _new_customer_id() -> str:
     ERP-path sys.path trick `erp/events.py` already uses; falls back to a
     plain `uuid4` only if the ERP package truly isn't importable (e.g. this
     microservice deployed without a co-located ERP checkout)."""
-    try:
-        import sys
-        erp_path = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-        erp_module = os.path.join(erp_path, "pos_spj_v13.4")
-        if os.path.exists(erp_module) and erp_module not in sys.path:
-            sys.path.insert(0, erp_module)
-        from backend.shared.ids import new_uuid
-        return new_uuid()
-    except ImportError:
-        import uuid as _uuid
-        logger.warning("ERP backend.shared.ids not importable — using uuid4 fallback")
-        return str(_uuid.uuid4())
+    # SDLC-WA-007: sin respaldo `uuid4` ni manipulación de `sys.path`; el
+    # paquete del ERP ya es dependencia del canal (este módulo importa
+    # `backend.shared.phone`).
+    from backend.shared.ids import new_uuid
+    return new_uuid()
 
 
 class AmbiguousCustomerPhoneError(LookupError):

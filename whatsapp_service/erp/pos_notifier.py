@@ -165,7 +165,7 @@ class POSNotifier:
 
     def _insert_wa_event(self, event_type: str, payload: Dict[str, Any], *, sucursal_id: int, prioridad: int) -> None:
         """WA-1 / S6: mismo bug que `erp/events.py::WAEventEmitter.emit()` —
-        el `CREATE TABLE IF NOT EXISTS` de respaldo usaba
+        la tabla de respaldo que se creaba aquí usaba
         `id INTEGER PRIMARY KEY AUTOINCREMENT` / `sucursal_id INTEGER`
         (viola REGLA CERO y desacuerda con el esquema real de la migración
         050), y el INSERT nunca proveía `id` — fallaba sistemáticamente
@@ -176,16 +176,7 @@ class POSNotifier:
         de UUIDs.
         """
         try:
-            self.db.execute("""
-                CREATE TABLE IF NOT EXISTS wa_event_log (
-                    id          TEXT NOT NULL    PRIMARY KEY,
-                    event_type  TEXT    NOT NULL,
-                    data_json   TEXT,
-                    sucursal_id TEXT,
-                    prioridad   INTEGER DEFAULT 5,
-                    timestamp   TEXT    DEFAULT (datetime('now'))
-                )
-            """)
+            # SDLC-WA-007: la tabla es de la migración 050 del ERP; aquí no hay DDL.
             from whatsapp_service.erp.events import _new_event_id
             self.db.execute("""
                 INSERT INTO wa_event_log (id, event_type, data_json, sucursal_id, prioridad, timestamp)
@@ -225,27 +216,13 @@ class POSNotifier:
             self._insert_one_inbox(emp, tipo, titulo, cuerpo, datos, sucursal_id, severity=severity, dedupe_key=dedupe_key)
 
     def _ensure_notification_inbox(self) -> None:
-        try:
-            self.db.execute("""
-                CREATE TABLE IF NOT EXISTS notification_inbox (
-                    id          TEXT NOT NULL PRIMARY KEY,
-                    empleado_id TEXT,
-                    tipo        TEXT    NOT NULL,
-                    titulo      TEXT    NOT NULL,
-                    cuerpo      TEXT    DEFAULT '',
-                    datos       TEXT    DEFAULT '{}',
-                    leido       INTEGER DEFAULT 0,
-                    sucursal_id TEXT,
-                    created_at  TEXT    DEFAULT (datetime('now')),
-                    leido_at    TEXT,
-                    dedupe_key  TEXT,
-                    severity    TEXT DEFAULT 'info'
-                )
-            """)
-            self.db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_notification_inbox_dedupe_key ON notification_inbox(dedupe_key) WHERE dedupe_key IS NOT NULL")
-            self.db.commit()
-        except Exception as exc:
-            logger.error("ensure notification_inbox falló: %s", exc)
+        """SDLC-WA-007: `notification_inbox` es del ERP (migraciones 041/089); el
+        canal sólo comprueba que exista, nunca la crea."""
+        existe = self.db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='notification_inbox'"
+        ).fetchone()
+        if existe is None:
+            logger.error("notification_inbox no existe: corra las migraciones del ERP")
 
     def _insert_one_inbox(
         self,

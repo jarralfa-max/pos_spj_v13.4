@@ -386,6 +386,7 @@ MIGRATIONS = [
     _Migration("423",  "migrations.standalone.423_delivery_alerts_permission_grant"),
     _Migration("440",  "migrations.standalone.440_service_identities"),
     _Migration("441",  "migrations.standalone.441_whatsapp_channel_adjustment_response"),
+    _Migration("442",  "migrations.standalone.442_whatsapp_channel_runtime_schema"),
 ]
 
 def _ensure_tracking_table(conn):

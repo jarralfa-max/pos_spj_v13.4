@@ -5936,3 +5936,16 @@ Se agrega `backend/domain/payments` con `PaymentIntent`, catálogos de canal/mé
 - Probada en `tests/integration/test_wa029_customer_adjustment_response.py` (base nacida con todo el
   motor). Idempotente; sin identidad o revocada no hace nada.
 - Reversa: revertir el commit y quitar el código del `permissions_json` de la identidad.
+
+### 442 — El esquema del canal WhatsApp lo crea el motor del ERP (2026-12-01, SDLC-WA-007)
+
+- Antes el microservicio corría `migrate_channel_schema` sobre la base del ERP en cada arranque.
+  `wa_horarios_sucursal`, `ai_intent_log`, `wa_business_idempotency` y `whatsapp_runtime_schema`
+  sólo nacían así. La migración llama al mismo `migrations/whatsapp_runtime.migrate_channel_schema`
+  (DDL idéntico, valida identidad TEXT, no convierte datos).
+- El microservicio ahora sólo valida (`validate_channel_schema`): sin el esquema no arranca y no
+  crea nada.
+- Probada en `whatsapp_service/tests/test_wa007_no_erp_ddl.py` (base vacía → 442 → validación) y
+  con todo el motor en `tests/integration/test_wa003_whatsapp_channel_api.py`.
+- Reversa: revertir el commit; las tablas quedan (son del canal y ya existían en bases donde el
+  microservicio arrancó).

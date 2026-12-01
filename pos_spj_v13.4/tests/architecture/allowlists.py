@@ -88,8 +88,8 @@ SCHEMA_CHANGES_OUTSIDE_MIGRATIONS_ALLOWLIST = {
     'pos_spj_v13.4/backend/infrastructure/db/schema/supplier_schema.py': 16,
     'pos_spj_v13.4/backend/infrastructure/db/schema/sweepstakes_schema.py': 8,
     'pos_spj_v13.4/backend/infrastructure/db/schema/transfers_schema.py': 23,
-    # Ejecutado por migraciones del motor y por `migrations/whatsapp_runtime.py`
-    # (aprovisionamiento versionado del canal al arrancar el microservicio).
+    # Ejecutado sólo por migraciones del motor (243-245 y 442, que llama a
+    # `migrations/whatsapp_runtime.py`); SDLC-WA-007: el microservicio ya no lo corre.
     'pos_spj_v13.4/backend/infrastructure/db/schema/whatsapp_schema.py': 19,
     # Bounded context de Inventario (INV-3+): DDL canónico ejecutado sólo por las
     # migraciones 121 (núcleo), 122 (lotes), 123 (cadena de frío), 124 (reservas),

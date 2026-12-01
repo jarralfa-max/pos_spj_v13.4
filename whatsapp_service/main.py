@@ -133,8 +133,10 @@ async def lifespan(app: FastAPI):
         # paralelo, igual que el esquema WA-3 coexiste con las tablas legacy.
         from whatsapp_service.bootstrap.composition_root import WhatsAppCompositionRoot
         from whatsapp_service.bootstrap.dependency_graph_validator import validate_composition_root
-        from migrations.whatsapp_runtime import migrate_channel_schema
-        migrate_channel_schema(erp.db)
+        # SDLC-WA-007: el esquema del canal lo crea el motor de migraciones del
+        # ERP (442); el microservicio sólo valida que exista y sea compatible.
+        from migrations.whatsapp_runtime import validate_channel_schema
+        validate_channel_schema(erp.db)
         composition_root = WhatsAppCompositionRoot(erp.db, erp_bridge=erp)
         validate_composition_root(composition_root)
 
