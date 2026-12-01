@@ -8,4 +8,5 @@
 
 - SDLC-PAY-007 — **LISTO** — `01da4add`.
 - SDLC-PAY-008 — **LISTO** — `9d1d316e`.
+- SDLC-PAY-010 — **LISTO** — `86b62ba3`.
 - SDLC-PAY-017 — **ESPERA**: depende de SDLC-ARQ-HYB-001/002, que no están hechos.
