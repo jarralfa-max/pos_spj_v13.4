@@ -1,0 +1,8 @@
+# Lote 24 — Permisos, sesiones y seguridad (rama `fix/lote-24`)
+
+Base: `claude/erp-financial-bounded-context-uqxz6b` @ `f1ec7503`. Corrección directa
+de intents aprobados (sin spec/plan). Fecha: 2026-11-30.
+
+## Estado por ítem (se actualiza tras cada commit)
+
+- SDLC-ARQ-PERM-005 · LISTO · `90f8b9ac`
