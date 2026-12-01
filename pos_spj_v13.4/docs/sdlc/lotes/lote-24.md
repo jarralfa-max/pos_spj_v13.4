@@ -10,3 +10,4 @@ de intents aprobados (sin spec/plan). Fecha: 2026-11-30.
 - SDLC-SEC-003 · LISTO parcial (Compras/RRHH fail-closed) + BLOQUEADO la validación central por tipo de evento (pregunta) · `ed6be2e0`
 - SDLC-SEC-004 · LISTO · `d03ad88e`
 - SDLC-SEC-006 · LISTO · `637256f2`
+- SDLC-ARQ-PERM-006 · LISTO · `aa80b20a`
