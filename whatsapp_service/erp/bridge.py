@@ -53,12 +53,9 @@ WHATSAPP_CHANNEL_SERVICE = "whatsapp-channel"
 
 def _new_customer_id() -> str:
     """UUIDv7 for a `clientes.id` row created from this dev-only fallback
-    (CRM-25). Prefers the ERP's own canonical generator
-    (`backend.shared.ids.new_uuid`, REGLA CERO — the only entity-id
-    generator every writer of this shared table must use) via the same
-    ERP-path sys.path trick `erp/events.py` already uses; falls back to a
-    plain `uuid4` only if the ERP package truly isn't importable (e.g. this
-    microservice deployed without a co-located ERP checkout)."""
+    (CRM-25), from the ERP's canonical generator (`backend.shared.ids.new_uuid`,
+    REGLA CERO — the only entity-id generator every writer of this shared table
+    must use)."""
     # SDLC-WA-007: sin respaldo `uuid4` ni manipulación de `sys.path`; el
     # paquete del ERP ya es dependencia del canal (este módulo importa
     # `backend.shared.phone`).
@@ -191,11 +188,8 @@ class ERPBridge(CustomerGateway, OrderGateway, QuoteGateway,
         from the SQLite fallback path, itself blocked in production) —
         never blocks customer creation."""
         try:
-            import sys
-            erp_path = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-            erp_module = os.path.join(erp_path, "pos_spj_v13.4")
-            if os.path.exists(erp_module) and erp_module not in sys.path:
-                sys.path.insert(0, erp_module)
+            # SDLC-WA-016: sin tocar `sys.path` en ejecución; el paquete del ERP
+            # ya es dependencia importable del canal.
             from backend.application.customers.use_cases.legacy_customer_bridge_use_cases import (
                 ResolveLegacyCustomerUseCase,
             )
