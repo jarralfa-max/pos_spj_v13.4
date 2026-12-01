@@ -5,24 +5,11 @@ trabajo y páginas— y **no se podía abrir**: no tenía este archivo, que es l
 el shell importa para saber que un módulo existe. Una pantalla completa sin
 entrada de menú no falla nunca; simplemente no existe para el usuario.
 
-ADVERTENCIA QUE HAY QUE LEER ANTES DE ESPERAR DATOS
-----------------------------------------------------
-Activos NO TIENE CAPA DE PERSISTENCIA. Comprobado: no hay ningún repositorio
-SQLite (`backend/infrastructure/db/repositories/` no contiene nada de activos),
-no hay tablas de activos en `backend/infrastructure/db/schema/`, y los puertos
-de `backend/domain/assets/repository_ports.py` no tienen ni una implementación.
-
-Por eso `query_services` va vacío abajo, y no por descuido: no hay ningún
-servicio de consulta que se pueda construir. `AssetsPresenter` degrada cada
-lectura a un resultado vacío en vez de reventar —está escrito así a
-propósito— así que la pantalla ABRE y muestra estados vacíos, con la navegación
-y los permisos funcionando.
-
-Es decir: esta entrada de menú da acceso a un módulo que hoy no puede mostrar
-ni registrar nada. Es visible y honesto (un estado vacío, no un error), pero
-quien lo abra no va a encontrar datos hasta que exista la capa de persistencia.
-Retirar la entrada es quitar su `NavigationItemDefinition` de
-`migrated_modules_navigation.py`; el resto de este archivo no estorba.
+SDLC-ASSET-012: la composición inyecta los servicios de consulta del registro
+(tablero, directorio y detalle) sobre los repositorios SQLite de SDLC-ASSET-010
+(`build_asset_query_services`). Mantenimiento, custodia, garantías y bajas aún
+no tienen persistencia: sus lecturas siguen degradando a vacío en
+`AssetsPresenter`. Todavía no hay alta ni edición (SDLC-ASSET-011/013).
 """
 from __future__ import annotations
 
@@ -70,19 +57,17 @@ def build_assets_route_definition() -> RouteDefinition:
 def create_assets_view(connection, session_context):
     """Raíz de composición del módulo.
 
-    `connection` construye hoy el resolvedor de alcance (SDLC-ASSET-007); el
-    día que existan los repositorios de activos ésta es también la línea donde
-    se construyen los servicios de consulta.
+    `connection` construye el resolvedor de alcance (SDLC-ASSET-007) y los
+    servicios de consulta (SDLC-ASSET-012).
     """
+    from backend.application.assets.queries.composition import build_asset_query_services
     from backend.application.assets.scope_resolver import AssetScopeResolver
     from frontend.desktop.modules.assets.assets_presenter import AssetsPresenter
     from frontend.desktop.modules.assets.assets_workspace import AssetsWorkspace
 
     presenter = AssetsPresenter(
         session_context=session_context,
-        # Vacío porque no hay nada que inyectar: ningún servicio de consulta de
-        # activos se puede construir sin repositorios, y no existen.
-        query_services={},
+        query_services=build_asset_query_services(connection),
         # SDLC-ASSET-007: el alcance sale del resolvedor común de sucursales.
         scope_resolver=AssetScopeResolver.from_connection(connection),
     )
