@@ -6,3 +6,4 @@ de intents aprobados (sin spec/plan). Fecha: 2026-11-30.
 ## Estado por ítem (se actualiza tras cada commit)
 
 - SDLC-ARQ-PERM-005 · LISTO · `90f8b9ac`
+- SDLC-ARQ-SCOPE-001 · LISTO (parcial: Transferencias por nodo + T3; sesión sin sucursal queda como pregunta) · `932b55fe`
