@@ -166,6 +166,16 @@ class ReplicationRepository:
                claimed_at=NULL WHERE id=? AND state='IN_FLIGHT'""",
             (next_attempt_at, error[:500], envelope_id))
 
+    def release_undelivered(self, *, envelope_id: str, next_attempt_at: str,
+                            error: str) -> None:
+        """El transporte no entregó el lote: vuelve a RETRY devolviendo el intento
+        que `claim_ready` sumó (SDLC-SYNC-005)."""
+        self._conn.execute(
+            """UPDATE replication_envelopes SET state='RETRY', next_attempt_at=?, last_error=?,
+               claimed_at=NULL, attempt_count=MAX(attempt_count - 1, 0)
+               WHERE id=? AND state='IN_FLIGHT'""",
+            (next_attempt_at, error[:500], envelope_id))
+
     def mark_conflict(self, *, envelope_id: str, remote_revision: str, error: str,
                       conflict: dict | None) -> None:
         self._conn.execute(

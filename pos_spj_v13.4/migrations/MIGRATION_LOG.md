@@ -5719,6 +5719,25 @@ Solo agrega; no renombra ni borra nada, y es idempotente.
 - **No verificado aquí:** el SQL de PostgreSQL de `max_station_sequence`; su prueba corre en el job
   `central-postgres`.
 
+### Transporte de replicación y ciclo periódico (2026-12-01, SDLC-SYNC-005, sin migración)
+
+- El motor ya no toma sobres con `MissingReplicationTransport` (`configured = False`): el ciclo prepara,
+  pero no consume intentos. La estación queda en `ERROR` con `TRANSPORT_NOT_CONFIGURED: <motivo>`.
+- Un `TransportUnavailable` (red, 5xx, 429, credencial rechazada) devuelve el lote a RETRY **sin contar
+  el intento** (`release_undelivered`). Antes, con un ciclo periódico, ~2 h sin red mataban la cola.
+  Una excepción cualquiera del transporte, o un sobre sin acuse, sigue contando como antes.
+- Configuración: `backend/infrastructure/sync/station_transport.py`.
+  - Lee la vinculación vigente (`device_enrollment`, 354, `status='ENROLLED'`).
+  - Lee la llave privada del equipo del almacén de secretos (`sync.device_private_key.<station_id>`).
+  - Exige HTTPS y compone `HttpReplicationTransport` firmado.
+  - Sin vinculación, llave o HTTPS: `MissingReplicationTransport` con el motivo.
+  - Caja lo usa si nadie inyecta `cash_sync_transport`.
+- Ciclo periódico: servicio de fondo del shell `sync.replication`, cada 60 s, espera de red de 5 s
+  (corre en el hilo de la interfaz).
+- **Pendiente, no hecho:** quien escribe `device_enrollment` y guarda la llave es el enrolamiento
+  (SDLC-ARQ-TERM-005). Hasta entonces ningún equipo real tiene transporte y la pasada no hace nada.
+  Hoy tampoco hay servidor central (respuesta del 2026-11-02).
+
 ### Conflictos entre estaciones en el central (2026-11-09, SDLC-ARQ-SYNC-001, parcial, sin migración)
 
 - La proyección registra en `sync_conflicts` (OPEN) dos invariantes:
