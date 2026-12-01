@@ -6,3 +6,4 @@ de intents aprobados (sin spec/plan). Fecha: 2026-12-01.
 | Ítem | Estado | Commit |
 |------|--------|--------|
 | SDLC-SYNC-004 | LISTO | `7bcc7017` |
+| SDLC-SYNC-005 | LISTO | `0cfaf4fc` |
