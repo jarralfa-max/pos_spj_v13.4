@@ -276,6 +276,19 @@ class TestAssetNumber:
         assert conn.execute("SELECT updated_by_user_id FROM asset_number_settings"
                             " WHERE branch_id=?", (branch,)).fetchone()[0] == manager
 
+    def test_prefix_shared_with_another_document_keeps_its_own_counter(self, conn):
+        from backend.infrastructure.db.repositories.document_output.branch_document_folio import (
+            next_branch_folio,
+        )
+
+        branch = _branch(conn, "LEO")
+        assert next_branch_folio(conn, "V", branch) == "V-LEO-000001"   # una venta
+        SqliteAssetNumberSettingsRepository(conn).save(
+            branch, AssetNumberFormat(prefix="V"), updated_by_user_id=new_uuid())
+        assert AssetNumberGenerator(conn).next_number(branch) == "V-LEO-000001"
+        # El consecutivo de ventas no se movió por el alta del activo.
+        assert next_branch_folio(conn, "V", branch) == "V-LEO-000002"
+
     def test_generated_number_is_saved(self, conn):
         branch = _branch(conn, "MTY")
         number = AssetNumberGenerator(conn).next_number(branch)

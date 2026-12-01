@@ -5923,7 +5923,8 @@ Se agrega `backend/domain/payments` con `PaymentIntent`, catálogos de canal/mé
 - Seed configurable de §15 (10 categorías, `INSERT OR IGNORE` por código).
 - Folio por sucursal (decisión 2026-11-02; lo configura el gerente): `asset_number_settings` guarda
   prefijo, dígitos y si lleva el código de sucursal, con quién lo cambió. Sin fila: `ACT`, 6 dígitos y
-  código de `branch_profiles`. El consecutivo usa `document_number_sequences` (216).
+  código de `branch_profiles`. El consecutivo usa `document_number_sequences` (216) en filas propias
+  `ACTIVOS:<serie>`, para no compartir contador con otro documento aunque el prefijo coincida.
 - Probada sobre bases temporales en memoria (cadena completa m000 + motor, y re-ejecución idempotente);
   no se probó sobre una copia de la base real (fuera del worktree del lote).
-- Reversa: borrar las cinco tablas, las series `ACT*` de `document_number_sequences` y la versión 450.
+- Reversa: borrar las cinco tablas, las filas `ACTIVOS:*` de `document_number_sequences` y la versión 450.

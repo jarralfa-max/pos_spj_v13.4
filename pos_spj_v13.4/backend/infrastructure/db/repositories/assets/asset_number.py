@@ -32,6 +32,10 @@ from backend.infrastructure.db.repositories.document_output.document_number_sequ
 from backend.shared.ids import new_uuid
 
 
+#: Prefijo de la fila de ``document_number_sequences`` de cada serie de Activos.
+SEQUENCE_NAMESPACE = "ACTIVOS:"
+
+
 class SqliteAssetNumberSettingsRepository(AssetsRepositoryBase):
     def get(self, branch_id: str) -> AssetNumberFormat | None:
         row = self._query_one(
@@ -68,13 +72,16 @@ class AssetNumberGenerator:
         number_format = self.format_for(branch_id)
         series = (branch_folio_prefix(self._conn, number_format.prefix, branch_id)
                   if number_format.include_branch_code else number_format.prefix)
-        sequence = self._sequences.get_by_prefix(series)
+        # Contador propio de Activos: aunque el gerente elija un prefijo que use
+        # otro documento (p. ej. «V» de ventas), nunca comparten consecutivo.
+        key = f"{SEQUENCE_NAMESPACE}{series}"
+        sequence = self._sequences.get_by_prefix(key)
         if sequence is None:
-            sequence = DocumentNumberSequence.create(prefix=series)
+            sequence = DocumentNumberSequence.create(prefix=key)
             try:
                 self._sequences.save(sequence)
             except sqlite3.IntegrityError:
                 # Otra estación creó la serie al mismo tiempo: se usa la suya.
-                sequence = self._sequences.get_by_prefix(series)
+                sequence = self._sequences.get_by_prefix(key)
         number = self._sequences.reserve_and_get(sequence.id, period_key="")
         return number_format.render(series, number)
