@@ -28,8 +28,35 @@ from backend.infrastructure.integrations.whatsapp_client import WhatsAppClient
 
 
 class OrdersDeliveryWhatsAppClient:
-    def __init__(self, client: WhatsAppClient | None = None) -> None:
-        self._client = client or WhatsAppClient()
+    """SDLC-WA-038: sin cliente explícito, el `WhatsAppClient` se arma con la
+    conexión a la base, para que lea la credencial guardada en Configuración →
+    Integraciones (instancia WHATSAPP + almacén de secretos) y no sólo el
+    entorno. `bound_to(connection)` da esa conexión cuando quien lo construyó
+    no la tenía (los casos de uso la reciben hasta `execute`)."""
+
+    def __init__(self, client: WhatsAppClient | None = None, *, connection=None,
+                 secret_gateway=None) -> None:
+        self._explicit_client = client
+        self._connection = connection
+        self._secret_gateway = secret_gateway
+        self._built: WhatsAppClient | None = None
+
+    @property
+    def _client(self):
+        if self._explicit_client is not None:
+            return self._explicit_client
+        if self._built is None:
+            self._built = WhatsAppClient(connection=self._connection,
+                                         secret_gateway=self._secret_gateway)
+        return self._built
+
+    def bound_to(self, connection) -> "OrdersDeliveryWhatsAppClient":
+        """El mismo adaptador, con conexión si no la tenía (ni cliente propio)."""
+        if self._explicit_client is not None or self._connection is not None \
+                or connection is None:
+            return self
+        return OrdersDeliveryWhatsAppClient(connection=connection,
+                                            secret_gateway=self._secret_gateway)
 
     def notify_ready_for_pickup(
         self, *, phone: str, order_number: str, branch_name: str = "",
