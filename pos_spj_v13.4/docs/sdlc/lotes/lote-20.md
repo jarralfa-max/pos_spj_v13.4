@@ -7,3 +7,4 @@ de intents aprobados (sin spec/plan). Fecha: 2026-12-01.
 |------|--------|--------|
 | SDLC-SYNC-004 | LISTO | `7bcc7017` |
 | SDLC-SYNC-005 | LISTO | `0cfaf4fc` |
+| SDLC-ARQ-HYB-003 | LISTO (prueba PG sólo en CI) | `54f7cd63` |
