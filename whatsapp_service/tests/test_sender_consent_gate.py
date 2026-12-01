@@ -140,3 +140,16 @@ def test_send_message_returns_false_when_opted_out(_point_sender_at_db, monkeypa
 
     assert ok is False
     assert called["n"] == 0
+
+
+def test_consent_check_never_creates_customers(_point_sender_at_db):
+    """SDLC-WA-034: el chequeo previo a un envío sólo LEE; antes creaba la fila
+    puente en `customers` en cada envío a un cliente sin puente."""
+    db_path = _point_sender_at_db
+    _make_cliente(db_path, phone="5554445555")
+    assert _is_whatsapp_opted_out("5554445555") is False
+    conn = sqlite3.connect(db_path)
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM customers").fetchone()[0] == 0
+    finally:
+        conn.close()

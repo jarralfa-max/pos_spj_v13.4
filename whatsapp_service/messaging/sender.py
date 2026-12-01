@@ -185,22 +185,15 @@ def _is_whatsapp_opted_out(phone: str) -> bool:
         if not legacy_id:
             return False
 
-        import os
-        import sys
-        erp_path = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-        erp_module = os.path.join(erp_path, "pos_spj_v13.4")
-        if os.path.exists(erp_module) and erp_module not in sys.path:
-            sys.path.insert(0, erp_module)
-        from backend.application.customers.use_cases.legacy_customer_bridge_use_cases import (
-            ResolveLegacyCustomerUseCase,
-        )
-        customer_id = ResolveLegacyCustomerUseCase().execute(
-            erp.db, legacy_customer_id=str(legacy_id))
-
+        # SDLC-WA-034: sólo LECTURA. Antes `ResolveLegacyCustomerUseCase` creaba
+        # la fila puente en `customers` en cada envío; sin puente no puede haber
+        # consentimiento registrado.
         row = erp.db.execute(
-            "SELECT status FROM customer_consents WHERE customer_id=? AND consent_type='WHATSAPP'"
-            " ORDER BY created_at DESC LIMIT 1",
-            (customer_id,),
+            "SELECT cc.status FROM customer_consents cc"
+            " JOIN customers c ON c.id = cc.customer_id"
+            " WHERE c.legacy_customer_id=? AND cc.consent_type='WHATSAPP'"
+            " ORDER BY cc.created_at DESC LIMIT 1",
+            (str(legacy_id),),
         ).fetchone()
         return bool(row and row[0] == "WITHDRAWN")
     except Exception as exc:
