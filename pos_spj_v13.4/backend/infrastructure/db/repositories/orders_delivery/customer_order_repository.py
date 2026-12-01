@@ -204,6 +204,18 @@ class CustomerOrderRepository(OrdersDeliveryRepositoryBase):
             "SELECT * FROM customer_orders WHERE operation_id=?", (operation_id,))
         return self._hydrate(header) if header else None
 
+    def find_pending_customer_approval_for_phone(self, phone: str) -> CustomerOrder | None:
+        """SDLC-WA-029: el pedido más reciente con aprobación del cliente
+        pendiente cuyo teléfono de contacto es EXACTAMENTE `phone` (E.164)."""
+        from backend.shared.phone import same_phone
+        filas = self._query(
+            "SELECT * FROM customer_orders WHERE customer_approval_status='PENDING'"
+            " ORDER BY updated_at DESC, id DESC")
+        for fila in filas:
+            if same_phone(phone, fila["contact_phone"]):
+                return self._hydrate(fila)
+        return None
+
     def find_by_channel_reference(
         self, *, channel: OrderChannel | str, external_order_reference: str,
     ) -> CustomerOrder | None:

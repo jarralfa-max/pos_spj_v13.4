@@ -62,6 +62,8 @@ class OrdersDeliveryAuditActions:
     DELIVERY_PIN_THRESHOLD_UPDATED = "DELIVERY_PIN_THRESHOLD_UPDATED"
     DELIVERY_PIN_ISSUED = "DELIVERY_PIN_ISSUED"
     DELIVERY_NOTIFICATION_SETTINGS_UPDATED = "DELIVERY_NOTIFICATION_SETTINGS_UPDATED"
+    # SDLC-WA-029: el cliente aceptó un ajuste mayor al tope; falta el empleado.
+    CUSTOMER_ADJUSTMENT_ACCEPTED_PENDING_STAFF = "CUSTOMER_ADJUSTMENT_ACCEPTED_PENDING_STAFF"
 
 
 #: Todo lo que puede aparecer en `audit_logs.accion` bajo este módulo.

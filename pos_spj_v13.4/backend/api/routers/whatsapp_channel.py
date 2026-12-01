@@ -56,8 +56,9 @@ def _run(operacion):
     except ChannelRequestError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from None
     except ChannelOperationRejected as exc:
-        codigo = (status.HTTP_403_FORBIDDEN if exc.code == "PERMISSION_DENIED"
-                  else status.HTTP_422_UNPROCESSABLE_ENTITY)
+        codigo = {"PERMISSION_DENIED": status.HTTP_403_FORBIDDEN,
+                  "NOT_FOUND": status.HTTP_404_NOT_FOUND}.get(
+                      exc.code, status.HTTP_422_UNPROCESSABLE_ENTITY)
         raise HTTPException(codigo, {"code": exc.code, "message": exc.message}) from None
 
 
@@ -66,6 +67,14 @@ async def create_order(request: Request, actor=Depends(channel_actor),
                        workflow=Depends(channel_workflow)) -> dict:
     payload = await _json(request)
     return _run(lambda: workflow.create_order(actor, payload))
+
+
+@router.post("/pedidos/ajuste-peso/respuesta")
+async def respond_weight_adjustment(request: Request, actor=Depends(channel_actor),
+                                    workflow=Depends(channel_workflow)) -> dict:
+    """SDLC-WA-029: «acepto»/«rechazo» del cliente a un ajuste de peso."""
+    payload = await _json(request)
+    return _run(lambda: workflow.respond_weight_adjustment(actor, payload))
 
 
 @router.post("/cotizaciones")

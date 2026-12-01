@@ -58,7 +58,8 @@ class OrdersDeliveryWhatsAppClient:
             return False
         message = (
             f"Hola, tu pedido {order_number or ''} requiere tu aprobación: {reason}. "
-            "Por favor contacta a la sucursal para confirmar."
+            # SDLC-WA-029: el canal espera la respuesta del cliente por WhatsApp.
+            "Responde ACEPTO para aceptar el ajuste o RECHAZO para mantener lo pedido."
         )
         try:
             return self._client.enviar_mensaje(phone, message)

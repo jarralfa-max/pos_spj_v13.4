@@ -146,6 +146,25 @@ class WhatsAppChannelWorkflow:
             } for linea in pedido.lines],
         }
 
+    # ── ajuste de peso: respuesta del cliente (SDLC-WA-029) ───────────────
+    def respond_weight_adjustment(self, actor: ServiceActor, payload: Mapping[str, Any]) -> dict:
+        from backend.application.orders_delivery.use_cases.catch_weight_use_cases import (
+            RecordCustomerAdjustmentResponseUseCase,
+        )
+        operation_id = _texto(payload, "operation_id")
+        telefono = _texto(payload, "telefono")
+        if not operation_id or not telefono or not isinstance(payload.get("acepta"), bool):
+            raise ChannelRequestError("Faltan operation_id, telefono o acepta (booleano)")
+        politica = OrdersDeliveryAuthorizationPolicy(ServiceIdentityPermissionChecker(self._repo()))
+        resultado = RecordCustomerAdjustmentResponseUseCase(politica).execute(
+            self._conn, contact_phone=telefono, accepted=payload["acepta"],
+            actor_user_id=actor.identity_id, operation_id=operation_id)
+        if not resultado.success:
+            raise ChannelOperationRejected(resultado.error_code or "REJECTED", resultado.message)
+        pedido = resultado.data["order"]
+        return {"pedido_id": pedido.id, "folio": pedido.order_number or pedido.id,
+                "resultado": resultado.data["outcome"], "total": str(pedido.grand_total)}
+
     # ── cotizaciones ─────────────────────────────────────────────────────
     def create_quote(self, actor: ServiceActor, payload: Mapping[str, Any]) -> dict:
         operation_id = _texto(payload, "operation_id")

@@ -5924,3 +5924,15 @@ Se agrega `backend/domain/payments` con `PaymentIntent`, catálogos de canal/mé
 - Probada sobre una base temporal nacida con `scripts/bootstrap_db.py` y dos veces (idempotente) en
   `tests/unit/test_wa009_service_identity.py`. Sólo crea tablas nuevas.
 - Reversa: revertir el commit y borrar las cuatro tablas y la versión 440.
+
+### 441 — El canal registra la respuesta del cliente a un ajuste de peso (2026-12-01, SDLC-WA-029)
+
+- Agrega `DELIVERY.aprobacion_cliente.registrar` (código nuevo de `orders_delivery/permissions.py`)
+  a los permisos mínimos de la identidad `whatsapp-channel` (440). No se otorga a roles: es la
+  respuesta del PROPIO cliente; la sobrescritura del empleado sigue siendo
+  `DELIVERY.aprobacion_cliente.sobrescribir`.
+- El tope de autoaprobación (decisión 2026-11-02: 500, configurable) no necesita esquema: clave
+  `customer_adjustment_self_approval_max` en `orders_delivery_settings` (422); sin fila vale 500.
+- Probada en `tests/integration/test_wa029_customer_adjustment_response.py` (base nacida con todo el
+  motor). Idempotente; sin identidad o revocada no hace nada.
+- Reversa: revertir el commit y quitar el código del `permissions_json` de la identidad.

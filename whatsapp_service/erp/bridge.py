@@ -519,6 +519,25 @@ class ERPBridge(CustomerGateway, OrderGateway, QuoteGateway,
         return {"venta_id": pedido_id, "folio": str(data["folio"]), "total": total,
                 "items": lineas}
 
+    def responder_ajuste_peso(self, telefono: str, acepta: bool,
+                              operation_id: str = "") -> Optional[Dict]:
+        """SDLC-WA-029: la respuesta del cliente a un ajuste de peso es un comando
+        a Orders (`POST /api/v1/pedidos/ajuste-peso/respuesta`). None si el ERP no
+        tiene ajuste pendiente para ese teléfono; nunca se escribe `delivery_*`."""
+        if not self._use_api:
+            raise RuntimeError(
+                "[responder_ajuste_peso] Sin contrato del ERP: configure ERP_API_URL y la "
+                "llave de servicio del canal (SDLC-WA-003/009).")
+        from backend.shared.ids import new_uuid
+        try:
+            return self._api_post("/api/v1/pedidos/ajuste-peso/respuesta", {
+                "operation_id": operation_id or new_uuid(), "telefono": telefono,
+                "acepta": bool(acepta)})
+        except Exception as exc:
+            if getattr(getattr(exc, "response", None), "status_code", None) == 404:
+                return None
+            raise
+
     def _notify_pos_new_order(self, *, venta_id: str, folio: str, total: Decimal,
                               cliente_id: str, sucursal_id: str, tipo_entrega: str,
                               direccion: str = "", items: Optional[List[Dict]] = None,
