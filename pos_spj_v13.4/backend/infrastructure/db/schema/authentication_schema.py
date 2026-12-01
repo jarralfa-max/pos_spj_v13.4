@@ -4,12 +4,11 @@ DDL lives only here; only migration 207 may call `create_authentication_schema`.
 
 A full attempt log (`AuthenticationAttempt`, one row per try) rather than
 the legacy `usuarios.intentos_fallidos`/`bloqueado_hasta` counter columns
-that `core/services/auth_service.py` still uses today — `AccountLockoutPolicy`
+that the retired legacy auth service used — `AccountLockoutPolicy`
 (SHELL-1) reasons over the trailing-failure *sequence*, not a single
-counter, which is what the master plan's §41 asks for. The two mechanisms
-coexist during the migration: this table backs the new
-`AuthenticateUserUseCase` path built in SHELL-7; the legacy columns keep
-backing `AuthService` until SHELL-16/17 retires that path entirely.
+counter, which is what the master plan's §41 asks for. This table backs
+`AuthenticateUserUseCase`, the only live login path (the legacy
+`AuthService` and `security/auth.py` were retired; SDLC-SEC-004).
 """
 from __future__ import annotations
 
