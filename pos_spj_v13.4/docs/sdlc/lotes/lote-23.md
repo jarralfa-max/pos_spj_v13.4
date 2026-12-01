@@ -1,0 +1,10 @@
+# Lote 23 — Mercado Pago (ronda 2)
+
+- **Rama:** `fix/lote-23`, que sale de `claude/erp-financial-bounded-context-uqxz6b` en `f1ec7503`.
+- **Fecha:** 2026-12-01.
+- **Orden:** SDLC-PAY-007, 008, 010, 016, 018. SDLC-PAY-017 no se procesa (ver abajo).
+
+## Estado por ítem (se va llenando commit a commit)
+
+- SDLC-PAY-007 — **LISTO** — `01da4add`.
+- SDLC-PAY-017 — **ESPERA**: depende de SDLC-ARQ-HYB-001/002, que no están hechos.
