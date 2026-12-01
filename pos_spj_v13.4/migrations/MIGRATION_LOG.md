@@ -5,6 +5,19 @@ documentarse aquí antes del commit.
 
 ---
 
+## 460 — intenciones de pago y flag `pagos.mercado_pago` (SDLC-PAY-007) — 2026-12-01
+
+Crea `payment_intents` (UUIDv7 que también es la referencia externa opaca, `operation_id` e
+`idempotency_key` únicos, importe TEXT Decimal, moneda, estado interno, ids del proveedor tal cual,
+`version` para concurrencia optimista). Índices parciales: una intención viva
+(CREATED/PENDING/UNKNOWN) por venta/pedido; un `provider_payment_id` y un `provider_order_id` por
+proveedor. Siembra el flag `pagos.mercado_pago` APAGADO (`INSERT OR IGNORE`): se enciende por
+sucursal con una regla de ámbito Sucursal y `CreatePaymentIntentUseCase` lo verifica. El DDL vive
+en la propia migración (no en un módulo de esquema), así que no amplía la lista blanca de DDL fuera
+de migraciones. Sólo agrega; idempotente. Reversa: quitar la tabla, sus índices y el flag junto con
+revertir el código. Probada sólo sobre bases en memoria
+(`tests/integration/payments/test_payment_intent_use_cases.py`).
+
 ## 411 — se retira la tabla legacy `whatsapp_numeros` (SDLC-WA-013) — 2026-11-21
 
 El registro vivo de números de WhatsApp pasa a `whatsapp_channel_numbers`, por decisión del responsable
