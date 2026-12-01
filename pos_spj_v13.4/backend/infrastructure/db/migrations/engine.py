@@ -385,6 +385,7 @@ MIGRATIONS = [
     _Migration("422",  "migrations.standalone.422_delivery_proof_and_driver_location"),
     _Migration("423",  "migrations.standalone.423_delivery_alerts_permission_grant"),
     _Migration("460",  "migrations.standalone.460_payment_intents"),
+    _Migration("461",  "migrations.standalone.461_payment_provider_events"),
 ]
 
 def _ensure_tracking_table(conn):

@@ -117,49 +117,58 @@ class TestWebhookSignatureVerifierHmacHeader:
 
 
 class TestWebhookSignatureVerifierMercadoPago:
-    def _valid_headers(self, *, secret: str, data_id: str = "123", request_id: str = "req-1", ts: str = "1700000000000") -> dict:
+    """SDLC-PAY-010: `data.id` viene del QUERY (no de una cabecera `data_id`),
+    el `ts` debe caer en la ventana y las cabeceras no distinguen mayúsculas.
+    Antes el `ts` era fijo (1700000000000) y se aceptaba siempre."""
+
+    _NOW_MS = 1_800_000_000_000
+
+    def _valid_headers(self, *, secret: str, data_id: str = "123", request_id: str = "req-1",
+                       ts: str | None = None) -> dict:
+        ts = ts or str(self._NOW_MS)
         manifest = f"id:{data_id.lower()};request-id:{request_id};ts:{ts};"
         v1 = hmac.new(secret.encode(), manifest.encode(), hashlib.sha256).hexdigest()
-        return {"X-Signature": f"ts={ts},v1={v1}", "X-Request-Id": request_id, "data_id": data_id}
+        return {"X-Signature": f"ts={ts},v1={v1}", "X-Request-Id": request_id}
+
+    def _verify(self, headers, secret, data_id="123", now_ms=None):
+        return WebhookSignatureVerifier().verify(
+            scheme=WebhookSignatureScheme.MERCADOPAGO_TS_V1, headers=headers, body=b"",
+            secret=secret, query={"data.id": data_id},
+            now_ms=self._NOW_MS if now_ms is None else now_ms)
 
     def test_valid_signature_verifies(self):
-        secret = "mp-secret"
-        verifier = WebhookSignatureVerifier()
-        assert verifier.verify(
-            scheme=WebhookSignatureScheme.MERCADOPAGO_TS_V1, headers=self._valid_headers(secret=secret),
-            body=b"", secret=secret,
-        ) is True
+        assert self._verify(self._valid_headers(secret="mp-secret"), "mp-secret") is True
+
+    def test_lowercase_header_names_verify(self):
+        headers = {k.lower(): v for k, v in self._valid_headers(secret="mp-secret").items()}
+        assert self._verify(headers, "mp-secret") is True
 
     def test_wrong_secret_fails(self):
-        verifier = WebhookSignatureVerifier()
-        headers = self._valid_headers(secret="mp-secret")
-        assert verifier.verify(
-            scheme=WebhookSignatureScheme.MERCADOPAGO_TS_V1, headers=headers, body=b"", secret="wrong",
-        ) is False
+        assert self._verify(self._valid_headers(secret="mp-secret"), "wrong") is False
 
     def test_tampered_data_id_fails(self):
-        secret = "mp-secret"
-        headers = self._valid_headers(secret=secret, data_id="123")
-        headers["data_id"] = "999"  # tampered after signing
-        verifier = WebhookSignatureVerifier()
-        assert verifier.verify(
-            scheme=WebhookSignatureScheme.MERCADOPAGO_TS_V1, headers=headers, body=b"", secret=secret,
-        ) is False
+        headers = self._valid_headers(secret="mp-secret", data_id="123")
+        assert self._verify(headers, "mp-secret", data_id="999") is False
+
+    def test_data_id_header_is_not_the_source(self):
+        headers = {**self._valid_headers(secret="mp-secret"), "data_id": "123"}
+        assert WebhookSignatureVerifier().verify(
+            scheme=WebhookSignatureScheme.MERCADOPAGO_TS_V1, headers=headers, body=b"",
+            secret="mp-secret", now_ms=self._NOW_MS) is False
 
     def test_missing_signature_header_fails(self):
-        verifier = WebhookSignatureVerifier()
-        assert verifier.verify(
-            scheme=WebhookSignatureScheme.MERCADOPAGO_TS_V1, headers={}, body=b"", secret="mp-secret",
-        ) is False
+        assert self._verify({}, "mp-secret") is False
+
+    def test_stale_ts_is_a_replay(self):
+        headers = self._valid_headers(secret="mp-secret")
+        assert self._verify(headers, "mp-secret", now_ms=self._NOW_MS + 301_000) is False
+        assert self._verify(headers, "mp-secret", now_ms=self._NOW_MS + 299_000) is True
+
+    def test_seconds_ts_is_accepted(self):
+        headers = self._valid_headers(secret="mp-secret", ts=str(self._NOW_MS // 1000))
+        assert self._verify(headers, "mp-secret") is True
 
     def test_data_id_is_case_insensitive(self):
-        # Signed with the lower-cased data_id (MercadoPago's own documented
-        # scheme signs the lower-cased value); the header we receive can
-        # still arrive upper-cased and must verify identically.
-        secret = "mp-secret"
-        headers = self._valid_headers(secret=secret, data_id="abc")
-        headers["data_id"] = "ABC"
-        verifier = WebhookSignatureVerifier()
-        assert verifier.verify(
-            scheme=WebhookSignatureScheme.MERCADOPAGO_TS_V1, headers=headers, body=b"", secret=secret,
-        ) is True
+        # Mercado Pago firma el `data.id` en minúsculas; puede llegar en mayúsculas.
+        headers = self._valid_headers(secret="mp-secret", data_id="abc")
+        assert self._verify(headers, "mp-secret", data_id="ABC") is True

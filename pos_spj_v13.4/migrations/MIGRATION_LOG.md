@@ -5,6 +5,19 @@ documentarse aquí antes del commit.
 
 ---
 
+## 461 — inbox durable de notificaciones de pago (SDLC-PAY-010) — 2026-12-01
+
+Crea `payment_provider_events`: una fila por notificación con firma válida, guardada antes de
+responder 200, `UNIQUE(provider, notification_id)` para deduplicar reenvíos, `status`
+RECEIVED/PROCESSED/IGNORED/DEAD, `attempts`, `next_attempt_at` (backoff) y `last_error`. La llena
+`POST /api/v1/payments/webhooks/mercadopago` (`backend/api/routers/payment_webhooks.py`, montado en
+`backend/api/main.py`; 503 mientras no se configure `app.state.payment_webhook_receiver`) y la
+vacía `ProcessProviderNotificationsUseCase`, que sólo consulta al proveedor. El verificador
+`x-signature` ahora exige ventana de `ts`, toma `data.id` del query y no distingue mayúsculas en
+cabeceras. DDL en la propia migración. Sólo agrega; idempotente. Reversa: quitar la tabla y sus
+índices junto con revertir el código. Probada sólo sobre bases en memoria
+(`tests/integration/payments/test_payment_webhook_inbox.py`).
+
 ## Venta en espera del pago electrónico, sin migración (SDLC-PAY-008) — 2026-12-01
 
 `PAYMENT_PENDING` deja de ser un estado muerto. `StartSaleElectronicPaymentUseCase` pasa la venta

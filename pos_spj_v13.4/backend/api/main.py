@@ -12,6 +12,7 @@ from backend.api.routers.analytics import router as analytics_router
 from backend.domain.logistics.exceptions import LogisticsDomainError
 from backend.api.routers.driver_logistics import router as driver_logistics_router
 from backend.api.routers.mobile_logistics import router as mobile_logistics_router
+from backend.api.routers.payment_webhooks import router as payment_webhooks_router
 
 
 API_TITLE = "SPJ ERP/POS API"
@@ -23,6 +24,8 @@ def create_app() -> FastAPI:
     app.include_router(mobile_logistics_router, prefix="/api")
     app.include_router(driver_logistics_router, prefix="/api")
     app.include_router(analytics_router, prefix="/api")
+    # SDLC-PAY-010: responde 503 hasta que se configure `payment_webhook_receiver`.
+    app.include_router(payment_webhooks_router, prefix="/api")
 
     @app.get("/health", tags=["health"])
     def health_check() -> dict[str, str]:
