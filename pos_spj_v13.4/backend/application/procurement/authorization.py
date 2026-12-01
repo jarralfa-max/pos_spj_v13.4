@@ -35,12 +35,13 @@ class PurchaseAuthorizationPolicy:
                 f"El usuario {user_id} no tiene el permiso {permission_code}")
 
     def require_branch(self, user_id: str, branch_id: str | None) -> None:
-        """Alcance por sucursal del documento (C18). Un verificador que no
-        sabe de sucursales (dobles de prueba) no restringe; el de la sesión
-        real sí, y falla cerrado."""
+        """Alcance por sucursal del documento (C18). Falla cerrado: un
+        verificador que no sabe de sucursales NO concede ninguna (SDLC-SEC-003;
+        antes retornaba sin comprobar y concedía todas)."""
         can_access = getattr(self._checker, "can_access_branch", None)
         if can_access is None:
-            return
+            raise PurchasePermissionDeniedError(
+                "Compras sin verificador de alcance por sucursal; autorización denegada")
         if not can_access(user_id, str(branch_id or "")):
             raise PurchasePermissionDeniedError(
                 "La sucursal del documento está fuera de tu alcance de Compras")

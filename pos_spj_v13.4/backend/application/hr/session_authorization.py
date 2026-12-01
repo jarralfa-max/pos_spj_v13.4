@@ -58,7 +58,13 @@ class AllowAllHRPermissionCheckerForTests:
     def has_permission(self, user_id: str, permission_code: str) -> bool:
         return True
 
+    def can_access_branch(self, user_id: str, branch_id: str) -> bool:
+        return True
+
 
 class DenyAllHRPermissionCheckerForTests:
     def has_permission(self, user_id: str, permission_code: str) -> bool:
+        return False
+
+    def can_access_branch(self, user_id: str, branch_id: str) -> bool:
         return False
