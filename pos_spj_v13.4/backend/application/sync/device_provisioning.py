@@ -272,7 +272,7 @@ class DeviceProvisioningService:
             # en cada envío (SDLC-SYNC-004). La estación toma el mayor entre éste y
             # el suyo (`ReplicationRepository.adopt_identity`).
             resume = max(int(objetivo.get("last_sequence") or 0),
-                         int(self._repo.max_station_sequence(estacion_id) or 0))
+                         self._repo.max_station_sequence(estacion_id) or 0)
         else:
             if kind == "REPLACEMENT":
                 previa = self._repo.get_station(str(inv["target_station_id"]))
