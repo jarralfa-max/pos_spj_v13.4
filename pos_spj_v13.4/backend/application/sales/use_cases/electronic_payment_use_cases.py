@@ -54,7 +54,7 @@ from backend.domain.payments.enums import OPEN_INTENT_STATUSES, PaymentIntentSta
 from backend.domain.sales.enums import PaymentMethod, SaleStatus
 from backend.domain.sales.events import SaleEvents
 from backend.domain.sales.exceptions import InventoryShortageError, SalesDomainError
-from backend.domain.sales.policies.payment_policy import SalePaymentPolicy
+from backend.domain.sales.policies.payment_policy import SalePaymentPolicy, to_cents
 from backend.domain.sales.value_objects.money import money
 from backend.infrastructure.db.repositories.payments.payment_intent_repository import (
     PaymentIntentRepository,
@@ -197,6 +197,9 @@ class StartSaleElectronicPaymentUseCase(_ElectronicBase):
                     "PAYMENTS_DISABLED", operation_id=operation_id)
             try:
                 amount = money(amount, allow_zero=False)
+                if amount != to_cents(amount):
+                    return SaleResult.fail("El importe electrónico va en centavos",
+                                           "INVALID_MONEY", operation_id=operation_id)
                 SalePaymentPolicy.ensure_can_record_payment(sale.status)
                 SalePaymentPolicy.ensure_amount_allowed(
                     method=PaymentMethod.MERCADO_PAGO, amount=amount,
