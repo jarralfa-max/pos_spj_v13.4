@@ -120,16 +120,24 @@ class MaintenanceWorkOrder:
         self.status = MaintenanceWorkOrderStatus.SCHEDULED
         self._touch()
 
-    def assign(self, *, employee_id: str | None = None, supplier_id: str | None = None) -> None:
+    def assign(self, *, employee_id: str | None = None, supplier_id: str | None = None,
+               under_warranty: bool = False) -> None:
         self._assert_status(MaintenanceWorkOrderStatus.SCHEDULED)
         if not employee_id and not supplier_id:
             raise AssetDomainError(
                 "MaintenanceWorkOrder.assign requires an employee_id or supplier_id")
+        if under_warranty and not supplier_id:
+            raise AssetDomainError(
+                "MaintenanceWorkOrder.assign under warranty requires the warranty supplier_id")
         self.assigned_employee_id = employee_id
         self.external_supplier_id = supplier_id
-        self.provider_type = (
-            MaintenanceProviderType.EXTERNAL if supplier_id else MaintenanceProviderType.INTERNAL
-        )
+        if supplier_id and (under_warranty or self.maintenance_type is MaintenanceType.WARRANTY):
+            # SDLC-ASSET-009: el proveedor de la garantía atiende la orden.
+            self.provider_type = MaintenanceProviderType.WARRANTY_PROVIDER
+        elif supplier_id:
+            self.provider_type = MaintenanceProviderType.EXTERNAL
+        else:
+            self.provider_type = MaintenanceProviderType.INTERNAL
         self.status = MaintenanceWorkOrderStatus.ASSIGNED
         self._touch()
 

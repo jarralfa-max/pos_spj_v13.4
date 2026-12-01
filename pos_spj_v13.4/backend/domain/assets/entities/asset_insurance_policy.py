@@ -8,10 +8,10 @@ contablemente").
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from backend.domain.assets.enums import AssetInsuranceStatus
-from backend.domain.assets.exceptions import AssetDomainError
+from backend.domain.assets.exceptions import AssetDomainError, InvalidMoneyError
 from backend.domain.finance.value_objects.money import Money
 from backend.shared.ids import new_uuid
 
@@ -43,7 +43,7 @@ class AssetInsurancePolicy:
             raise AssetDomainError(
                 "AssetInsurancePolicy requires asset_id, provider and policy_number")
         if not insured_value.is_positive():
-            raise AssetDomainError("AssetInsurancePolicy.insured_value must be positive")
+            raise InvalidMoneyError("AssetInsurancePolicy.insured_value must be positive")
         if expires_at <= starts_at:
             raise AssetDomainError("AssetInsurancePolicy.expires_at must be after starts_at")
         return cls(id=new_uuid(), asset_id=asset_id, provider=provider,
@@ -58,11 +58,15 @@ class AssetInsurancePolicy:
         if reason:
             self.coverage = f"{self.coverage}\n[CANCELLED] {reason}".strip()
 
-    def refresh_status(self, *, as_of: date | None = None) -> None:
+    def refresh_status(self, *, as_of: date | None = None, within_days: int = 30) -> None:
+        """ACTIVE/EXPIRING/EXPIRED desde las fechas (SDLC-ASSET-009: EXPIRING ya es
+        alcanzable; misma ventana por omisión que ``AssetWarranty``)."""
         if self.status is AssetInsuranceStatus.CANCELLED:
             return
         today = as_of or date.today()
         if today > self.expires_at:
             self.status = AssetInsuranceStatus.EXPIRED
+        elif self.expires_at <= today + timedelta(days=within_days):
+            self.status = AssetInsuranceStatus.EXPIRING
         else:
             self.status = AssetInsuranceStatus.ACTIVE

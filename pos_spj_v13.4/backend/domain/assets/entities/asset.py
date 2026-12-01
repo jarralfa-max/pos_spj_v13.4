@@ -21,6 +21,7 @@ from backend.domain.assets.enums import (
     AssetWarrantyStatus,
 )
 from backend.domain.assets.exceptions import (
+    AssetConditionInvalidError,
     AssetDomainError,
     AssetStateInvalidError,
     AssetTransferNotAllowedError,
@@ -139,6 +140,8 @@ class Asset:
 
     def change_condition(self, new_condition: AssetCondition) -> None:
         self._assert_not_terminal()
+        if not isinstance(new_condition, AssetCondition):
+            raise AssetConditionInvalidError(f"Condición de activo inválida: {new_condition!r}")
         self.condition = new_condition
         self._touch()
 
