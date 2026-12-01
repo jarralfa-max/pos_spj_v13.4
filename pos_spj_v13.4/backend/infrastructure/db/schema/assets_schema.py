@@ -1,0 +1,205 @@
+"""Esquema del EAM de Activos: activo, categoría, ubicación, etiqueta y folio (SDLC-ASSET-010).
+
+Sólo la migración 450 llama a ``create_assets_schema``/``seed_asset_categories``.
+Born-clean (REGLA CERO): toda identidad es UUIDv7 TEXT con CHECK, sin
+identidades enteras ni REAL. Idempotencia de §88: ``UNIQUE(operation_id)``,
+``UNIQUE(asset_number)``, ``UNIQUE(serial_number)`` cuando hay serie y
+``UNIQUE(tag_number)``.
+
+El activo vive en ``asset_registry`` porque ``assets`` es una tabla legacy
+retirada (SDLC-ASSET-004) que no puede volver a crearse.
+
+Mantenimiento, custodia, transferencias, etc. agregan sus propias tablas en sus
+ítems; este archivo sólo cubre el registro base.
+"""
+
+from __future__ import annotations
+
+from enum import Enum
+
+from backend.domain.assets.enums import (
+    AssetCategoryStatus,
+    AssetCondition,
+    AssetCriticality,
+    AssetLocationStatus,
+    AssetLocationType,
+    AssetOwnershipType,
+    AssetStatus,
+    AssetTagStatus,
+    AssetTagType,
+    AssetWarrantyStatus,
+)
+from backend.shared.ids import new_uuid
+
+ASSET_TABLES: tuple[str, ...] = (
+    "asset_categories",
+    "asset_locations",
+    "asset_registry",
+    "asset_tags",
+    "asset_number_settings",
+)
+
+# Seed configurable de §15: datos, no texto fijo en la UI. Se pueden renombrar o
+# desactivar como cualquier otra categoría.
+SEED_CATEGORIES: tuple[tuple[str, str], ...] = (
+    ("TECNOLOGIA", "Tecnología"),
+    ("MOBILIARIO", "Mobiliario"),
+    ("VEHICULOS", "Vehículos"),
+    ("MAQUINARIA", "Maquinaria"),
+    ("REFRIGERACION", "Refrigeración"),
+    ("BASCULAS", "Básculas"),
+    ("INFRAESTRUCTURA", "Infraestructura"),
+    ("HERRAMIENTAS", "Herramientas"),
+    ("SEGURIDAD", "Seguridad"),
+    ("OTROS", "Otros"),
+)
+
+_UUID = "length({0})=36 AND lower({0})={0} AND substr({0},15,1)='7'"
+
+
+def _uuid(column: str) -> str:
+    return _UUID.format(column)
+
+
+def _opt_uuid(column: str) -> str:
+    return f"{column} IS NULL OR ({_uuid(column)})"
+
+
+def _in(column: str, enum: type[Enum]) -> str:
+    values = ",".join(f"'{member.value}'" for member in enum)
+    return f"{column} IN ({values})"
+
+
+_DDL = (
+    f"""
+    CREATE TABLE IF NOT EXISTS asset_categories (
+        id                  TEXT NOT NULL PRIMARY KEY CHECK({_uuid('id')}),
+        code                TEXT NOT NULL UNIQUE CHECK(trim(code)<>'' AND code=upper(code)),
+        name                TEXT NOT NULL CHECK(trim(name)<>''),
+        parent_category_id  TEXT REFERENCES asset_categories(id)
+                                 CHECK({_opt_uuid('parent_category_id')}),
+        status              TEXT NOT NULL CHECK({_in('status', AssetCategoryStatus)}),
+        notes               TEXT NOT NULL DEFAULT '',
+        created_at          TEXT NOT NULL,
+        updated_at          TEXT NOT NULL
+    )
+    """,
+    f"""
+    CREATE TABLE IF NOT EXISTS asset_locations (
+        id                  TEXT NOT NULL PRIMARY KEY CHECK({_uuid('id')}),
+        branch_id           TEXT,
+        parent_location_id  TEXT REFERENCES asset_locations(id)
+                                 CHECK({_opt_uuid('parent_location_id')}),
+        code                TEXT NOT NULL CHECK(trim(code)<>''),
+        name                TEXT NOT NULL CHECK(trim(name)<>''),
+        location_type       TEXT NOT NULL CHECK({_in('location_type', AssetLocationType)}),
+        status              TEXT NOT NULL CHECK({_in('status', AssetLocationStatus)}),
+        created_at          TEXT NOT NULL,
+        updated_at          TEXT NOT NULL,
+        CHECK((location_type = 'COMPANY') = (branch_id IS NULL)),
+        CHECK(location_type <> 'COMPANY' OR parent_location_id IS NULL)
+    )
+    """,
+    f"""
+    CREATE TABLE IF NOT EXISTS asset_registry (
+        id                          TEXT NOT NULL PRIMARY KEY CHECK({_uuid('id')}),
+        asset_number                TEXT NOT NULL UNIQUE CHECK(trim(asset_number)<>''),
+        operation_id                TEXT NOT NULL UNIQUE CHECK(trim(operation_id)<>''),
+        name                        TEXT NOT NULL CHECK(trim(name)<>''),
+        asset_category_id           TEXT NOT NULL REFERENCES asset_categories(id),
+        description                 TEXT NOT NULL DEFAULT '',
+        manufacturer                TEXT NOT NULL DEFAULT '',
+        model                       TEXT NOT NULL DEFAULT '',
+        serial_number               TEXT,
+        acquisition_date            TEXT,
+        commissioned_at             TEXT,
+        origin_branch_id            TEXT,
+        current_branch_id           TEXT,
+        current_location_id         TEXT REFERENCES asset_locations(id),
+        custodian_user_id           TEXT,
+        responsible_employee_id     TEXT,
+        supplier_id                 TEXT,
+        purchase_reference_id       TEXT,
+        financial_asset_id          TEXT,
+        status                      TEXT NOT NULL CHECK({_in('status', AssetStatus)}),
+        condition                   TEXT NOT NULL CHECK({_in('condition', AssetCondition)}),
+        criticality                 TEXT NOT NULL CHECK({_in('criticality', AssetCriticality)}),
+        ownership_type              TEXT NOT NULL CHECK({_in('ownership_type', AssetOwnershipType)}),
+        warranty_status             TEXT NOT NULL CHECK({_in('warranty_status', AssetWarrantyStatus)}),
+        expected_useful_life_months INTEGER CHECK(expected_useful_life_months IS NULL
+                                                  OR expected_useful_life_months > 0),
+        operational_start_date      TEXT,
+        notes                       TEXT NOT NULL DEFAULT '',
+        created_by_user_id          TEXT,
+        version                     INTEGER NOT NULL DEFAULT 1 CHECK(version >= 1),
+        created_at                  TEXT NOT NULL,
+        updated_at                  TEXT NOT NULL
+    )
+    """,
+    f"""
+    CREATE TABLE IF NOT EXISTS asset_tags (
+        id               TEXT NOT NULL PRIMARY KEY CHECK({_uuid('id')}),
+        asset_id         TEXT NOT NULL REFERENCES asset_registry(id),
+        tag_number       TEXT NOT NULL UNIQUE CHECK(trim(tag_number)<>''),
+        qr_public_token  TEXT NOT NULL UNIQUE CHECK(length(qr_public_token) >= 32),
+        tag_type         TEXT NOT NULL CHECK({_in('tag_type', AssetTagType)}),
+        operation_id     TEXT NOT NULL UNIQUE CHECK(trim(operation_id)<>''),
+        barcode_value    TEXT,
+        status           TEXT NOT NULL CHECK({_in('status', AssetTagStatus)}),
+        replaces_tag_id  TEXT REFERENCES asset_tags(id),
+        notes            TEXT NOT NULL DEFAULT '',
+        issued_at        TEXT NOT NULL,
+        printed_at       TEXT,
+        replaced_at      TEXT,
+        voided_at        TEXT
+    )
+    """,
+    f"""
+    CREATE TABLE IF NOT EXISTS asset_number_settings (
+        id                   TEXT NOT NULL PRIMARY KEY CHECK({_uuid('id')}),
+        branch_id            TEXT NOT NULL UNIQUE CHECK(trim(branch_id)<>''),
+        prefix               TEXT NOT NULL CHECK(trim(prefix)<>'' AND prefix=upper(prefix)),
+        digits               INTEGER NOT NULL CHECK(digits BETWEEN 4 AND 10),
+        include_branch_code  INTEGER NOT NULL CHECK(include_branch_code IN (0,1)),
+        updated_by_user_id   TEXT NOT NULL CHECK(trim(updated_by_user_id)<>''),
+        updated_at           TEXT NOT NULL
+    )
+    """,
+)
+
+_INDEXES = (
+    # §88: la serie es única cuando aplica (hay equipos sin número de serie).
+    "CREATE UNIQUE INDEX IF NOT EXISTS ux_asset_registry_serial"
+    " ON asset_registry(serial_number)"
+    " WHERE serial_number IS NOT NULL AND trim(serial_number) <> ''",
+    "CREATE UNIQUE INDEX IF NOT EXISTS ux_asset_locations_branch_code"
+    " ON asset_locations(branch_id, code) WHERE branch_id IS NOT NULL",
+    "CREATE UNIQUE INDEX IF NOT EXISTS ux_asset_locations_company_code"
+    " ON asset_locations(code) WHERE branch_id IS NULL",
+    "CREATE INDEX IF NOT EXISTS ix_asset_locations_parent ON asset_locations(parent_location_id)",
+    "CREATE INDEX IF NOT EXISTS ix_asset_registry_branch ON asset_registry(current_branch_id)",
+    "CREATE INDEX IF NOT EXISTS ix_asset_registry_custodian ON asset_registry(custodian_user_id)",
+    "CREATE INDEX IF NOT EXISTS ix_asset_registry_category ON asset_registry(asset_category_id)",
+    "CREATE INDEX IF NOT EXISTS ix_asset_tags_asset ON asset_tags(asset_id, status)",
+)
+
+
+def create_assets_schema(conn) -> None:
+    """Idempotente. La llama la migración 450."""
+    for statement in _DDL:
+        conn.execute(statement)
+    for index in _INDEXES:
+        conn.execute(index)
+
+
+def seed_asset_categories(conn, *, now: str) -> int:
+    """Siembra las categorías iniciales que falten (por ``code``). Idempotente."""
+    added = 0
+    for code, name in SEED_CATEGORIES:
+        cursor = conn.execute(
+            "INSERT OR IGNORE INTO asset_categories"
+            " (id, code, name, status, notes, created_at, updated_at)"
+            " VALUES (?,?,?,?,?,?,?)",
+            (new_uuid(), code, name, AssetCategoryStatus.ACTIVE.value, "", now, now))
+        added += cursor.rowcount
+    return added

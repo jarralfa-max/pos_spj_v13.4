@@ -45,6 +45,11 @@ class DuplicateOperationError(AssetDomainError):
     existing result as success rather than retry the mutation (§88)."""
 
 
+class AssetConcurrencyError(AssetDomainError):
+    """The stored ``version`` changed since the record was read: someone else
+    saved it first (optimistic concurrency, SDLC-ASSET-010). Reload and retry."""
+
+
 class InvalidMoneyError(AssetDomainError):
     pass
 
