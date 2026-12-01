@@ -19,7 +19,7 @@ def test_deferred_drop_migration_exists():
 
 
 def test_deferred_drop_is_not_registered_in_engine():
-    engine = (ROOT / "migrations/engine.py").read_text(errors="ignore")
+    engine = (ROOT / "backend/infrastructure/db/migrations/engine.py").read_text(errors="ignore")
     assert "legacy_inventory_drop" not in engine
 
 

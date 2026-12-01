@@ -39,6 +39,29 @@ class _SalesBaseUseCase:
     su propio permiso no es un permiso.
     """
 
+    def __init_subclass__(cls, **kwargs) -> None:
+        """SDLC-ARQ-IDEM-004: si otra sesión guardó la venta en medio, el
+        `execute` de cualquier caso de uso responde CONCURRENT_MODIFICATION (la
+        UoW ya deshizo lo suyo) en vez de reventar en la pantalla."""
+        super().__init_subclass__(**kwargs)
+        execute = cls.__dict__.get("execute")
+        if execute is None or getattr(execute, "_concurrency_guarded", False):
+            return
+
+        import functools
+
+        @functools.wraps(execute)
+        def guarded(self, *args, **kw):
+            from backend.application.sales.result import fail_from_domain_error
+            from backend.domain.sales.exceptions import SaleConcurrentModificationError
+            try:
+                return execute(self, *args, **kw)
+            except SaleConcurrentModificationError as exc:
+                return fail_from_domain_error(exc, operation_id=kw.get("operation_id"))
+
+        guarded._concurrency_guarded = True
+        cls.execute = guarded
+
     def __init__(
         self, authorization: SalesAuthorizationPolicy | None = None,
         inventory_authorization: InventoryAuthorizationPolicy | None = None,
@@ -63,16 +86,33 @@ class _SalesBaseUseCase:
     #: Marca en el snapshot de la línea de dónde salió su precio.
     PRICE_FROM_PRICING = "PRICING"
     PRICE_FROM_CATALOG = "CATALOG"
+    #: Precios falló y otro usuario autorizó el del catálogo (SDLC-SALES-001).
+    PRICE_FROM_CATALOG_AUTHORIZED = "CATALOG_AUTHORIZED"
 
     def _price(self, sale, product_id: str, quantity) -> "Decimal | None":
         """Precio vigente de Precios para esta venta (sucursal, cliente, cantidad,
         canal POS) o None si Precios no está o el producto no tiene precio — en
-        ese caso manda el del catálogo. Nunca bloquea la venta por una consulta
-        de precio que falla."""
+        ese caso manda el del catálogo. Si Precios falla lanza
+        `PricingEngineFailedError` (SDLC-SALES-001): quien llama no guarda nada."""
         from backend.application.sales.pricing_resolution import resolve_sale_price
         return resolve_sale_price(self._pricing, branch_id=sale.branch_id,
                                   customer_id=sale.customer_id, product_id=product_id,
                                   quantity=quantity)
+
+    def _minimum(self, sale, product_id: str, quantity) -> "Decimal | None":
+        """Precio mínimo vigente de Precios, o None si no hay puerto o mínimo.
+        Una falla de Precios es `PricingEngineFailedError` (SDLC-SALES-001)."""
+        lookup = getattr(self._pricing, "minimum_price", None)
+        if lookup is None:
+            return None
+        from backend.domain.sales.exceptions import PricingEngineFailedError
+        try:
+            return lookup(product_id, branch_id=sale.branch_id, customer_id=sale.customer_id,
+                          quantity=quantity)
+        except Exception as exc:  # noqa: BLE001 - misma regla que el precio
+            raise PricingEngineFailedError(
+                "Precios no respondió el precio mínimo: sólo con la autorización de un "
+                "gerente.") from exc
 
     def _reprice(self, sale, lines=None) -> int:
         """Vuelve a pedir precio para las líneas que lo tomaron de Precios.
@@ -88,6 +128,36 @@ class _SalesBaseUseCase:
             if price is not None and sale.reprice_line(line.id, price):
                 changed += 1
         return changed
+
+    @staticmethod
+    def _replayed(uow, *, operation_id: str, operation_type: str, sale, request: dict):
+        """SDLC-ARQ-IDEM-002: ``None`` si la operación no se ha aplicado; si ya
+        se aplicó, ``(SaleResult, datos guardados)``. La misma clave con otra
+        venta, otro tipo u otros datos es un CONFLICTO, no un éxito."""
+        import json
+
+        from backend.application.sales.dto import SaleDTO
+        from backend.application.sales.result import SaleResult
+        prior = uow.processed.get(operation_id)
+        if prior is None:
+            return None
+        same_request = json.loads(json.dumps(request, sort_keys=True, default=str))
+        if (prior["operation_type"] != operation_type or prior["sale_id"] != sale.id
+                or prior["request"] != same_request):
+            return SaleResult.fail(
+                "La operación ya se aplicó con otros datos; use una clave nueva",
+                "IDEMPOTENCY_CONFLICT", operation_id=operation_id), None
+        result = prior["result"]
+        return SaleResult.ok(
+            result.get("message", ""), entity_id=sale.id, operation_id=operation_id,
+            sale=SaleDTO.from_entity(sale), replayed=True), result
+
+    @staticmethod
+    def _record_processed(uow, *, operation_id: str, operation_type: str, sale_id: str,
+                          request: dict, result: dict) -> None:
+        """Se escribe en la MISMA transacción que el efecto (SDLC-ARQ-IDEM-002)."""
+        uow.processed.add(operation_id=operation_id, operation_type=operation_type,
+                          sale_id=sale_id, request=request, result=result)
 
     def _load_sale(self, uow, sale_id: str, actor_user_id: str, operation_id: str):
         """La venta por id, SÓLO si es de la sucursal del usuario (auditoría V05).

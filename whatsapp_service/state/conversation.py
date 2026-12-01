@@ -128,6 +128,13 @@ class ConversationStore:
         except sqlite3.IntegrityError:
             return False  # Duplicado
 
+    def forget_message(self, message_id: str) -> None:
+        """SDLC-WA-006: suelta la marca de visto de un mensaje entrante cuyo
+        procesamiento falló, para que la reentrega de Meta sí se procese."""
+        self.db.execute(
+            "DELETE FROM message_log WHERE message_id=? AND direction='in'", (message_id,))
+        self.db.commit()
+
     def is_duplicate(self, message_id: str) -> bool:
         row = self.db.execute(
             "SELECT 1 FROM message_log WHERE message_id=?", (message_id,)

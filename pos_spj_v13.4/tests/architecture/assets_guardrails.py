@@ -15,6 +15,12 @@ the phase that will make them meaningful rather than silently passing as if
 satisfied. This module intentionally mirrors
 ``tests/architecture/customers_crm_guardrails.py`` rather than introducing a
 new style.
+
+SDLC-ASSET-002: a root that does not exist yet must be declared in
+``PENDING_ASSET_ROOTS`` with the item that builds it (and leaves that dict the
+day it exists — ``test_assets_guardrails_are_not_vacuous.py`` enforces both),
+and the backend scans also cover the orphaned scaffolding that lives outside
+the EAM roots.
 """
 
 from __future__ import annotations
@@ -43,6 +49,14 @@ ASSET_ROUTES_FILE = ASSET_UI_ROOT / "assets_routes.py"
 
 ALL_ASSET_CODE_ROOTS = ASSET_BACKEND_ROOTS + (ASSET_UI_ROOT,)
 
+# Roots that the guardrails scan but that do not exist yet. Declared here, in
+# the open, with the item that creates them: a missing root that is NOT listed
+# is a typo'd path, and a listed root that already exists must leave the list.
+PENDING_ASSET_ROOTS: dict[Path, str] = {
+    ASSET_INFRA_REPO_ROOT: "SDLC-ASSET-010",
+    ASSET_SCHEMA_FILE: "SDLC-ASSET-010",
+}
+
 # Legacy files that own "activo/mantenimiento" logic today (see
 # docs/refactor/assets_legacy_inventory.md). These are NOT exceptions granted
 # to the new assets module — they are the burn-down list this guardrail suite
@@ -52,10 +66,24 @@ LEGACY_ASSET_FILES = (
 
 # Thin/likely-abandoned scaffolding flagged in the ASSET-0 audit as
 # "REVISAR -> probable DELETE_DUPLICATE" — tracked here, not silently ignored.
+# Paths are relative to REPO (pos_spj_v13.4/). SDLC-ASSET-003 deletes them.
 ORPHANED_ASSET_SCAFFOLDING = (
-    "pos_spj_v13.4/backend/application/commands/asset_commands.py",
-    "pos_spj_v13.4/backend/application/queries/asset_query_service.py",
-    "pos_spj_v13.4/backend/application/use_cases/create_asset_use_case.py",
+    "backend/application/commands/asset_commands.py",
+    "backend/application/queries/asset_query_service.py",
+    "backend/application/use_cases/create_asset_use_case.py",
+    "backend/application/use_cases/schedule_maintenance_use_case.py",
+    "backend/application/use_cases/complete_maintenance_use_case.py",
+)
+
+# Legacy asset tables with neither reader nor writer (SDLC-ASSET-004). No code
+# outside migrations/ may touch them; the source of truth is the EAM.
+LEGACY_ASSET_TABLES = (
+    "activos",
+    "mantenimientos",
+    "assets",
+    "asset_maintenance",
+    "activos_depreciacion",
+    "depreciacion_acumulada",
 )
 
 
@@ -75,8 +103,17 @@ def asset_py_files(roots: Iterable[Path] = ALL_ASSET_CODE_ROOTS) -> list[Path]:
     return files
 
 
+def asset_scaffolding_files() -> list[Path]:
+    """Existing orphaned scaffolding files outside the EAM roots."""
+    return [REPO / entry for entry in ORPHANED_ASSET_SCAFFOLDING if (REPO / entry).is_file()]
+
+
 def asset_backend_py_files() -> list[Path]:
-    return asset_py_files(ASSET_BACKEND_ROOTS)
+    """Backend files under the EAM roots plus the orphaned scaffolding."""
+    files = asset_py_files(ASSET_BACKEND_ROOTS)
+    seen = set(files)
+    files.extend(path for path in asset_scaffolding_files() if path not in seen)
+    return files
 
 
 def asset_ui_py_files() -> list[Path]:

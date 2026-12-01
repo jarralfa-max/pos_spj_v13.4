@@ -98,7 +98,7 @@ class PedidoFlow(BaseFlow):
         if intent.intent == "select_product" and intent.action_id:
             # action_id = "prod_15"
             try:
-                prod_id = int(intent.action_id.split("_", 1)[1])
+                prod_id = intent.action_id.split("_", 1)[1]  # SDLC-WA-020: UUIDv7
                 prod = self.erp.get_producto(prod_id, ctx.sucursal_id)
                 if prod:
                     ctx._producto_temp = prod
@@ -261,13 +261,18 @@ class PedidoFlow(BaseFlow):
             return FlowResult(FlowState.IDLE)
 
         if aid == "confirm_pedido" or raw in ("confirmar", "confirmo", "sí", "si", "ok", "va", "adelante"):
+            if not ctx.sucursal_id:
+                # SDLC-WA-013: el router ya lo impide; nunca se confirma sin
+                # sucursal ni se inventa una: se le pregunta al cliente.
+                await interactive.send_seleccion_sucursal(ctx.phone, self.erp.get_sucursales())
+                return FlowResult(FlowState.SELECTING_BRANCH)
             await self._apply_business_hours_policy(ctx)
             items = [i.to_dict() for i in ctx.pedido_items]
             cart_hash = hashlib.sha256(
                 dumps_decimal(items, sort_keys=True, ensure_ascii=False).encode("utf-8")
             ).hexdigest()[:16]
             action_key = (
-                f"confirm_order:{ctx.phone}:{cart_hash}:{ctx.sucursal_id or 1}:{ctx.pedido_tipo_entrega}:{ctx.pedido_programado}:{ctx.pedido_fecha_entrega}"
+                f"confirm_order:{ctx.phone}:{cart_hash}:{ctx.sucursal_id}:{ctx.pedido_tipo_entrega}:{ctx.pedido_programado}:{ctx.pedido_fecha_entrega}"
             )
             idem = BusinessIdempotencyService(self.erp.db)
             use_case = ConfirmWhatsAppOrderUseCase(self.erp, orchestrator=self.orchestrator)
@@ -276,7 +281,7 @@ class PedidoFlow(BaseFlow):
                 uc_result = use_case.execute(ConfirmWhatsAppOrderCommand(
                     phone=ctx.phone,
                     cliente_id=ctx.cliente_id or 0,
-                    sucursal_id=ctx.sucursal_id or 1,
+                    sucursal_id=ctx.sucursal_id,
                     tipo_entrega=ctx.pedido_tipo_entrega,
                     direccion=ctx.pedido_direccion,
                     items=items,
@@ -298,23 +303,10 @@ class PedidoFlow(BaseFlow):
             folio = result["folio"]
             total = result["total"]
             venta_id = result["venta_id"]
-            suc_id = ctx.sucursal_id or 1
             ctx.last_venta_id = venta_id
 
             anticipo_req = bool(result.get("anticipo_requerido", False))
             anticipo_monto = to_decimal(result.get("anticipo_monto", 0) or 0)
-
-            # Programar recordatorios
-            if self.reminders and anticipo_req:
-                self.reminders.programar_anticipo_pendiente(
-                    venta_id=venta_id, folio=folio,
-                    monto=anticipo_monto, phone=ctx.phone,
-                    sucursal_id=suc_id, delay_horas=2)
-            if self.reminders and ctx.pedido_tipo_entrega == "domicilio":
-                self.reminders.programar_recordatorio_entrega(
-                    venta_id=venta_id, folio=folio,
-                    fecha_entrega=getattr(ctx, "pedido_fecha_entrega", ""),
-                    phone=ctx.phone, sucursal_id=suc_id)
 
             if anticipo_req:
                 await send_text(ctx.phone,

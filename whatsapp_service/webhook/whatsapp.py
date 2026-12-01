@@ -92,7 +92,7 @@ async def receive_message(request: Request):
     # X-Hub-Signature-256 de Meta no incluye un timestamp firmado, así que no
     # hay forma sólida de acotar una ventana de replay a nivel de firma aquí.
     # La mitigación real contra reprocesamiento es el dedupe por message_id
-    # de abajo (_conversation_store.is_duplicate).
+    # de abajo (`_process_incoming`).
     try:
         data = loads_decimal(body)
     except Exception:
@@ -106,36 +106,52 @@ async def receive_message(request: Request):
     if RateLimiter.is_group_message(data):
         return {"status": "ok"}
 
-    # Parsear mensaje
-    msg = IncomingMessage.from_webhook(data)
-    if not msg:
-        return {"status": "ok"}
+    # SDLC-WA-006: se procesan TODOS los mensajes del lote, no sólo el primero.
+    failed = False
+    for msg in IncomingMessage.from_webhook_batch(data):
+        if not await _process_incoming(msg):
+            failed = True
 
+    if failed:
+        # Ya no se responde 200 ante una falla: Meta reentrega el POST y los
+        # mensajes que sí se procesaron se descartan por su marca de visto.
+        return Response(status_code=500)
+    return {"status": "ok"}
+
+
+async def _process_incoming(msg: IncomingMessage) -> bool:
+    """Procesa un mensaje. Devuelve False si falló y debe reentregarse."""
     # Idempotencia: no procesar duplicados
     if _conversation_store and _conversation_store.is_duplicate(msg.message_id):
         logger.debug("Duplicado ignorado: %s", msg.message_id)
-        return {"status": "ok"}
+        return True
 
     # Rate limiting
     if not _rate_limiter.is_allowed(msg.from_number):
         logger.warning("Rate limited: %s", msg.from_number)
-        return {"status": "ok"}
+        return True
 
-    # Registrar mensaje
+    # Registrar mensaje: el INSERT con message_id UNIQUE es el reclamo. Si otro
+    # proceso lo ganó entre la consulta de arriba y aquí, no se procesa dos veces.
     if _conversation_store:
-        _conversation_store.log_message(
+        claimed = _conversation_store.log_message(
             msg.message_id, msg.from_number, "in",
             msg.text or msg.interactive_id or msg.type.value)
+        if claimed is False:
+            logger.debug("Duplicado concurrente ignorado: %s", msg.message_id)
+            return True
 
-    # Routing por número
-    numero_cfg = _number_router.route(msg) if _number_router else None
+    try:
+        # Routing por número
+        numero_cfg = _number_router.route(msg) if _number_router else None
 
-    # Procesar mensaje
-    if _message_router and numero_cfg:
-        try:
+        # Procesar mensaje
+        if _message_router and numero_cfg:
             await _message_router.route(msg, numero_cfg)
-        except Exception as e:
-            logger.error("Error procesando mensaje de %s: %s",
-                         msg.from_number, e, exc_info=True)
-
-    return {"status": "ok"}
+    except Exception as e:
+        logger.error("Error procesando mensaje de %s: %s; queda para reentrega",
+                     msg.from_number, e, exc_info=True)
+        if _conversation_store and hasattr(_conversation_store, "forget_message"):
+            _conversation_store.forget_message(msg.message_id)
+        return False
+    return True

@@ -42,6 +42,55 @@ SCHEMA_CHANGES_OUTSIDE_MIGRATIONS_ALLOWLIST = {
     'pos_spj_v13.4/backend/infrastructure/db/schema/loyalty_rules_schema.py': 7,
     # Cumpleaños del cliente con consentimiento (ejecutado solo por la 297):
     'pos_spj_v13.4/backend/infrastructure/db/schema/customer_birthday_schema.py': 1,
+    # SDLC-CORE-008 (decisión del responsable 2026-11-20): módulos de DDL
+    # canónico que SÓLO ejecutan migraciones (verificado: ningún código de
+    # producción fuera de `migrations/` llama a sus `create_*`; las demás
+    # menciones son docstrings o constantes de nombres). Misma regla que
+    # `finance_schema.py` arriba.
+    'pos_spj_v13.4/backend/infrastructure/db/schema/account_recovery_schema.py': 1,
+    'pos_spj_v13.4/backend/infrastructure/db/schema/appearance_schema.py': 4,
+    'pos_spj_v13.4/backend/infrastructure/db/schema/authentication_schema.py': 1,
+    'pos_spj_v13.4/backend/infrastructure/db/schema/branding_schema.py': 2,
+    'pos_spj_v13.4/backend/infrastructure/db/schema/commercial_instruments_schema.py': 12,
+    'pos_spj_v13.4/backend/infrastructure/db/schema/configuracion_security_schema.py': 2,
+    'pos_spj_v13.4/backend/infrastructure/db/schema/costing_schema.py': 3,
+    'pos_spj_v13.4/backend/infrastructure/db/schema/crm_schema.py': 24,
+    'pos_spj_v13.4/backend/infrastructure/db/schema/customer_credit_schema.py': 4,
+    'pos_spj_v13.4/backend/infrastructure/db/schema/customer_display_schema.py': 8,
+    'pos_spj_v13.4/backend/infrastructure/db/schema/customer_privacy_schema.py': 7,
+    'pos_spj_v13.4/backend/infrastructure/db/schema/customer_service_schema.py': 9,
+    'pos_spj_v13.4/backend/infrastructure/db/schema/customers_crm_schema.py': 13,
+    'pos_spj_v13.4/backend/infrastructure/db/schema/device_management_schema.py': 6,
+    'pos_spj_v13.4/backend/infrastructure/db/schema/document_output_schema.py': 6,
+    'pos_spj_v13.4/backend/infrastructure/db/schema/feature_flags_schema.py': 3,
+    'pos_spj_v13.4/backend/infrastructure/db/schema/forecasting_schema.py': 4,
+    'pos_spj_v13.4/backend/infrastructure/db/schema/hr_schema.py': 27,
+    'pos_spj_v13.4/backend/infrastructure/db/schema/installation_schema.py': 2,
+    'pos_spj_v13.4/backend/infrastructure/db/schema/integrations_schema.py': 4,
+    'pos_spj_v13.4/backend/infrastructure/db/schema/loyalty_cards_schema.py': 13,
+    'pos_spj_v13.4/backend/infrastructure/db/schema/loyalty_schema.py': 20,
+    'pos_spj_v13.4/backend/infrastructure/db/schema/meat_processing_schema.py': 34,
+    'pos_spj_v13.4/backend/infrastructure/db/schema/notifications_schema.py': 3,
+    'pos_spj_v13.4/backend/infrastructure/db/schema/offline_schema.py': 2,
+    # +2 (SDLC-ORD-007, lote 19): delivery_driver_locations y orders_delivery_settings,
+    # ejecutados sólo por la migración 422. Integración ronda 2.
+    'pos_spj_v13.4/backend/infrastructure/db/schema/orders_delivery_schema.py': 17,
+    'pos_spj_v13.4/backend/infrastructure/db/schema/pricing_schema.py': 9,
+    'pos_spj_v13.4/backend/infrastructure/db/schema/procurement_schema.py': 39,
+    'pos_spj_v13.4/backend/infrastructure/db/schema/products_schema.py': 54,
+    'pos_spj_v13.4/backend/infrastructure/db/schema/quality_schema.py': 2,
+    'pos_spj_v13.4/backend/infrastructure/db/schema/quotes_schema.py': 4,
+    # +2 (SDLC-ARQ-IDEM-002/003, lote 12): sales_processed_operations y la nota de
+    # columnas tardías; ejecutados sólo por las migraciones 356/400/401. Integración ronda 2.
+    'pos_spj_v13.4/backend/infrastructure/db/schema/sales_schema.py': 11,
+    'pos_spj_v13.4/backend/infrastructure/db/schema/settings_schema.py': 5,
+    'pos_spj_v13.4/backend/infrastructure/db/schema/software_updates_schema.py': 2,
+    'pos_spj_v13.4/backend/infrastructure/db/schema/supplier_schema.py': 16,
+    'pos_spj_v13.4/backend/infrastructure/db/schema/sweepstakes_schema.py': 8,
+    'pos_spj_v13.4/backend/infrastructure/db/schema/transfers_schema.py': 23,
+    # Ejecutado por migraciones del motor y por `migrations/whatsapp_runtime.py`
+    # (aprovisionamiento versionado del canal al arrancar el microservicio).
+    'pos_spj_v13.4/backend/infrastructure/db/schema/whatsapp_schema.py': 19,
     # Bounded context de Inventario (INV-3+): DDL canónico ejecutado sólo por las
     # migraciones 121 (núcleo), 122 (lotes), 123 (cadena de frío), 124 (reservas),
     # 125 (transferencias), 126 (conteos), 127 (ajustes), 128 (cuarentena),

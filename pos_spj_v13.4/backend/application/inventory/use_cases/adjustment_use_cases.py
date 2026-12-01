@@ -11,6 +11,8 @@ adjustment (CreateAdjustmentFromCount), closing the count loop.
 from __future__ import annotations
 
 import json
+import sqlite3
+from decimal import ROUND_HALF_UP, Decimal
 
 from backend.application.inventory.authorization import InventoryAuthorizationPolicy
 from backend.application.inventory.execution_context import InventoryExecutionContext
@@ -49,6 +51,7 @@ from backend.domain.inventory.value_objects.authorization_grant import Authoriza
 from backend.infrastructure.db.repositories.inventory.unit_of_work import (
     InventoryUnitOfWork,
 )
+from backend.shared.ids import derived_uuidv7
 
 
 def _fail(exc, operation_id):
@@ -80,11 +83,18 @@ def _evaluate(uow, adjustment, actor_user_id) -> LimitDecision:
 
 
 def _post_deltas(uow, adjustment, *, base_op, actor_user_id, invert=False) -> None:
+    from backend.application.inventory.queries.stock_location_resolver import (
+        StockLocationResolver,
+    )
+    resolver = StockLocationResolver(uow.connection)
     pos, neg = [], []
     for line in adjustment.lines:
         q = line.quantity_delta * (-1 if invert else 1)
         w = line.weight_delta * (-1 if invert else 1)
-        loc = line.location_id or adjustment.warehouse_id
+        # SDLC-INV-003: sin ubicación, la regla única (nunca el id del almacén).
+        loc = resolver.resolve(product_id=line.product_id, branch_id=adjustment.branch_id,
+                               warehouse_id=adjustment.warehouse_id,
+                               location_id=line.location_id, lot_id=line.lot_id)
         direction = q if q != 0 else w
         ml = InventoryMovementLine.create(
             product_id=line.product_id, quantity=abs(q), weight=abs(w), lot_id=line.lot_id,
@@ -98,7 +108,7 @@ def _post_deltas(uow, adjustment, *, base_op, actor_user_id, invert=False) -> No
             movement_type=mtype, branch_id=adjustment.branch_id,
             warehouse_id=adjustment.warehouse_id, source_module="inventory",
             source_document_type="ADJUSTMENT", source_document_id=adjustment.id,
-            operation_id=f"{base_op}:{suffix}", created_by_user_id=actor_user_id,
+            operation_id=derived_uuidv7(base_op, f"{suffix}"), created_by_user_id=actor_user_id,
             lines=lines)
         post_movement(uow, movement, actor_user_id=actor_user_id)
 
@@ -106,6 +116,76 @@ def _post_deltas(uow, adjustment, *, base_op, actor_user_id, invert=False) -> No
         _mv(MovementType.ADJUSTMENT_IN, pos, "in")
     if neg:
         _mv(MovementType.ADJUSTMENT_OUT, neg, "out")
+
+
+_CENT = Decimal("0.01")
+
+
+def default_cost_reader(connection):
+    """El costo vigente lo decide Costos/Precios (mismo lector que la merma por
+    variación de rendimiento, ``yield_variance_case.py``)."""
+    from backend.application.pricing.queries.pricing_read_facade import PricingReadFacade
+    return PricingReadFacade(connection)
+
+
+def _finance_operation_id(adjustment_id: str) -> str:
+    """Una sola solicitud contable por ajuste: el reverso la encuentra por aquí."""
+    return derived_uuidv7(adjustment_id, "finance")
+
+
+def valuate_adjustment(adjustment, cost_reader) -> dict | None:
+    """SDLC-INV-001: importe del ajuste al costo vigente (NETO de sus líneas).
+
+    Devuelve los campos contables de la solicitud, o None si el neto es cero.
+    Sin costo vigente para algún producto devuelve ``missing_cost_product_ids``
+    en vez de importe: nunca un asiento en cero."""
+    total = Decimal("0")
+    missing: list[str] = []
+    for line in adjustment.lines:
+        measure = line.quantity_delta if line.quantity_delta != 0 else line.weight_delta
+        if measure == 0:
+            continue
+        try:
+            cost = cost_reader.unit_cost(line.product_id, adjustment.branch_id)
+        except sqlite3.OperationalError:  # base sin el esquema de Costos/Precios
+            cost = None
+        if cost is None:
+            missing.append(line.product_id)
+            continue
+        total += Decimal(str(measure)) * Decimal(str(cost))
+    amount = abs(total).quantize(_CENT, rounding=ROUND_HALF_UP)
+    if not missing and amount == 0:
+        return None
+    fields = {"adjustment_id": adjustment.id, "currency_code": "MXN",
+              "direction": "INCREASE" if total > 0 else "DECREASE",
+              "reason": adjustment.reason.value}
+    if missing:
+        fields["missing_cost_product_ids"] = sorted(set(missing))
+    else:
+        fields["amount"] = str(amount)
+    return fields
+
+
+def _enqueue_finance_recognition(uow, adjustment, cost_reader, *, actor_user_id) -> None:
+    """Deja en el outbox la solicitud de asiento (``INVENTORY_ADJUSTMENT_REGISTERED``)
+    en la misma transacción que el posteo. Si faltó costo, el despachador la
+    vuelve a valuar antes de entregarla (``dispatch_inventory_outbox``)."""
+    fields = valuate_adjustment(adjustment, cost_reader)
+    if fields is None:
+        return  # sin impacto financiero (neto cero)
+    _enqueue(uow, InventoryEvents.INVENTORY_ADJUSTMENT_REGISTERED, adjustment,
+             operation_id=_finance_operation_id(adjustment.id),
+             actor_user_id=actor_user_id, extra=fields)
+
+
+def _enqueue(uow, event_name, adjustment, *, operation_id, actor_user_id, extra) -> None:
+    payload = build_event_payload(
+        event_name, operation_id=operation_id, entity_id=adjustment.id,
+        branch_id=adjustment.branch_id, warehouse_id=adjustment.warehouse_id,
+        user_id=actor_user_id, **extra)
+    payload["occurred_at"] = payload["timestamp"]
+    uow.outbox.enqueue(event_id=payload["event_id"], event_name=event_name,
+                       payload_json=json.dumps(payload), operation_id=operation_id)
 
 
 class CreateAdjustmentUseCase:
@@ -198,8 +278,10 @@ class ApproveAdjustmentUseCase:
 
 
 class PostAdjustmentUseCase:
-    def __init__(self, authorization: InventoryAuthorizationPolicy | None = None) -> None:
+    def __init__(self, authorization: InventoryAuthorizationPolicy | None = None, *,
+                 cost_reader_factory=None) -> None:
         self._auth = authorization or unwired(InventoryAuthorizationPolicy)
+        self._cost_reader_factory = cost_reader_factory or default_cost_reader
 
     def execute(self, connection, *, adjustment_id: str, operation_id: str,
                 actor_user_id: str,
@@ -242,6 +324,9 @@ class PostAdjustmentUseCase:
                     event_id=payload["event_id"],
                     event_name=InventoryEvents.INVENTORY_ADJUSTMENT_POSTED,
                     payload_json=json.dumps(payload), operation_id=operation_id)
+                _enqueue_finance_recognition(
+                    uow, adjustment, self._cost_reader_factory(connection),
+                    actor_user_id=actor_user_id)
         except InventoryDomainError as exc:
             return _fail(exc, operation_id)
         return InventoryResult.ok("Ajuste posteado", entity_id=adjustment_id,
@@ -268,8 +353,8 @@ class ReverseAdjustmentUseCase:
                 # Idempotencia por operation_id: si este reverso ya posteó sus
                 # movimientos (`{op}:in`/`{op}:out`), un reintento devuelve ok
                 # idempotente en vez de NOT_POSTED (el estado ya es REVERSED).
-                if (uow.ledger.find_by_operation_id(f"{operation_id}:in") is not None
-                        or uow.ledger.find_by_operation_id(f"{operation_id}:out")
+                if (uow.ledger.find_by_operation_id(derived_uuidv7(operation_id, "in")) is not None
+                        or uow.ledger.find_by_operation_id(derived_uuidv7(operation_id, "out"))
                         is not None):
                     return InventoryResult.ok("Ajuste ya reversado (idempotente)",
                                               entity_id=adjustment_id,
@@ -285,6 +370,14 @@ class ReverseAdjustmentUseCase:
                 uow.audit.record(entity_type="ADJUSTMENT", entity_id=adjustment.id,
                                  action="REVERSED", user_id=actor_user_id,
                                  operation_id=operation_id, reason=reason)
+                # SDLC-INV-001: si el ajuste pidió asiento, su reverso lo revierte.
+                if uow.outbox.exists_for_operation(
+                        InventoryEvents.INVENTORY_ADJUSTMENT_REGISTERED,
+                        _finance_operation_id(adjustment.id)):
+                    _enqueue(uow, InventoryEvents.INVENTORY_ADJUSTMENT_REVERSED, adjustment,
+                             operation_id=operation_id, actor_user_id=actor_user_id,
+                             extra={"adjustment_id": adjustment.id,
+                                    "reason": reason or "Reverso de ajuste"})
         except InventoryDomainError as exc:
             return _fail(exc, operation_id)
         return InventoryResult.ok("Ajuste reversado", entity_id=adjustment_id,

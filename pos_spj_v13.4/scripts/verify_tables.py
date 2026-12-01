@@ -12,18 +12,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-# PROD-22: el maestro de productos es `products` (la tabla legacy `productos`
-# se retira con la migración 325) y la existencia vive en `inventory_balances`.
-TABLAS_CRITICAS = [
-    "products", "clientes", "ventas", "detalle_ventas",
-    "sucursales", "usuarios", "empleados", "proveedores",
-    "categorias", "inventario",
-]
-
-_EQUIVALENCIAS = {
-    "inventario": {"inventario", "inventory_balances"},
-    "detalle_ventas": {"detalle_ventas", "venta_items", "sale_items"},
-}
+# La lista y el cálculo viven en backend (SDLC-CORE-008); el script sólo abre
+# el archivo y reporta.
+from backend.infrastructure.db.schema_coverage import (  # noqa: E402
+    TABLAS_CRITICAS,
+    critical_table_coverage,
+)
 
 
 def verificar_tablas(db_path: str) -> dict:
@@ -35,30 +29,12 @@ def verificar_tablas(db_path: str) -> dict:
     try:
         conn = sqlite3.connect(db_path)
         try:
-            cur = conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
-            existentes = {r[0] for r in cur.fetchall()}
+            return critical_table_coverage(conn)
         finally:
             conn.close()
     except Exception as e:
         return {"error": str(e), "cobertura_pct": 0, "faltantes": TABLAS_CRITICAS,
                 "total_criticas": len(TABLAS_CRITICAS), "existentes": []}
-
-    faltantes = []
-    for tabla in TABLAS_CRITICAS:
-        opciones = _EQUIVALENCIAS.get(tabla, {tabla})
-        if not (existentes & opciones):
-            faltantes.append(tabla)
-
-    total = len(TABLAS_CRITICAS)
-    presentes = total - len(faltantes)
-    cobertura = round(presentes / total * 100, 1) if total else 100.0
-
-    return {
-        "cobertura_pct": cobertura,
-        "faltantes": faltantes,
-        "total_criticas": total,
-        "existentes": sorted(existentes),
-    }
 
 
 def main() -> int:

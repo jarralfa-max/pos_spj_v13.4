@@ -35,6 +35,7 @@ from backend.domain.inventory.policies.segregation_of_duties_policy import (
 from backend.infrastructure.db.repositories.inventory.unit_of_work import (
     InventoryUnitOfWork,
 )
+from backend.shared.ids import derived_uuidv7
 
 
 def _emit(uow, event_name, count, *, operation_id, actor_user_id, **extra):
@@ -172,7 +173,7 @@ class ConfirmCountUseCase:
                 if count.has_variance:
                     count.mark_pending_approval()
                     _emit(uow, InventoryEvents.INVENTORY_COUNT_VARIANCE_DETECTED, count,
-                          operation_id=f"{operation_id}:var", actor_user_id=actor_user_id)
+                          operation_id=derived_uuidv7(operation_id, "var"), actor_user_id=actor_user_id)
                 uow.counts.save(count)
         except InventoryDomainError as exc:
             return _fail(exc, operation_id)

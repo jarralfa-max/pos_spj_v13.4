@@ -42,6 +42,16 @@ NON_CASH_INSTRUMENTS = frozenset({
 })
 
 
+#: No son dinero del cliente, pero SÍ pueden reconocerse como pasivo cuando quien
+#: los emite lo pide explícitamente. SDLC-LOY-001 (decisión del responsable
+#: 2026-11-19): el cupón promocional de VALOR FIJO crea pasivo al emitirse; el de
+#: porcentaje sigue sin reconocimiento inicial (no tiene importe que reconocer).
+LIABILITY_OVERRIDABLE = frozenset({
+    CommercialInstrumentType.LOYALTY_POINTS,
+    CommercialInstrumentType.PROMOTIONAL_COUPON,
+})
+
+
 class CommercialInstrumentPostingPolicy:
     def recognition_basis_for(
         self,
@@ -76,7 +86,7 @@ class CommercialInstrumentPostingPolicy:
                            override: RecognitionBasis) -> None:
         if (instrument_type in NON_CASH_INSTRUMENTS
                 and override is RecognitionBasis.LIABILITY
-                and instrument_type is not CommercialInstrumentType.LOYALTY_POINTS):
+                and instrument_type not in LIABILITY_OVERRIDABLE):
             raise FinanceDomainError(
                 f"{instrument_type.value} cannot be overridden to a cash-like LIABILITY basis; "
                 "promotional value is not customer money"

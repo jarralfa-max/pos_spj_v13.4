@@ -5,6 +5,16 @@ documentarse aquí antes del commit.
 
 ---
 
+## 411 — se retira la tabla legacy `whatsapp_numeros` (SDLC-WA-013) — 2026-11-21
+
+El registro vivo de números de WhatsApp pasa a `whatsapp_channel_numbers`, por decisión del responsable
+del 2026-11-20 («visto bueno a pasar los números»). Ya nadie lee `whatsapp_numeros`, que guardaba
+`meta_token`/`twilio_token` en claro, y el responsable confirmó que no hay datos de WA. La migración
+borra la tabla sólo si está vacía. Si tiene filas se detiene con un mensaje y no borra nada. Es
+idempotente. `m000` y `042` la siguen creando en una base nueva por historia; 411 la quita al final
+del arranque. Reversa: recrearla vacía con el DDL de `m000` y borrar la versión 411. Probada sólo
+sobre bases temporales (`tests/integration/test_migration_411_retire_whatsapp_numeros.py`).
+
 ## Alcance y roles reservados, sin migración (SDLC-ARQ-PERM-002/003/004) — 2026-11-05
 
 - **PERM-003:** `BranchScopeQueryService` resuelve con `AccessScopeResolver`, el mismo de la
@@ -3038,6 +3048,8 @@ lotes/movimientos_lote con `id` UUIDv7 (sin columna `uuid` ni randomblob);
   financial_event_log, cuentas_por_cobrar, accounts_payable/receivable,
   treasury_capital/ledger/gastos_fijos, pagos_cobros, treasury_movements,
   production_cost_ledger, growth_ledger, activos_depreciacion.
+  *Corrección 2026-11-18 (SDLC-ASSET-004):* `activos_depreciacion` ya no tiene
+  escritor vivo (se fue con el legacy de Activos); m000 ya no la crea y la 414 la retira.
 - El DDL vive en `backend/infrastructure/db/schema/finance_schema.py`; la
   migración es el único punto de ejecución.
 
@@ -5446,6 +5458,21 @@ Solo agrega; no renombra ni borra nada, y es idempotente.
 - Sólo agrega: el rol principal sigue en `usuarios.rol`, y ningún usuario cambia de permisos.
 - Detalle: `docs/architecture/enterprise_org/02_phase2_contextual_permissions.md`.
 
+### 356 — un intento de pago, un pago (2026-11-04, SDLC-ARQ-IDEM-001)
+
+- Problema: el POS generaba un `operation_id` nuevo por clic y `sale_payments` no lo guardaba;
+  un doble clic o un reintento registraba el pago dos veces y el cobro lo llevaba dos veces a
+  Caja y a Finanzas.
+- `sale_payments.operation_id` y `sale_payment_voids.operation_id` (el del pago anulado), ambos
+  nulos; índices únicos parciales `ux_sale_payments_operation_id` y
+  `ux_sale_payment_voids_operation_id` (`WHERE operation_id IS NOT NULL`).
+- Vía `create_sales_schema` (patrón 288/341), que ahora agrega columnas faltantes a tablas ya
+  existentes. Idempotente; sin Ventas canónicas no hace nada.
+- Datos: los pagos anteriores quedan con `NULL`; nada se reescribe ni se borra.
+- Reversa: quitar ambos índices y la columna en las dos tablas (SQLite >= 3.35) junto con revertir
+  el código del ítem.
+- Detalle: `docs/sdlc/items/SDLC-ARQ-IDEM-001/spec.md`.
+
 ### 358 — versión del turno de caja (2026-11-05, SDLC-ARQ-SHIFT-004)
 
 - `cash_shifts.version` (INTEGER, default 1): cada transición compara estado y versión y la
@@ -5731,3 +5758,155 @@ Solo agrega; no renombra ni borra nada, y es idempotente.
 Se agrega `backend/domain/payments` con `PaymentIntent`, catálogos de canal/método/propósito/estado y excepciones tipadas. La intención usa UUIDv7 opaco como `external_reference`, exige Decimal positivo, verifica coincidencia exacta de importe/moneda/referencia al aprobar y permite replay del mismo `provider_payment_id` sin repetir la transición. Se agregan pruebas unitarias de dominio.
 
 **Sin cambio de esquema y sin integración activa:** aún no se crean repositorios, tablas, adaptadores HTTP, endpoints webhook ni controles de POS/WhatsApp. La persistencia y el índice único de `provider_payment_id` deben llegar antes de procesar cobros reales. Ventas y Finanzas conservan sus rutas oficiales. Diseño completo en `docs/architecture/PAYMENTS_BOUNDED_CONTEXT.md`.
+
+### 419 — parámetros de BI gobernados y alertas analíticas persistidas (2026-11-18, SDLC-BI-002)
+
+- Sincroniza el catálogo gobernado con las definiciones `bi.*` (umbrales de merma, margen, caída de
+  ventas, CxC y compras; ventana de pronóstico; meta). Omisiones idénticas a las que vivían en memoria.
+- `analytical_alert_rules` (id UUIDv7 estable por tipo + métrica) y `analytical_alerts` (alerta y ciclo
+  de vida con actor y motivo; índices por fingerprint y por estado).
+- Sólo agrega. Idempotente. Probada sobre bases en memoria/temporales, no sobre una copia de la base real.
+- Reversa: borrar ambas tablas, las definiciones `bi.*` y la versión 419 de `schema_migrations`.
+- Corrección en su lugar (2026-11-27, integración ronda 2): `analytical_alert_rules.id` y
+  `analytical_alerts.id` pasan a `TEXT NOT NULL PRIMARY KEY` (`test_text_pk_not_null.py`). Se
+  corrigió la 419 misma y no con una migración nueva porque no estaba liberada: no existe en
+  `claude/erp-financial-bounded-context-uqxz6b` ni en `main` (sólo en `fix/lote-18` y en
+  `fix/integracion-ronda-2`), y no hay bases reales que la hayan corrido (fase de desarrollo).
+
+### 420 — esquema de RRHH y Proveedores sólo desde migraciones (2026-11-19, SDLC-CORE-003)
+
+- La UI (`build_hr_presenter`, `build_supplier_presenter`) dejó de ejecutar `create_hr_schema` /
+  `create_supplier_schema` al abrirse. Esta migración ejecuta esos mismos creadores idempotentes una
+  vez, para que una base existente quede con el esquema que antes completaba la vista.
+- Sólo agrega. Idempotente. Reversa: borrar la versión 420 de `schema_migrations`.
+
+### 396 — umbral de aprobación de mermas (2026-11-16, SDLC-LOSS-001)
+
+- Sólo sincroniza el catálogo gobernado: agrega `losses.approval.manager_threshold_pct` (PERCENT, 5 por omisión,
+  ámbitos global y sucursal). Sin tablas ni datos operativos nuevos.
+- Lo lee `LossApprovalService`: una línea por encima del % del stock del producto en el almacén exige
+  `MERMA.aprobar_sobre_limite`.
+- Probada con el motor sobre base temporal en memoria. **No** se probó sobre una copia de la base real.
+- Reversa: revertir el commit; la definición sobrante no afecta a nadie.
+
+### 397 — permisos de Mermas sembrados a los roles (2026-11-21, SDLC-LOSS-001)
+
+- Decisión del responsable 2026-11-20: «siembra los permisos de merma a los roles». Sólo `INSERT OR IGNORE`
+  en `rol_permisos` (modulo `MERMA`): `system_owner`/`admin` todo; `gerente` reportar/revisar/aprobar/
+  aprobar_sobre_limite/rechazar/inventario.aplicar/valorizar y páginas; `cajero`/`almacen` sólo reportar y enviar.
+- Roles ausentes se omiten (no se crean). No existe rol «supervisor».
+- Probada sobre base temporal en memoria (`tests/integration/losses/test_sdlc_loss001_permissions_seed.py`).
+- Reversa: borrar las filas `MERMA` sembradas por esta migración.
+
+### 400 — operaciones de Ventas ya aplicadas (2026-11-16, SDLC-ARQ-IDEM-002)
+
+- Problema: reintentar un cobro, devolución o reverso que sí se aplicó fallaba con "transición
+  inválida" y el cajero repetía la venta; una devolución repetida con cantidad pendiente se
+  registraba dos veces.
+- `sales_processed_operations` (`operation_id` único, tipo CHECKOUT/RETURN/REVERSE, venta, solicitud
+  y resultado), patrón de `cash_processed_operations` (175). El caso de uso la escribe en la misma
+  transacción que su efecto; la misma clave con otra venta u otros datos es `IDEMPOTENCY_CONFLICT`.
+- Vía `create_sales_schema` (patrón 356). Sólo agrega; idempotente; sin Ventas canónicas no hace nada.
+- Reversa: quitar la tabla junto con revertir el código del ítem.
+
+### 401 — devoluciones y ledger de caja sólo-agregar; un cobro de Caja por venta (2026-11-16, SDLC-ARQ-IDEM-003)
+
+- Problema: `SaleRepository.save` borraba y reinsertaba líneas, pagos, cupones, devoluciones y
+  facturas en cada guardado; nada impedía reescribir `sale_returns` ni `cash_ledger_entries`; el
+  reverso dejaba `payment_records` en CONFIRMED y nada impedía dos por venta.
+- Disparadores `trg_sale_returns_append_only_*` (vía `create_sales_schema`) y
+  `trg_cash_ledger_entries_append_only_*`: rechazan UPDATE y DELETE.
+- `ux_payment_records_sale` (único por `sale_id`). Con duplicados históricos no se tocan: el
+  índice protege desde el último y se avisa en el log (criterio de la 384).
+- Código: el repositorio guarda los hijos por diferencia (sólo sale lo que el agregado ya no
+  tiene; las devoluciones nunca); el reverso marca `payment_records` REVERSED, también en ventas
+  sin efectivo. El corte sigue contando CONFIRMED y REVERSED (como hasta hoy; decisión pendiente).
+- Sólo agrega; idempotente. Reversa: quitar los cuatro disparadores y el índice junto con revertir
+  el código del ítem.
+
+### 402 — se retira `cuentas_por_cobrar` (2026-11-16, SDLC-CRED-001)
+
+- Desde SDLC-CRED-001 nadie la lee ni la escribe: la exposición de crédito sale sólo de
+  `receivables`. Decisión del responsable 2026-11-16: «Sí, no contiene datos».
+- Seguro: si la tabla tiene filas la migración FALLA con mensaje claro y no toca nada.
+- Vacía: se quitan las vistas que la leen y la tabla (su índice `uq_cxc_venta_id` de la 115 y sus
+  disparadores se van con ella), con `legacy_alter_table=ON` (vistas rotas en bases reales,
+  criterio de la 292/293) y restaurando el valor previo. Idempotente.
+- Reversa: recrear la tabla con el DDL de `m000_base_schema.py` y el índice de la 115.
+
+### 407 — bloqueo de sesión por inactividad (2026-11-16, SDLC-ARQ-SESS-002)
+
+- Sincroniza el catálogo de parámetros gobernados: nace `security.session.idle_lock_minutes`
+  (entero, 30 por omisión, 1–480, ámbitos GLOBAL y WORKSTATION). Sin valor guardado rige 30.
+- Siembra `CONFIGURACION.sesion.editar` sólo a `system_owner` y `admin` (mismo criterio que la 357).
+- Sólo agrega filas. Idempotente. Probada sobre una base temporal (`make_db()`), nunca sobre un `.db` real.
+- Reversa: borrar las filas `CONFIGURACION`/`sesion.editar` de `rol_permisos`, la definición
+  `security.session.idle_lock_minutes` (y sus valores) y la versión 407 de `schema_migrations`.
+
+### 414 — retiro de las tablas legacy de activos (2026-11-18/20, SDLC-ASSET-004)
+
+- `activos`, `mantenimientos`, `assets`, `asset_maintenance`, `activos_depreciacion` y
+  `depreciacion_acumulada`: sin lector ni escritor, montos en REAL, compiten con
+  `fixed_assets` y el EAM.
+- Medición sobre una copia de la base real (2026-11-18): 0 filas en las seis.
+- Decisión del responsable (2026-11-20): «Sí, elimina todo lo que sea legacy».
+  - m000 ya no las crea (`_create_activos` y el bloque `activos_depreciacion` se borraron);
+    la 060 (`depreciacion_acumulada`) se borró del disco y del motor, con sus pruebas.
+  - La 414 borra las seis en bases existentes. Si alguna tiene filas, FALLA con la lista
+    (tabla y filas) y no borra ninguna: nunca se conservan en silencio.
+  - Sustituye la regla del 2026-11-18 (borrar las vacías y conservar las que tuvieran filas).
+- Guardias: `tests/architecture/test_assets_guardrails_are_not_vacuous.py` impide que el
+  código fuera de `migrations/` las use y que una migración o esquema las vuelva a crear.
+- `_cutover_spec_generated.py` aún las nombra; el corte UUID omite las tablas que no existen
+  y el archivo se regenera con su herramienta, no a mano.
+- Reversa: no hay; no tenían lector, escritor ni datos.
+
+### 415 — permisos granulares de Activos (2026-11-18, SDLC-ASSET-006)
+
+- Los 83 `ACTIVOS.*` eran otorgables (catálogo) pero no otorgados: 0 filas en `rol_permisos`.
+- Decisión del responsable (2026-11-02): «igual que Finanzas». Como la 333, siembra todos los
+  códigos sólo en `system_owner` y `admin`; no crea los roles de §82 ni abre el módulo a otros
+  roles (se decide en Configuración → Seguridad → Permisos).
+- Los códigos se leen de `backend/application/assets/permissions.py` al correr (no lista congelada).
+- Probada en memoria y sobre una copia de la base real: `admin` 83, `system_owner` 83, mismos
+  titulares que FINANZAS.
+- Reversa: `DELETE FROM rol_permisos WHERE upper(modulo)='ACTIVOS'` y borrar la versión 415.
+
+### 416 — roles de Activos de §82 (2026-11-21, SDLC-ASSET-006)
+
+- Decisión del responsable (2026-11-21): «Sigue el estándar de permisos, misma lógica que Finanzas».
+- Crea 11 roles de datos (`asset_viewer`, `asset_operator`, `asset_custodian`, `asset_technician`,
+  `asset_maintenance_supervisor`, `asset_manager`, `asset_physical_auditor`, `asset_disposal_approver`,
+  `asset_data_steward`, `asset_auditor`, `asset_administrator`) y siembra sus `ACTIVOS.*` (matriz
+  congelada en la migración; tabla en `docs/sdlc/lotes/lote-17.md`).
+- Un permiso de alcance por rol (`ver.propios`/`ver.sucursal`/`ver.empresa`); segregación de §84 entre
+  roles; el administrador lleva los 83, como `admin`.
+- Un rol con el mismo nombre se reutiliza. Idempotente.
+- Probada en memoria y sobre una copia de la base real (con 414 y 415 en la misma corrida).
+- Reversa: borrar los `rol_permisos` de esos roles, los roles sin usuarios y la versión 416.
+
+### 422 — PIN de entrega, ubicación del repartidor y configuración de Pedidos (2026-11-20, SDLC-ORD-007)
+
+- `delivery_jobs.delivery_pin_hash` (TEXT, nulo = la entrega no exige PIN). Se agrega con
+  `ALTER TABLE` en bases existentes; el esquema canónico ya la trae para bases nuevas.
+- `delivery_driver_locations`: id UUIDv7, repartidor, sucursal, `latitude`/`longitude` REAL (dato
+  geográfico, excepción de ORD-30), `accuracy_meters` INTEGER, captura, recepción y
+  `operation_id` UNIQUE (idempotencia de la cola offline). Retención: 30 días, purga al recibir.
+- `orders_delivery_settings`: clave/valor por sucursal, `UNIQUE(branch_id, setting_key)`. Hoy sólo
+  `delivery_pin_min_amount`; sin fila vale 500 (decisión del responsable 2026-11-02).
+- Probada dos veces (idempotente) sobre una copia de la base real en el directorio temporal:
+  `integrity_check` ok, sin violaciones de FK. La copia no tenía filas en `delivery_jobs`.
+- Reversa: revertir el commit. Sólo agrega; la columna nueva queda nula.
+
+### 423 — `DELIVERY.alertas.ver` para quien recibe las alertas de Pedidos (2026-11-22, SDLC-ORD-011)
+
+- Decisión del responsable (2026-11-21): la alerta de entrega fallida (y la del aviso al cliente
+  agotado) la recibe quien tenga `DELIVERY.alertas.ver` en la sucursal del pedido, no los textos de
+  rol `admin`/`gerente`.
+- El código ya era otorgable (catálogo derivado de `orders_delivery/permissions.py`), pero ningún
+  rol lo tenía. Se concede a `system_owner`, `admin` y `gerente`; una fila existente (también una
+  revocación `permitido=0`) se respeta. Sólo agrega, idempotente.
+- Los ajustes de avisos por sucursal no necesitan esquema: usan `orders_delivery_settings` (422).
+- Probada dos veces sobre una copia de la base real en el directorio temporal: antes ningún rol,
+  después `admin`, `gerente`, `system_owner`; `integrity_check` ok.
+- Reversa: revertir el commit y borrar las filas `DELIVERY`/`alertas.ver` de `rol_permisos`.

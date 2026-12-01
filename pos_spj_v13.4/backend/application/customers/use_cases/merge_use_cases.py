@@ -21,9 +21,13 @@ on the generic grant message).
 
 Data resolution touches only ``customers``' own child tables (contacts,
 addresses, accounts, tax profile) — never customer_privacy/customer_credit/
-crm tables directly (§45: "notifica bounded contexts... nunca modifica
-tablas externas directamente"). Those bounded contexts are expected to
-react to CUSTOMER_MERGE_EXECUTED on their own, in future work.
+loyalty/crm tables directly (§45: "nunca modifica tablas externas
+directamente"). SDLC-CRM-001: Crédito y Fidelidad se resuelven llamando, en la
+MISMA transacción, a los casos de uso de sus contextos (puertos inyectables
+``credit_merge``/``loyalty_merge``): antes esto escribía
+``customer_credit_profiles`` directo, cerraba un crédito con saldo y dejaba los
+puntos del fusionado huérfanos (``CUSTOMER_MERGE_EXECUTED`` va a un outbox que
+nadie drena). Si alguno se niega, la fusión no ocurre.
 """
 
 from __future__ import annotations
@@ -109,43 +113,58 @@ class ProposeCustomerMergeUseCase(_BaseUseCase):
                                  operation_id=operation_id)
 
 
-def _consolidate_credit(connection, merged_id: str, master_id: str) -> str:
-    """Auditoría CRM F06: el perfil de crédito no se queda colgado del id
-    fusionado. Si el superviviente no tiene, hereda el del fusionado; si ambos
-    tienen, se conserva el del superviviente y el otro se CIERRA (su deuda sigue
-    contando para el superviviente por el resolvedor de identidad). Misma
-    transacción que la fusión."""
-    exists = connection.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='customer_credit_profiles'"
-    ).fetchone()
-    if not exists:
-        return "sin crédito"
-    from backend.infrastructure.db.repositories.customer_credit.unit_of_work import (
-        CustomerCreditUnitOfWork,
+class _MergeRefused(Exception):
+    """Crédito o Fidelidad rechazó la fusión: revierte la transacción completa."""
+
+    def __init__(self, result: CustomerResult) -> None:
+        super().__init__(result.message)
+        self.result = result
+
+
+def _credit_merge_port():
+    from backend.application.customer_credit.use_cases.customer_merge_use_case import (
+        ConsolidateCreditOnCustomerMergeUseCase,
     )
-    profiles = CustomerCreditUnitOfWork(connection).profiles
-    merged_profile = profiles.get_by_customer_id(merged_id)
-    if merged_profile is None:
-        return "sin crédito"
-    if profiles.get_by_customer_id(master_id) is None:
-        connection.execute("UPDATE customer_credit_profiles SET customer_id=? WHERE id=?",
-                           (master_id, merged_profile.id))
-        return "perfil heredado del fusionado"
-    if merged_profile.status.value in ("AUTHORIZED", "SUSPENDED", "BLOCKED"):
-        merged_profile.close(f"Fusionado en {master_id}")
-        profiles.update(merged_profile)
-        return "perfil del fusionado cerrado; se conserva el del superviviente"
-    return (f"el fusionado tenía una solicitud de crédito {merged_profile.status.value}; "
-            "se conserva el perfil del superviviente")
+    return ConsolidateCreditOnCustomerMergeUseCase()
+
+
+def _loyalty_merge_port():
+    from backend.application.loyalty.use_cases.customer_merge_use_cases import (
+        TransferLoyaltyOnCustomerMergeUseCase,
+    )
+    return TransferLoyaltyOnCustomerMergeUseCase()
 
 
 class ExecuteCustomerMergeUseCase(_BaseUseCase):
-    def __init__(self, authorization: CustomerAuthorizationPolicy | None = None) -> None:
+    def __init__(self, authorization: CustomerAuthorizationPolicy | None = None, *,
+                 credit_merge=None, loyalty_merge=None) -> None:
         super().__init__(authorization)
         self._sod = CustomerSegregationOfDutiesPolicy()
+        self._credit_merge = credit_merge
+        self._loyalty_merge = loyalty_merge
+
+    @staticmethod
+    def _port_result(port, uow, merged_id: str, master_id: str, actor_user_id: str,
+                     operation_id: str):
+        result = port.execute(uow.connection, merged_customer_id=merged_id,
+                              master_customer_id=master_id, actor_user_id=actor_user_id,
+                              operation_id=operation_id)
+        if not result.success:
+            raise _MergeRefused(CustomerResult.fail(
+                result.message, result.error_code or "VALIDATION", operation_id=operation_id))
+        return result
 
     def execute(self, connection, *, actor_user_id: str, merge_record_id: str,
                 operation_id: str, reason: str) -> CustomerResult:
+        try:
+            return self._execute(connection, actor_user_id=actor_user_id,
+                                 merge_record_id=merge_record_id, operation_id=operation_id,
+                                 reason=reason)
+        except _MergeRefused as refused:
+            return refused.result
+
+    def _execute(self, connection, *, actor_user_id: str, merge_record_id: str,
+                 operation_id: str, reason: str) -> CustomerResult:
         with CustomerUnitOfWork(connection) as uow:
             record = uow.merge_records.get(merge_record_id)
             if record is None:
@@ -179,6 +198,18 @@ class ExecuteCustomerMergeUseCase(_BaseUseCase):
             except CustomerSegregationOfDutiesError as exc:
                 return CustomerResult.fail(str(exc), "SOD_VIOLATION", operation_id=operation_id)
 
+            # SDLC-CRM-001: Fidelidad y Crédito por los casos de uso de sus
+            # contextos, en esta misma transacción. Si alguno se niega, se lanza
+            # `_MergeRefused` para que la UoW revierta TODO (también lo que el otro
+            # ya hubiera escrito) y se devuelve su motivo.
+            loyalty = self._port_result(
+                self._loyalty_merge or _loyalty_merge_port(), uow, merged.id, master.id,
+                actor_user_id, operation_id)
+            credit = self._port_result(
+                self._credit_merge or _credit_merge_port(), uow, merged.id, master.id,
+                actor_user_id, operation_id)
+            credit_note = credit.message
+
             # Auditoría CRM F06: un solo contacto principal y un domicilio
             # predeterminado por tipo en el superviviente (antes quedaban dos y el
             # cliente salía dos veces en la búsqueda).
@@ -207,7 +238,6 @@ class ExecuteCustomerMergeUseCase(_BaseUseCase):
                 uow.tax_profiles.reassign_customer_id(merged.id, master.id)
             else:
                 kept_tax = uow.tax_profiles.get_for_customer(merged.id)
-            credit_note = _consolidate_credit(uow.connection, merged.id, master.id)
 
             merged.mark_merged(master.id)
             uow.customers.update(merged)
@@ -228,7 +258,8 @@ class ExecuteCustomerMergeUseCase(_BaseUseCase):
                     "merged_customer_id": merged.id,
                     "merged_tax_identifier_kept": kept_tax.tax_identifier if kept_tax else None}),
                 after_json=json.dumps({"master_customer_id": master.id,
-                                       "merge_record_id": record.id, "credit": credit_note}))
+                                       "merge_record_id": record.id, "credit": credit_note,
+                                       "loyalty": loyalty.message}))
             self._emit(uow, CustomerEvents.MERGE_EXECUTED, master.id, operation_id,
                       actor_user_id, merged_customer_id=merged.id, master_customer_id=master.id)
         return CustomerResult.ok("Fusión ejecutada", entity_id=record.id,

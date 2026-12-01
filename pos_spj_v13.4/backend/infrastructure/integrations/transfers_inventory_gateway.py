@@ -62,6 +62,20 @@ def resolve_branch_warehouse(connection, branch_id: str, purpose: str) -> str:
         "Inventario → Almacenes (venta para el origen, compra/recepción para el destino).")
 
 
+def default_receipt_warehouse(connection, branch_id: str) -> str:
+    """SDLC-TRF-003 (decisión 2026-11-02): en una sucursal con despiece (un único
+    almacén de PRODUCCIÓN activo) lo recibido entra directo a producción; si no,
+    el almacén de recepción de la sucursal."""
+    from backend.application.logistics.warehouse_directory import (
+        WarehouseDirectoryQueryService,
+    )
+    produccion = WarehouseDirectoryQueryService(connection).warehouses_for_purpose(
+        branch_id, "PRODUCTION")
+    if len(produccion) == 1:
+        return produccion[0]
+    return resolve_branch_warehouse(connection, branch_id, "PURCHASE")
+
+
 class _Base:
     def __init__(self, connection) -> None:
         self._conn = connection
@@ -78,10 +92,19 @@ class _Base:
         return branch, (transfer.origin_node.warehouse_id
                         or resolve_branch_warehouse(self._conn, branch, "SALES"))
 
-    def _destination(self, transfer):
+    def _destination(self, transfer, chosen: str | None = None):
         branch = transfer.destination_node.branch_id
-        return branch, (transfer.destination_node.warehouse_id
-                        or resolve_branch_warehouse(self._conn, branch, "PURCHASE"))
+        if transfer.destination_node.warehouse_id:
+            return branch, transfer.destination_node.warehouse_id
+        if chosen:
+            fila = self._conn.execute(
+                "SELECT 1 FROM warehouses WHERE id=? AND branch_id=? AND status='ACTIVE'",
+                (chosen, branch)).fetchone()
+            if fila is None:
+                raise TransferInventoryError(
+                    "El almacén elegido no es un almacén activo de la sucursal destino.")
+            return branch, chosen
+        return branch, default_receipt_warehouse(self._conn, branch)
 
     def _active_reservations(self, line_id: str):
         from backend.infrastructure.db.repositories.inventory.unit_of_work import (
@@ -200,7 +223,7 @@ class TransferReceiptAdapter(_Base):
         )
         from backend.domain.inventory.enums import InventoryStatus, MovementType
         transfer, receipt, actor = request.transfer, request.receipt, request.actor_id
-        branch, warehouse = self._destination(transfer)
+        branch, warehouse = self._destination(transfer, getattr(request, "warehouse_id", None))
         lineas_transfer = {line.id: line for line in transfer.lines}
         resolver = StockLocationResolver(self._conn)
         lineas = []
@@ -238,6 +261,7 @@ class TransferReceiptAdapter(_Base):
                 lineas.append(InventoryMovementLine.create(
                     product_id=line.product_id, quantity=resto, lot_id=observado.lot_id,
                     to_location_id=destino, to_status=estado, reason_code="TRANSFER"))
+            _repartir_peso(lineas, Decimal(str(observado.observed_weight or 0)), cantidad)
             self._post(InventoryMovement.create(
                 movement_type=MovementType.TRANSFER_RECEIPT, branch_id=branch,
                 warehouse_id=warehouse, source_module=SOURCE_MODULE,
@@ -245,6 +269,19 @@ class TransferReceiptAdapter(_Base):
                 operation_id=new_uuid(), created_by_user_id=actor, lines=lineas),
                 actor_id=actor, branch=branch, warehouse=warehouse)
             lineas = []
+
+
+def _repartir_peso(lineas, peso: Decimal, cantidad: Decimal) -> None:
+    """SDLC-TRF-001: el peso neto observado se reparte entre las líneas de lote
+    en proporción a su cantidad (la última absorbe el redondeo)."""
+    if peso <= 0 or not lineas or cantidad <= 0:
+        return
+    resto = peso
+    for i, linea in enumerate(lineas):
+        parte = resto if i == len(lineas) - 1 else (
+            peso * linea.quantity / cantidad).quantize(Decimal("0.001"))
+        object.__setattr__(linea, "weight", parte)
+        resto -= parte
 
 
 class TransferReturnNotWired:

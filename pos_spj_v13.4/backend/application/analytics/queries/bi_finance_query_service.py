@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import logging
 
+from backend.domain.analytics.exceptions import AnalyticsQueryError
+
 logger = logging.getLogger("spj.bi.finance")
 
 
@@ -20,7 +22,7 @@ class BiFinanceQueryService:
             return float(row[0]) if row and row[0] is not None else 0.0
         except Exception as e:
             logger.warning("BiFinanceQueryService: %s", e)
-            return 0.0
+            raise AnalyticsQueryError(f"Consulta de finanzas fallida: {e}") from e
 
     def accounts_receivable_total(self, f) -> float:
         """CxC: saldo pendiente de clientes (balance > 0)."""
@@ -67,4 +69,4 @@ class BiFinanceQueryService:
             return [{"nombre": r[0], "total": float(r[1] or 0)} for r in rows]
         except Exception as e:
             logger.warning("top_suppliers: %s", e)
-            return []
+            raise AnalyticsQueryError(f"Consulta de proveedores fallida: {e}") from e

@@ -10,10 +10,10 @@ se usa la fuente real del rol, `usuarios.rol` (lo que lee el inicio de sesión),
 la sucursal del usuario o sus sucursales asignadas (`usuarios_sucursales`).
 
 Deliberately does NOT reuse `pos_notifier.py`'s own `_ensure_notification_
-inbox()` — that helper's `CREATE TABLE IF NOT EXISTS` defines EXTRA columns
+inbox()` — that helper's create-if-missing DDL defines EXTRA columns
 (`dedupe_key`, `severity`) the canonical `m000_base_schema.py` table does
 NOT have; since the table already exists by the time either runs, that
-`CREATE TABLE IF NOT EXISTS` is a silent no-op and those columns never
+create-if-missing statement is a silent no-op and those columns never
 actually appear — a real latent bug in that (separate, WhatsApp-microservice-
 side) module, out of scope to fix here. This notifier only ever writes the
 columns the canonical schema actually defines.
@@ -45,21 +45,58 @@ class OrdersDeliveryInternalNotifier:
         raises."""
         try:
             employee_ids = self._resolve_employee_ids(roles=roles, branch_id=branch_id)
-            if not employee_ids:
-                return 0
-            payload = json.dumps(datos or {}, ensure_ascii=False, default=str)
-            now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-            written = 0
-            for employee_id in employee_ids:
-                self._conn.execute(
-                    "INSERT INTO notification_inbox"
-                    " (id, empleado_id, tipo, titulo, cuerpo, datos, sucursal_id, created_at)"
-                    " VALUES (?,?,?,?,?,?,?,?)",
-                    (new_uuid(), employee_id, tipo, titulo, cuerpo, payload, branch_id, now))
-                written += 1
-            return written
+            return self._write(employee_ids, branch_id=branch_id, tipo=tipo, titulo=titulo,
+                               cuerpo=cuerpo, datos=datos)
         except Exception:  # noqa: BLE001 - an alert failure must never fail the operation
             return 0
+
+    def notify_permission_holders(
+        self, *, permission: str, branch_id: str, tipo: str, titulo: str,
+        cuerpo: str, datos: dict | None = None,
+    ) -> int:
+        """SDLC-ORD-011 (decisión del responsable 2026-11-21): la alerta la recibe
+        quien tenga `permission` EN `branch_id`, resuelto por el mismo
+        `PermissionQueryService` que la sesión (rol con su ámbito, excepciones
+        por usuario y por sucursal; acceso total = comodín). Nunca lanza."""
+        try:
+            employee_ids = self._permission_holder_ids(permission=permission,
+                                                       branch_id=branch_id)
+            return self._write(employee_ids, branch_id=branch_id, tipo=tipo, titulo=titulo,
+                               cuerpo=cuerpo, datos=datos)
+        except Exception:  # noqa: BLE001 - an alert failure must never fail the operation
+            return 0
+
+    def _permission_holder_ids(self, *, permission: str, branch_id: str) -> list[str]:
+        from backend.application.security.permission_query_service import (
+            PermissionQueryService,
+        )
+        from backend.infrastructure.db.repositories.security.permission_repository import (
+            SqlitePermissionRepository,
+        )
+        from backend.security.permissions.codes import is_granted, normalize_permission
+
+        if not branch_id:
+            return []
+        service = PermissionQueryService(SqlitePermissionRepository(self._conn))
+        code = normalize_permission(permission)
+        rows = self._conn.execute(
+            "SELECT id FROM usuarios WHERE COALESCE(activo, 1) = 1").fetchall()
+        return [str(row[0]) for row in rows
+                if is_granted(service.permission_codes_for_user(str(row[0]), branch_id), code)]
+
+    def _write(self, employee_ids, *, branch_id: str, tipo: str, titulo: str, cuerpo: str,
+               datos: dict | None) -> int:
+        if not employee_ids:
+            return 0
+        payload = json.dumps(datos or {}, ensure_ascii=False, default=str)
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        for employee_id in employee_ids:
+            self._conn.execute(
+                "INSERT INTO notification_inbox"
+                " (id, empleado_id, tipo, titulo, cuerpo, datos, sucursal_id, created_at)"
+                " VALUES (?,?,?,?,?,?,?,?)",
+                (new_uuid(), employee_id, tipo, titulo, cuerpo, payload, branch_id, now))
+        return len(employee_ids)
 
     def _resolve_employee_ids(self, *, roles: tuple[str, ...], branch_id: str) -> list[str]:
         if not roles:

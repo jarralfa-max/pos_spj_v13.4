@@ -334,9 +334,17 @@ def test_el_cajero_no_se_autoriza_a_si_mismo(conn, venta_pollo):
     assert not r.success and r.error_code == "SEGREGATION_OF_DUTIES"
 
 
-def test_una_linea_con_precio_de_cliente_bajo_el_minimo_no_bloquea_otra(conn, catalogo):
-    """El precio de la lista de cliente ya bajo el mínimo es decisión de
-    Precios: sin descuento en ESA línea, no debe bloquear descontar otra."""
+def test_un_precio_de_cliente_bajo_el_minimo_exige_aprobacion_y_no_afecta_otra_linea(
+        conn, catalogo):
+    """Decisión del responsable 2026-11-27 (regla de SDLC-SALES-001): un precio
+    de lista de cliente por debajo del mínimo lo revisa y aprueba un rol de
+    rango mayor. Sin aprobación la línea no entra (`BELOW_MINIMUM`); con la de
+    un autorizador con `POS.precio.sobrescribir` (decisión 2026-11-16: el
+    gerente) entra al precio del cliente, y la otra línea sigue su curso.
+
+    Antes esta prueba afirmaba lo contrario («es decisión de Precios, no debe
+    bloquear»); la reemplaza la decisión del 2026-11-27.
+    """
     pollo = catalogo.producto("Pollo")
     _precio(conn, catalogo.lista, pollo, "100", minimo="95")
     res = catalogo.producto("Res")
@@ -345,6 +353,19 @@ def test_una_linea_con_precio_de_cliente_bajo_el_minimo_no_bloquea_otra(conn, ca
     _precio(conn, mayoreo, pollo, "80")
     cliente = new_uuid()
     PricingRepository(conn).assign_customer_list(cliente, mayoreo.id)
+    conn.commit()
+    # `usuarios` con su sucursal propia, como la tabla real: el verificador del
+    # autorizador resuelve el alcance del rol desde ella.
+    conn.execute("CREATE TABLE usuarios (id TEXT PRIMARY KEY, rol TEXT, sucursal_id TEXT)")
+    gerente = _seed_autorizador(conn, permisos=(("POS", "precio.sobrescribir"),))
+    conn.execute("UPDATE usuarios SET sucursal_id=? WHERE id=?", (SUCURSAL, gerente))
+    # Un rol distinto (el rol se resuelve por nombre): descuentos sí, precio no.
+    sin_rango, rol_cajero = new_uuid(), new_uuid()
+    conn.execute("INSERT INTO usuarios (id, rol, sucursal_id) VALUES (?, 'cajero', ?)",
+                 (sin_rango, SUCURSAL))
+    conn.execute("INSERT INTO roles (id, nombre) VALUES (?, 'cajero')", (rol_cajero,))
+    conn.execute("INSERT INTO rol_permisos (rol_id, modulo, accion, permitido)"
+                 " VALUES (?, 'POS', 'descuento.sobrescribir', 1)", (rol_cajero,))
     conn.commit()
 
     presenter = build_sales_pos_presenter(conn, session_context=_SesionPOS())
@@ -355,15 +376,37 @@ def test_una_linea_con_precio_de_cliente_bajo_el_minimo_no_bloquea_otra(conn, ca
         sale = uow.sales.get(venta)
         sale.assign_customer(cliente)
         uow.sales.save(sale)
-    for producto in (pollo, res):
-        assert presenter.add_line(sale_id=venta, product_id=producto, quantity=Decimal("1"),
-                                  unit_price=Decimal("1"), product_snapshot={}).success
+
+    def _agregar_pollo(**autorizacion):
+        return presenter.add_line(sale_id=venta, product_id=pollo, quantity=Decimal("1"),
+                                  unit_price=Decimal("1"), product_snapshot={},
+                                  **autorizacion)
+
+    # Sin aprobación: se bloquea y no entra nada.
+    sin_aprobar = _agregar_pollo()
+    assert not sin_aprobar.success and sin_aprobar.error_code == "BELOW_MINIMUM"
+    assert not presenter.get_sale(venta).lines
+    # Un autorizador sin `POS.precio.sobrescribir` tampoco basta.
+    rechazado = _agregar_pollo(authorizer_user_id=sin_rango, reason="cliente mayorista")
+    assert not rechazado.success
+    assert not presenter.get_sale(venta).lines
+
+    # La otra línea no se ve afectada por el bloqueo.
+    assert presenter.add_line(sale_id=venta, product_id=res, quantity=Decimal("1"),
+                              unit_price=Decimal("1"), product_snapshot={}).success
+
+    # Con la aprobación del gerente entra al precio del cliente, con rastro.
+    aprobado = _agregar_pollo(authorizer_user_id=gerente, reason="cliente mayorista")
+    assert aprobado.success, aprobado.message
     lineas = {l.product_id: l for l in presenter.get_sale(venta).lines}
     assert lineas[pollo].unit_price == Decimal("80")
+    assert lineas[pollo].product_snapshot["price_authorized_by"] == gerente
+    assert Decimal(lineas[pollo].product_snapshot["below_minimum"]) == Decimal("95")
+    assert lineas[res].unit_price == Decimal("200")
 
+    # Y descontar la otra línea (sobre su mínimo) sigue sin exigir nada.
     r = presenter.apply_line_discount(sale_id=venta, line_id=lineas[res].id,
                                       discount_amount=Decimal("20"))
-
     assert r.success, r.message
 
 

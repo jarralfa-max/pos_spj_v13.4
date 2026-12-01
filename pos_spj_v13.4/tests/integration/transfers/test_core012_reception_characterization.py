@@ -75,8 +75,9 @@ class _Espia:
 
 
 def test_the_screen_path_drops_weight_pieces_lot_and_temperature(mundo):
-    """CARACTERIZACIÓN — CAMBIA: SDLC-TRF-001 (defecto conocido). Aunque la pantalla
-    mandara esos datos, `receive` sólo arma renglón, cantidad y aceptado."""
+    """CAMBIADA por SDLC-TRF-001: `receive` ya pasa peso, piezas, lote,
+    temperatura y caducidad al comando. Como el origen no pesó este renglón, la
+    recepción con peso de destino se rechaza (decisión 2026-11-20)."""
     conn, origen, destino, pollo = mundo
     ciclo, tid, envio, linea = _en_transito(conn, origen, destino, pollo)
     espia = _Espia(ciclo._uc["receive"])
@@ -87,13 +88,13 @@ def test_the_screen_path_drops_weight_pieces_lot_and_temperature(mundo):
         "pieces": "6", "lot_id": "L-CAPTURADO", "temperature": "3.5",
         "expires_on": "2099-01-01"}])
 
-    assert ok, mensaje
+    assert ok is False and "origen" in mensaje
     (renglon,) = espia.comandos[0].lines
     assert renglon.observed_quantity == Decimal("12") and renglon.accepted is True
-    assert Decimal(str(renglon.observed_weight)) == 0
-    assert Decimal(str(renglon.observed_pieces)) == 0
-    assert renglon.lot_id is None and renglon.temperature is None
-    assert renglon.expires_on is None
+    assert Decimal(str(renglon.observed_weight)) == Decimal("11.8")
+    assert Decimal(str(renglon.observed_pieces)) == Decimal("6")
+    assert renglon.lot_id == "L-CAPTURADO" and renglon.temperature == Decimal("3.5")
+    assert renglon.expires_on == "2099-01-01"
 
 
 def test_an_accepted_receipt_posts_exactly_one_entry(mundo):
@@ -125,8 +126,8 @@ def test_receiving_a_second_time_posts_no_second_entry(mundo):
 
 
 def test_a_receipt_without_a_destination_warehouse_never_reaches_direct_transformation(mundo):
-    """CARACTERIZACIÓN — CAMBIA: SDLC-TRF-003 (defecto conocido). Sin almacén destino,
-    entra al almacén de compras; el despiece sólo lista almacenes de producción."""
+    """CAMBIADA por SDLC-TRF-003: sin almacén destino, en una sucursal con almacén
+    de producción, lo recibido entra directo a producción y el despiece lo ve."""
     conn, origen, destino, pollo = mundo
     produccion = new_uuid()
     conn.execute(
@@ -148,5 +149,5 @@ def test_a_receipt_without_a_destination_warehouse_never_reaches_direct_transfor
     almacenes = {fila[0] for fila in conn.execute(
         "SELECT warehouse_id FROM inventory_balances WHERE product_id=? AND branch_id=?",
         (pollo, destino.branch))}
-    assert almacenes == {destino.warehouse}
-    assert DirectTransformationQueryService(conn).lots(destino.branch) == []
+    assert almacenes == {produccion}
+    assert len(DirectTransformationQueryService(conn).lots(destino.branch)) == 1

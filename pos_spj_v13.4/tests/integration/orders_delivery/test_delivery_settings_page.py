@@ -193,3 +193,54 @@ def test_the_dialog_refuses_incomplete_data(app, campo, texto):
     getattr(dialogo, campo).setText(texto)
 
     assert dialogo._is_valid() is False
+
+
+def test_pin_threshold_is_edited_from_pedidos_settings(app, conn):
+    """SDLC-ORD-007: el monto que exige PIN se configura aquí, no en Configuración."""
+    pagina = _pagina(conn, _politica(P.SETTINGS_MANAGE))
+    assert pagina.pin_threshold_input.text() == "500.00"
+    assert pagina.pin_threshold_button.isEnabled()
+    pagina.pin_threshold_input.setText("750")
+    pagina._save_pin_threshold()
+    assert pagina.pin_threshold_input.text() == "750.00"
+    assert _pagina(conn, _politica()).pin_threshold_input.text() == "750.00"
+
+
+def test_pin_threshold_is_read_only_without_permission(app, conn):
+    pagina = _pagina(conn, _politica())
+    assert not pagina.pin_threshold_input.isEnabled()
+    assert not pagina.pin_threshold_button.isEnabled()
+
+
+def test_branch_notices_are_edited_from_pedidos_settings(app, conn):
+    """SDLC-ORD-011: avisos por sucursal en Pedidos → Configuración."""
+    from backend.application.orders_delivery.queries.delivery_settings_query_service import (
+        DeliverySettingsQueryService,
+    )
+    from backend.domain.orders_delivery.events import DeliveryEvents
+    from backend.domain.orders_delivery.policies.notification_policy import (
+        DELIVERY_FAILED_ALERT_TYPE,
+    )
+
+    pagina = _pagina(conn, _politica(P.NOTIFICATIONS_MANAGE))
+    casilla, texto = pagina.customer_notice_inputs[DeliveryEvents.DISPATCHED]
+    assert casilla.isChecked() and casilla.isEnabled()
+    assert "va en camino" in texto.placeholderText()
+    casilla.setChecked(False)
+    pagina.customer_notice_inputs[DeliveryEvents.COMPLETED][1].setText(
+        "Listo {order_number}")
+    pagina.alert_inputs[DELIVERY_FAILED_ALERT_TYPE].setChecked(False)
+    pagina._save_notifications()
+
+    ajustes = DeliverySettingsQueryService(conn).notification_settings(SUCURSAL)
+    assert not ajustes.customer_enabled(DeliveryEvents.DISPATCHED)
+    assert ajustes.customer_template(DeliveryEvents.COMPLETED) == "Listo {order_number}"
+    assert not ajustes.alert_enabled(DELIVERY_FAILED_ALERT_TYPE)
+    recargada = _pagina(conn, _politica())
+    assert not recargada.customer_notice_inputs[DeliveryEvents.DISPATCHED][0].isChecked()
+
+
+def test_branch_notices_are_read_only_without_permission(app, conn):
+    pagina = _pagina(conn, _politica(P.SETTINGS_MANAGE))
+    assert not pagina.save_notifications_button.isEnabled()
+    assert all(not c.isEnabled() for c, _ in pagina.customer_notice_inputs.values())

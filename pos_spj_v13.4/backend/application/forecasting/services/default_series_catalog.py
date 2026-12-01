@@ -15,11 +15,15 @@ from backend.domain.analytics.enums import TimeGrain
 from backend.domain.forecasting.value_objects.time_series import TimeSeriesDefinition
 
 DAILY_SALES_BY_PRODUCT_KEY = "daily_sales_by_product"
+#: SDLC-BI-003: el ingreso diario (pesos), la serie del pronóstico del tablero
+#: ejecutivo. Antes el tablero tenía su propio promedio móvil.
+DAILY_REVENUE_KEY = "daily_revenue"
 
 
 def build_default_series_catalog() -> TimeSeriesRegistry:
     registry = TimeSeriesRegistry()
     registry.register(_DAILY_SALES_BY_PRODUCT)
+    registry.register(_DAILY_REVENUE)
     return registry
 
 
@@ -34,5 +38,18 @@ _DAILY_SALES_BY_PRODUCT = TimeSeriesDefinition(
     dimension_keys=("product", "branch"),
     time_grain=TimeGrain.DAILY,
     value_unit="unidades",
+    minimum_history_days=14,
+)
+
+_DAILY_REVENUE = TimeSeriesDefinition(
+    key=DAILY_REVENUE_KEY,
+    name="Ingreso diario",
+    description=(
+        "Total vendido por día (ventas completadas), opcionalmente filtrado por "
+        "sucursal. Misma fuente que BiSalesQueryService."
+    ),
+    dimension_keys=("branch",),
+    time_grain=TimeGrain.DAILY,
+    value_unit="MXN",
     minimum_history_days=14,
 )

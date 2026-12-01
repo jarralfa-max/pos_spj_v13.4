@@ -82,7 +82,9 @@ class SaveUserCommand(BaseCommand):
     role_id: str = ""
     employee_id: str = ""
     active: bool = True
-    password_hash: str = ""
+    #: En claro (SDLC-SEC-001): el caso de uso aplica la política y hashea.
+    #: Vacío al editar = no cambiar la contraseña.
+    password: str = field(default="", repr=False)
 
     def validate_context(self) -> None:
         super().validate_context()

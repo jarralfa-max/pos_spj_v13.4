@@ -19,7 +19,6 @@ un contenedor de dependencias completo.
 """
 from __future__ import annotations
 
-import importlib
 import os
 import sqlite3
 from pathlib import Path
@@ -49,6 +48,9 @@ from frontend.desktop.modules.losses.pages import (  # noqa: E402
     LossRegistrationPage,
     RootCausePage,
 )
+from frontend.desktop.modules.losses.pages.loss_approval_page import (  # noqa: E402
+    LossApprovalPage,
+)
 from frontend.desktop.modules.losses.pages.yield_monitoring_page import (  # noqa: E402
     YieldMonitoringPage,
 )
@@ -69,19 +71,21 @@ from frontend.desktop.shell.routing.route_registry import RouteRegistry  # noqa:
 from frontend.desktop.shell.routing.view_factory_registry import ViewFactoryRegistry  # noqa: E402
 
 
-# Las 4 rutas con página real hoy; las otras 12 siguen siendo placeholder
+# Las rutas con página real hoy; las otras 10 siguen siendo placeholder
 # legítimo — este módulo NO sale de `_PLACEHOLDER_BACKED` por esta prueba.
+# SDLC-LOSS-001 convirtió `losses_pending` en la bandeja real de aprobación.
 REAL_PAGES = {
     "losses_registration": LossRegistrationPage,
     "losses_investigations": RootCausePage,
     "losses_overview": LossAnalyticsPage,
     "losses_analysis": LossAnalyticsPage,
     "losses_yields": YieldMonitoringPage,
+    "losses_pending": LossApprovalPage,
 }
 
-# Sólo "Pendientes" visible: su página es placeholder y no dispara consultas
-# al construirse. `LossesView.__init__` abre la primera entrada visible del
-# sidebar, y abrir la de analítica ahí levantaría un QMessageBox modal.
+# Sólo "Pendientes" visible. `LossesView.__init__` abre la primera entrada
+# visible del sidebar; desde SDLC-LOSS-001 esa página consulta la base al
+# abrirse, por eso la base de prueba está migrada entera (ver `conn`).
 SIDEBAR_PERMISSIONS = frozenset({LossPermissions.VIEW, LossPermissions.PENDING_VIEW})
 
 
@@ -108,16 +112,35 @@ def app():
     yield application
 
 
-@pytest.fixture
-def conn():
+@pytest.fixture(scope="module")
+def _migrated_template():
+    """Base migrada ENTERA por el motor oficial, una vez por módulo.
+
+    Antes sólo corría la 174 de Mermas: bastaba mientras «Pendientes» era
+    placeholder. Desde SDLC-LOSS-001 la bandeja lee productos e inventario, y
+    sobre una base sin esquema abría un aviso «no such table: products».
+    Mismo camino que `tests/integration/losses/test_every_losses_page_opens.py`.
+    """
+    import migrations.m000_base_schema as base
+    from migrations import engine as migrator
+
     c = sqlite3.connect(":memory:")
+    base.up(c)
+    c.commit()
+    migrator.up(c)
+    c.commit()
+    yield c
+    c.close()
+
+
+@pytest.fixture
+def conn(_migrated_template):
+    c = sqlite3.connect(":memory:")
+    _migrated_template.backup(c)
     c.row_factory = sqlite3.Row
     c.execute("PRAGMA foreign_keys = ON")
-    importlib.import_module(
-        "migrations.standalone.174_losses_bounded_context_schema"
-    ).run(c)
-    c.commit()
-    return c
+    yield c
+    c.close()
 
 
 def _called_names(path: Path) -> list[str]:
@@ -235,15 +258,16 @@ def test_the_four_real_pages_are_reachable_not_placeholders(app, conn):
 
 
 def test_the_remaining_routes_are_still_honest_placeholders(app, conn):
-    """No se declara más avance del real: 11 de 16 siguen sin página.
+    """No se declara más avance del real: 10 de 16 siguen sin página.
 
-    Eran 12 hasta que `losses_yields` dejó de serlo. El número se actualiza a
+    Eran 12 hasta que `losses_yields` dejó de serlo, y 11 hasta que
+    `losses_pending` (SDLC-LOSS-001) también. El número se actualiza a
     mano A PROPÓSITO: derivarlo de `REAL_PAGES` haría que esta prueba pasara
     siempre y dejara de decir cuánto falta, que es lo único que aporta.
     """
     page_builder = build_losses_wiring(conn, _FakeSession()).page_builder
     pending = [entry.page_id for entry in LOSSES_NAV if entry.page_id not in REAL_PAGES]
-    assert len(pending) == 11
+    assert len(pending) == 10
     for page_id in pending:
         assert isinstance(page_builder(page_id), LossesPlaceholderPage), page_id
 

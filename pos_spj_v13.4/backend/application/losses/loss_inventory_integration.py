@@ -89,10 +89,24 @@ class LossInventoryIntegrationService:
         if not self._repository.has_posting_request(case["id"]):
             raise LossInvariantError("El posteo requiere una solicitud previa")
         classification = LossClassificationCode(case["classification"])
-        available_location = self._repository.get_available_location(case["warehouse_id"])
-        if not available_location:
+        # SDLC-INV-003: la ubicación sale de la regla única de Inventario.
+        resolve = getattr(self._repository, "resolve_location", None)
+        available_location = (None if resolve is not None
+                              else self._repository.get_available_location(case["warehouse_id"]))
+        if resolve is None and not available_location:
             raise LossInvariantError(
                 "El almacén no tiene una ubicación técnica AVAILABLE configurada")
+
+        def _location(row):
+            if row.get("location_id"):
+                return row["location_id"]
+            if resolve is None:
+                return available_location
+            try:
+                return resolve(product_id=row["product_id"], branch_id=case["branch_id"],
+                               warehouse_id=case["warehouse_id"], lot_id=row["lot_id"])
+            except Exception as exc:  # almacén sin ubicación configurada
+                raise LossInvariantError(str(exc)) from exc
         movement = InventoryMovement.create(
             movement_type=_MOVEMENT_TYPE.get(classification, MovementType.WASTE),
             branch_id=case["branch_id"], warehouse_id=case["warehouse_id"],
@@ -102,7 +116,7 @@ class LossInventoryIntegrationService:
             lines=[InventoryMovementLine.create(
                 product_id=row["product_id"], lot_id=row["lot_id"],
                 quantity=row["quantity"], weight=row["weight"], unit=row["unit"],
-                from_location_id=row.get("location_id") or available_location,
+                from_location_id=_location(row),
                 from_status=InventoryStatus.AVAILABLE,
                 reason_code=classification.value,
             ) for row in self._repository.get_lines(case["id"])])
@@ -129,6 +143,10 @@ class LossInventoryIntegrationService:
         case = self._case(command, expected=LossStatus.INVENTORY_POSTED)
         if not case["inventory_movement_id"]:
             raise LossInvariantError("El expediente no tiene movimiento para reversar")
+        latest = (self._repository.latest_valuation(case["id"])
+                  if hasattr(self._repository, "latest_valuation") else None)
+        valuation = ({"valuation_id": latest[0], "net_loss_value": latest[1]}
+                     if latest else {})
         with self._repository.transaction():
             result = self._inventory.reverse(
                 movement_id=case["inventory_movement_id"], operation_id=command.operation_id,
@@ -138,7 +156,8 @@ class LossInventoryIntegrationService:
             event = self._event(
                 LossEvents.LOSS_INVENTORY_REVERSED, command, case,
                 inventory_movement_id=case["inventory_movement_id"],
-                reversal_movement_id=result.entity_id, reason=command.reason.strip())
+                reversal_movement_id=result.entity_id, reason=command.reason.strip(),
+                **valuation)
             self._repository.record_reversed(
                 case["id"], command.operation_id, result.entity_id, event)
         return LossInventoryResult(case["id"], LossStatus.REVERSED, result.entity_id)

@@ -132,7 +132,8 @@ def _columnas_del_carril(tabla: str) -> set[str]:
 def test_every_postgres_migration_file_is_registered():
     """Un archivo `migrations/pg/p*.py` fuera de `PG_MIGRATIONS` nunca corre:
     así el repositorio consultó columnas de p006 que ningún central tenía."""
-    carpeta = Path(engine.__file__).resolve().parent / "pg"
+    import migrations  # el motor vive en backend/ (SDLC-CORE-008); las pg/ siguen aquí
+    carpeta = Path(migrations.__file__).resolve().parent / "pg"
     en_disco = {f"migrations.pg.{a.stem}" for a in carpeta.glob("p[0-9]*.py")}
     assert en_disco - {m.module for m in engine.PG_MIGRATIONS} == set()
 

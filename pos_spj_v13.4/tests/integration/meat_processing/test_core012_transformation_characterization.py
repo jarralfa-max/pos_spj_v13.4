@@ -68,19 +68,20 @@ def _por_piezas(p: Planta, cantidad: str):
 
 
 def test_pieces_are_reported_as_kilograms(conn):
-    """CARACTERIZACIÓN — CAMBIA: SDLC-PROC-002 (defecto conocido). El saldo en piezas
-    se suma tal cual y se presenta como `available_kg`."""
+    """CAMBIADA por SDLC-PROC-002: el saldo en piezas ya NO se presenta como kg.
+    Sin peso neto el lote queda bloqueado pidiendo pesaje."""
     p = Planta(conn)
     _pollo_pza, lote = _por_piezas(p, "30")
 
     (fila,) = DirectTransformationQueryService(conn).lots(p.branch)
 
     assert fila.lot_id == lote
-    assert fila.available_kg == Decimal("30.000")
+    assert fila.available_kg == Decimal("0") and fila.available_pieces == Decimal("30")
+    assert not fila.eligible
 
 
 def test_reserved_quantity_is_subtracted_from_what_can_be_transformed(conn):
-    """CARACTERIZACIÓN — CAMBIA: SDLC-PROC-002 sólo en la aritmética (hoy REAL)."""
+    """CARACTERIZACIÓN — la conserva SDLC-PROC-002 (ahora con Decimal, sin REAL)."""
     p = Planta(conn)
     pollo, _pechuga, _pierna, _merma, lote = _pollo(p, kg="10.5")
     conn.execute("UPDATE inventory_balances SET reserved_quantity='0.25' WHERE product_id=?",

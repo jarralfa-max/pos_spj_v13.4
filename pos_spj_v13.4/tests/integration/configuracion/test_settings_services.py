@@ -254,7 +254,7 @@ def test_save_user_use_case_runs_end_to_end_and_audits(conn, audit, branch_id):
     command = SaveUserCommand(
         operation_id=new_uuid(), branch_id=branch_id, user_name="admin",
         user_id="", username="hugo", full_name="Hugo", email="h@spj.mx",
-        role="cajero", active=True, employee_id=None, password_hash="h",
+        role="cajero", active=True, employee_id=None, password="Cajero-Seguro-26!",
     )
     result = SaveUserUseCase(service).execute(command)
 

@@ -25,21 +25,21 @@ def qapp():
 
 @pytest.fixture
 def conn():
+    """Base migrada ENTERA por el motor oficial, no tablas hechas a mano.
+
+    Desde SDLC-BI-002 una consulta de BI que falla lanza `AnalyticsQueryError`
+    en vez de devolver `[]` (contrato: un error no es un cero). La base mínima
+    de antes no tenía `product_categories` ni `forma_pago` y sólo «abría»
+    porque los fallos se tragaban.
+    """
+    import migrations.m000_base_schema as base
+    from migrations import engine as migrator
+
     connection = sqlite3.connect(":memory:")
-    connection.execute(
-        "CREATE TABLE ventas (id TEXT PRIMARY KEY, estado TEXT, fecha TEXT, sucursal_id TEXT)")
-    connection.execute(
-        "CREATE TABLE detalles_venta (id TEXT PRIMARY KEY, venta_id TEXT, producto_id TEXT, "
-        "cantidad REAL, precio_unitario REAL)")
-    connection.execute(
-        "CREATE TABLE products (id TEXT PRIMARY KEY, code TEXT, name TEXT, short_name TEXT, "
-        "product_type TEXT, base_unit_id TEXT, species_id TEXT, catch_weight_enabled INTEGER, "
-        "lot_controlled INTEGER, inventory_managed INTEGER, sellable INTEGER, "
-        "purchasable INTEGER, producible INTEGER, internal_only INTEGER, "
-        "lifecycle_status TEXT)")
-    connection.execute("CREATE TABLE sucursales (id TEXT PRIMARY KEY, nombre TEXT, activa INTEGER)")
-    connection.execute(
-        "CREATE TABLE product_cost (product_id TEXT, branch_id TEXT, average_cost REAL)")
+    base.up(connection)
+    connection.commit()
+    migrator.up(connection)
+    connection.commit()
     yield connection
     connection.close()
 

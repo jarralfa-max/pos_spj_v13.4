@@ -40,6 +40,7 @@ from backend.domain.inventory.policies.segregation_of_duties_policy import (
 from backend.infrastructure.db.repositories.inventory.unit_of_work import (
     InventoryUnitOfWork,
 )
+from backend.shared.ids import derived_uuidv7
 
 
 def _fail(exc, operation_id):
@@ -72,8 +73,18 @@ def _emit(uow, event_name, q, *, operation_id, actor_user_id):
                        payload_json=json.dumps(payload), operation_id=operation_id)
 
 
+def _resolved(uow, q) -> str:
+    """Ubicación de la cuarentena (cuarentenas viejas sin ubicación: la regla única)."""
+    from backend.application.inventory.queries.stock_location_resolver import (
+        StockLocationResolver,
+    )
+    return StockLocationResolver(uow.connection).resolve(
+        product_id=q.product_id, branch_id=q.branch_id, warehouse_id=q.warehouse_id,
+        location_id=q.location_id, lot_id=q.lot_id)
+
+
 def _status_transfer(uow, q, *, mtype, from_status, to_status, base_op, actor_user_id):
-    loc = q.location_id or q.warehouse_id
+    loc = _resolved(uow, q)
     line = InventoryMovementLine.create(
         product_id=q.product_id, quantity=q.quantity, weight=q.weight, lot_id=q.lot_id,
         from_location_id=loc, to_location_id=loc, from_status=from_status,
@@ -105,6 +116,14 @@ class QuarantineStockUseCase:
         if denied is not None:
             return denied
         try:
+            # SDLC-INV-003: la cuarentena es un ESTADO en la ubicación real; sin
+            # ubicación explícita la decide la regla única y queda guardada.
+            from backend.application.inventory.queries.stock_location_resolver import (
+                StockLocationResolver,
+            )
+            location_id = StockLocationResolver(connection).resolve(
+                product_id=product_id, branch_id=branch_id, warehouse_id=warehouse_id,
+                location_id=location_id, lot_id=lot_id)
             q = InventoryQuarantine.create(
                 product_id=product_id, branch_id=branch_id, warehouse_id=warehouse_id,
                 reason=reason, quantity=quantity, weight=weight, location_id=location_id,
@@ -113,7 +132,7 @@ class QuarantineStockUseCase:
                 _status_transfer(uow, q, mtype=MovementType.QUARANTINE_ENTRY,
                                  from_status=InventoryStatus.AVAILABLE,
                                  to_status=InventoryStatus.QUARANTINED,
-                                 base_op=f"{operation_id}:enter", actor_user_id=actor_user_id)
+                                 base_op=derived_uuidv7(operation_id, "enter"), actor_user_id=actor_user_id)
                 uow.quarantines.save(q)
                 uow.audit.record(entity_type="QUARANTINE", entity_id=q.id, action="OPENED",
                                  user_id=actor_user_id, operation_id=operation_id,
@@ -158,7 +177,7 @@ class ReleaseQuarantineUseCase:
                 _status_transfer(uow, q, mtype=MovementType.QUARANTINE_RELEASE,
                                  from_status=InventoryStatus.QUARANTINED,
                                  to_status=InventoryStatus.AVAILABLE,
-                                 base_op=f"{operation_id}:release", actor_user_id=actor_user_id)
+                                 base_op=derived_uuidv7(operation_id, "release"), actor_user_id=actor_user_id)
                 q.release(user_id=actor_user_id)
                 uow.quarantines.save(q)
                 _emit(uow, InventoryEvents.INVENTORY_QUARANTINE_RELEASED, q,
@@ -192,7 +211,7 @@ class DisposeQuarantineUseCase:
                 denied = _scope_fail(context, q.branch_id, q.warehouse_id, operation_id)
                 if denied is not None:
                     return denied
-                loc = q.location_id or q.warehouse_id
+                loc = _resolved(uow, q)
                 line = InventoryMovementLine.create(
                     product_id=q.product_id, quantity=q.quantity, weight=q.weight,
                     lot_id=q.lot_id, from_location_id=loc,
@@ -201,7 +220,7 @@ class DisposeQuarantineUseCase:
                     movement_type=MovementType.EXPIRY_DISPOSAL, branch_id=q.branch_id,
                     warehouse_id=q.warehouse_id, source_module="inventory",
                     source_document_type="QUARANTINE_DISPOSAL", source_document_id=q.id,
-                    operation_id=f"{operation_id}:dispose", created_by_user_id=actor_user_id,
+                    operation_id=derived_uuidv7(operation_id, "dispose"), created_by_user_id=actor_user_id,
                     lines=[line])
                 post_movement(uow, movement, actor_user_id=actor_user_id)
                 q.dispose(user_id=actor_user_id)

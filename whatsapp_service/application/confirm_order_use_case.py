@@ -12,8 +12,8 @@ logger = logging.getLogger("wa.confirm_order")
 @dataclass
 class ConfirmWhatsAppOrderCommand:
     phone: str
-    cliente_id: int
-    sucursal_id: int
+    cliente_id: str
+    sucursal_id: str
     tipo_entrega: str
     direccion: str
     items: List[Dict]
@@ -22,7 +22,7 @@ class ConfirmWhatsAppOrderCommand:
 
 @dataclass
 class ConfirmWhatsAppOrderResult:
-    venta_id: int
+    venta_id: str
     folio: str
     total: Decimal
     anticipo_requerido: bool
@@ -58,7 +58,7 @@ class ConfirmWhatsAppOrderUseCase:
             direccion=cmd.direccion,
         )
 
-        venta_id = int(order["venta_id"])
+        venta_id = str(order["venta_id"])  # SDLC-WA-020: UUIDv7, sin int()
         folio = str(order["folio"])
         total = to_decimal(order["total"])
 

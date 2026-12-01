@@ -166,6 +166,24 @@ class LoyaltyFinanceLinkRepository:
             " AND (l.source_key IS NULL OR l.status = 'FAILED')")
 
     # ── cupones ───────────────────────────────────────────────────────────
+    def pending_coupon_issues(self, limit: int) -> list[dict]:
+        """SDLC-LOY-001: cupones de VALOR FIJO emitidos (no financiados por un
+        tercero) cuyo pasivo aún no se reconoce."""
+        return self._rows(
+            "SELECT i.id, i.issued_at, i.customer_id, d.benefit_value, d.valid_to"
+            " FROM coupon_instances i JOIN coupon_definitions d ON d.id = i.definition_id"
+            " LEFT JOIN loyalty_finance_links l ON l.source_key = 'coupon-issue:' || i.id"
+            " WHERE d.benefit_type = 'FIXED_AMOUNT' AND d.coupon_type <> 'SUPPLIER_FUNDED'"
+            " AND (l.source_key IS NULL OR l.status = 'FAILED')"
+            " ORDER BY i.issued_at, i.id LIMIT ?", (limit,))
+
+    def closed_coupon_instances(self) -> list[dict]:
+        return self._rows(
+            "SELECT i.id, i.status FROM coupon_instances i"
+            " LEFT JOIN loyalty_finance_links l ON l.source_key = 'coupon-close:' || i.id"
+            " WHERE i.status IN ('CANCELLED','EXPIRED')"
+            " AND (l.source_key IS NULL OR l.status = 'FAILED')")
+
     def pending_coupon_redemptions(self, limit: int) -> list[dict]:
         return self._rows(
             "SELECT r.id, r.coupon_instance_id, r.sale_id, r.amount_applied, r.redeemed_at,"

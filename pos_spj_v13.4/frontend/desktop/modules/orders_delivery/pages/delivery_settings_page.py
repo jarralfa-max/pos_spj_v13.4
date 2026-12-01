@@ -6,16 +6,20 @@ Las zonas de entrega: la única configuración del área con datos y reglas real
 `SetOrderDeliveryAddressUseCase` resuelve con ellas la zona y el costo de envío de
 cada domicilio, y hasta ahora nadie podía crearlas.
 
+Además, el monto a partir del cual una entrega exige el PIN de 4 dígitos del
+cliente (SDLC-ORD-007) y los avisos de la sucursal (SDLC-ORD-011): encender o
+apagar cada aviso al cliente y cambiar su texto, y encender o apagar cada alerta
+interna. Todo en `orders_delivery_settings`.
+
 No hay pantalla para lo demás porque no hay nada real detrás: los canales y las
-modalidades son enums del dominio, las reglas de notificación son una política
-estática (`DeliveryNotificationPolicy`), y la tolerancia de ajuste de peso no tiene
+modalidades son enums del dominio, y la tolerancia de ajuste de peso no tiene
 parámetro registrado (`CatchWeightAdjustmentPolicy` la recibe del llamador). La
 página lo dice en vez de enseñar controles que no guardarían nada.
 """
 
 from __future__ import annotations
 
-from PyQt5.QtWidgets import QLabel
+from PyQt5.QtWidgets import QCheckBox, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit
 
 from frontend.desktop.components import create_primary_button, create_secondary_button
 from frontend.desktop.components.dialogs import ConfirmationDialog
@@ -26,9 +30,10 @@ from frontend.desktop.modules.orders_delivery.dialogs.delivery_zone_dialog impor
 )
 
 SCOPE_NOTE = (
-    "Los canales, las modalidades de entrega y las reglas de notificación están "
-    "definidos en el sistema y no se configuran desde aquí. La tolerancia de ajuste "
-    "de peso tampoco tiene todavía un parámetro registrado."
+    "Los canales y las modalidades de entrega están definidos en el sistema y no se "
+    "configuran desde aquí. La tolerancia de ajuste de peso tampoco tiene todavía un "
+    "parámetro registrado. Las alertas internas las recibe quien tenga el permiso "
+    "«Ver alertas» de Pedidos en esta sucursal."
 )
 
 ACTION_EDIT = "Editar"
@@ -68,6 +73,21 @@ class DeliverySettingsPage(WorklistPage):
         self.header.add_action(self.new_zone_button)
 
     def _build_extra(self) -> None:
+        fila = QHBoxLayout()
+        fila.addWidget(QLabel("Exigir PIN de entrega en pedidos mayores a $", self))
+        self.pin_threshold_input = QLineEdit(self._presenter.pin_threshold_text(), self)
+        self.pin_threshold_input.setAccessibleName("Monto mínimo para exigir PIN de entrega")
+        self.pin_threshold_input.setMaximumWidth(140)
+        fila.addWidget(self.pin_threshold_input)
+        self.pin_threshold_button = create_secondary_button(self, "Guardar monto")
+        self.pin_threshold_button.clicked.connect(self._save_pin_threshold)
+        manage = self._presenter.can_manage()
+        self.pin_threshold_input.setEnabled(manage)
+        self.pin_threshold_button.setEnabled(manage)
+        fila.addWidget(self.pin_threshold_button)
+        fila.addStretch(1)
+        self._layout.addLayout(fila)
+        self._build_notifications()
         self.scope_note = QLabel(SCOPE_NOTE, self)
         self.scope_note.setWordWrap(True)
         self.scope_note.setProperty("role", "muted")
@@ -121,6 +141,52 @@ class DeliverySettingsPage(WorklistPage):
             if not confirmacion.exec_():
                 return
         self._result(*self._presenter.set_zone_active(zona.id, active))
+
+    def _build_notifications(self) -> None:
+        """Avisos de esta sucursal (SDLC-ORD-011). Texto vacío = el de fábrica."""
+        caja = QGroupBox("Avisos de esta sucursal", self)
+        rejilla = QGridLayout(caja)
+        manage = self._presenter.can_manage_notifications()
+        estado = self._presenter.notification_state()
+        self.customer_notice_inputs: dict[str, tuple[QCheckBox, QLineEdit]] = {}
+        for fila, (evento, etiqueta, encendido, propio, fabrica) in enumerate(estado["customer"]):
+            casilla = QCheckBox(etiqueta, caja)
+            casilla.setChecked(encendido)
+            texto = QLineEdit(propio, caja)
+            texto.setPlaceholderText(fabrica)
+            texto.setAccessibleName(f"Texto del aviso: {etiqueta}")
+            texto.setToolTip("Vacío = texto de fábrica. Admite {order_number}.")
+            for widget in (casilla, texto):
+                widget.setEnabled(manage)
+            rejilla.addWidget(casilla, fila, 0)
+            rejilla.addWidget(texto, fila, 1)
+            self.customer_notice_inputs[evento] = (casilla, texto)
+        self.alert_inputs: dict[str, QCheckBox] = {}
+        base = len(estado["customer"])
+        for desplazamiento, (tipo, etiqueta, encendida) in enumerate(estado["alerts"]):
+            casilla = QCheckBox(etiqueta, caja)
+            casilla.setChecked(encendida)
+            casilla.setEnabled(manage)
+            rejilla.addWidget(casilla, base + desplazamiento, 0, 1, 2)
+            self.alert_inputs[tipo] = casilla
+        self.save_notifications_button = create_secondary_button(caja, "Guardar avisos")
+        self.save_notifications_button.clicked.connect(self._save_notifications)
+        self.save_notifications_button.setEnabled(manage)
+        rejilla.addWidget(self.save_notifications_button,
+                          base + len(estado["alerts"]), 0)
+        self._layout.addWidget(caja)
+
+    def _save_notifications(self) -> None:
+        clientes = {evento: {"enabled": casilla.isChecked(), "template": texto.text()}
+                    for evento, (casilla, texto) in self.customer_notice_inputs.items()}
+        alertas = {tipo: casilla.isChecked() for tipo, casilla in self.alert_inputs.items()}
+        self.notify(*self._presenter.save_notifications(clientes, alertas))
+
+    def _save_pin_threshold(self) -> None:
+        ok, message = self._presenter.set_pin_threshold(self.pin_threshold_input.text())
+        self.notify(ok, message)
+        if ok:
+            self.pin_threshold_input.setText(self._presenter.pin_threshold_text())
 
     def _result(self, ok: bool, message: str) -> None:
         self.notify(ok, message)

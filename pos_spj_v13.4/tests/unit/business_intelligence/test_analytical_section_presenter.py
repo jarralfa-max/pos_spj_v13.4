@@ -61,10 +61,9 @@ def test_map_table_builds_columns_and_string_rows():
 
 
 @pytest.fixture
-def conn():
-    connection = sqlite3.connect(":memory:")
-    yield connection
-    connection.close()
+def conn(migrated_conn):
+    """Base migrada sin datos (SDLC-BI-002: sin esquema, una consulta es un error)."""
+    return migrated_conn
 
 
 @pytest.mark.parametrize("section_key", ["ventas", "inventario", "compras", "finanzas"])

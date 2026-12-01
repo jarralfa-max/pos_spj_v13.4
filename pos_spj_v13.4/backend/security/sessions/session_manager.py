@@ -12,6 +12,8 @@ from typing import Callable, Optional
 from backend.security.audit.security_events import (
     USER_SESSION_CREATED as EVENT_USER_SESSION_CREATED,
     USER_SESSION_EXPIRED as EVENT_USER_SESSION_EXPIRED,
+    USER_SESSION_LOCKED,
+    USER_SESSION_UNLOCKED,
     USER_SESSION_REVOKED as EVENT_USER_SESSION_REVOKED,
 )
 from backend.security.sessions.session_repository import SessionRepository
@@ -93,6 +95,52 @@ class SessionManager:
         touched = session.touched(at=now)
         self._sessions.replace(touched)
         return touched
+
+    # -- Bloqueo de pantalla (SDLC-ARQ-SESS-002) --------------------------------
+    # LOCKED no es un final: la sesión sigue siendo la misma (misma caja, mismo
+    # turno) y vuelve a ACTIVE cuando el MISMO usuario prueba su clave. El TTL
+    # sigue siendo absoluto (`touched()` no lo alarga): una sesión bloqueada que
+    # llega a `expires_at` vence igual que una activa.
+
+    def status(self, session_id: str, *, now: datetime | None = None) -> SessionStatus | None:
+        """Estado vigente, con el vencimiento perezoso aplicado también a una
+        sesión bloqueada. `None` si la sesión no existe."""
+        now = now or datetime.now(timezone.utc)
+        session = self._sessions.find_by_id(session_id)
+        if session is None:
+            return None
+        if session.status in (SessionStatus.ACTIVE, SessionStatus.LOCKED) \
+                and now >= session.expires_at:
+            self._sessions.replace(session.with_status(SessionStatus.EXPIRED))
+            self._audit(EVENT_USER_SESSION_EXPIRED,
+                        {"user_id": session.user_id, "session_id": session_id})
+            return SessionStatus.EXPIRED
+        return session.status
+
+    def find(self, session_id: str) -> UserSession | None:
+        return self._sessions.find_by_id(session_id)
+
+    def lock(self, session_id: str, *, now: datetime | None = None) -> UserSession | None:
+        """ACTIVE → LOCKED. `None` si la sesión ya no está activa (vencida incluida)."""
+        session = self.get_active_session(session_id, now=now)
+        if session is None:
+            return None
+        locked = session.with_status(SessionStatus.LOCKED)
+        self._sessions.replace(locked)
+        self._audit(USER_SESSION_LOCKED, {"user_id": session.user_id, "session_id": session_id})
+        return locked
+
+    def unlock(self, session_id: str, *, now: datetime | None = None) -> UserSession | None:
+        """LOCKED → ACTIVE, con la actividad renovada. `None` si no estaba
+        bloqueada o ya venció: hay que iniciar sesión de nuevo."""
+        now = now or datetime.now(timezone.utc)
+        if self.status(session_id, now=now) is not SessionStatus.LOCKED:
+            return None
+        session = self._sessions.find_by_id(session_id)
+        unlocked = session.with_status(SessionStatus.ACTIVE).touched(at=now)
+        self._sessions.replace(unlocked)
+        self._audit(USER_SESSION_UNLOCKED, {"user_id": session.user_id, "session_id": session_id})
+        return unlocked
 
     def revoke(self, session_id: str, *, now: datetime | None = None) -> UserSession | None:
         session = self._sessions.find_by_id(session_id)

@@ -155,3 +155,10 @@ class BcryptPasswordHasher:
 
     def needs_rehash(self, hashed: str) -> bool:
         return not (hashed and hashed.startswith(self.BCRYPT_PREFIXES))
+
+
+def primary_password_hasher() -> Argon2idPasswordHasher:
+    """El hasher de TODA contraseña nueva: alta de usuario, cambio, alta del
+    dueño y recuperación (SDLC-SEC-001). Antes cada camino elegía el suyo y el
+    alta del dueño y la recuperación seguían en bcrypt."""
+    return Argon2idPasswordHasher()

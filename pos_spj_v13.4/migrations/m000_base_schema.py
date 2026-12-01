@@ -85,7 +85,6 @@ def up(conn: sqlite3.Connection) -> None:
     _safe(conn, _create_listas_precio,     "listas_precio")
     _safe(conn, _create_documentos,        "documentos")
     _safe(conn, _create_personal_rrhh,     "personal_rrhh")
-    _safe(conn, _create_activos,           "activos")
     _safe(conn, _create_loyalty,           "loyalty")
     _safe(conn, _create_tarjetas,          "tarjetas")
     _safe(conn, _create_recetas_produccion,"recetas_produccion")
@@ -1430,73 +1429,6 @@ def _create_personal_rrhh(conn):
             comentarios TEXT,
             evaluador   TEXT,
             fecha       DATE DEFAULT (date('now'))
-        )
-    """)
-
-
-def _create_activos(conn):
-    # Identidad UUIDv7 (REGLA CERO): id TEXT acuñado por AssetService/UI, FKs TEXT.
-    # vida_util_anios sin default arbitrario (lo provee siempre quien registra).
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS activos (
-            id                  TEXT NOT NULL PRIMARY KEY,
-            nombre              TEXT NOT NULL,
-            categoria           TEXT,
-            numero_serie        TEXT,
-            valor_adquisicion   REAL DEFAULT 0,
-            valor_actual        REAL DEFAULT 0,
-            fecha_adquisicion   DATE,
-            vida_util_anios     INTEGER,
-            depreciacion_anual  REAL DEFAULT 0,
-            ubicacion           TEXT,
-            estado              TEXT DEFAULT 'activo',
-            responsable_id      TEXT,
-            notas               TEXT,
-            fecha_registro      DATETIME DEFAULT (datetime('now'))
-        )
-    """)
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS mantenimientos (
-            id            TEXT NOT NULL PRIMARY KEY,
-            activo_id     TEXT,
-            tipo          TEXT,
-            descripcion   TEXT,
-            costo         REAL DEFAULT 0,
-            fecha_prog    DATE,
-            fecha_real    DATE,
-            realizado_por TEXT,
-            estado        TEXT DEFAULT 'pendiente'
-        )
-    """)
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS assets (
-            id                 TEXT NOT NULL PRIMARY KEY,
-            codigo             TEXT UNIQUE,
-            nombre             TEXT NOT NULL,
-            tipo               TEXT NOT NULL DEFAULT 'equipo',
-            marca              TEXT,
-            modelo             TEXT,
-            numero_serie       TEXT,
-            fecha_compra       DATE,
-            valor_compra       REAL DEFAULT 0,
-            valor_actual       REAL DEFAULT 0,
-            depreciacion_anual REAL DEFAULT 0,
-            estado             TEXT DEFAULT 'activo',
-            sucursal_id        TEXT,
-            fecha_registro     DATETIME DEFAULT (datetime('now'))
-        )
-    """)
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS asset_maintenance (
-            id          TEXT NOT NULL PRIMARY KEY,
-            asset_id    TEXT NOT NULL,
-            tipo        TEXT DEFAULT 'preventivo',
-            fecha       DATE NOT NULL,
-            descripcion TEXT,
-            costo       REAL DEFAULT 0,
-            responsable TEXT,
-            proveedor   TEXT,
-            estado      TEXT DEFAULT 'completado'
         )
     """)
 
@@ -3067,15 +2999,6 @@ def _create_runtime_service_tables(conn: sqlite3.Connection):
         );
         CREATE UNIQUE INDEX IF NOT EXISTS idx_cxc_venta_unica
             ON cuentas_por_cobrar(venta_id) WHERE venta_id IS NOT NULL;
-        CREATE TABLE IF NOT EXISTS activos_depreciacion (
-            id            TEXT NOT NULL PRIMARY KEY,
-            activo_id     TEXT,
-            monto         REAL,
-            valor_antes   REAL,
-            valor_despues REAL,
-            fecha         DATETIME DEFAULT (datetime('now')),
-            sucursal_id   TEXT
-        );
         CREATE TABLE IF NOT EXISTS ai_consulta_log (
             id             TEXT NOT NULL PRIMARY KEY,
             tipo           TEXT NOT NULL,

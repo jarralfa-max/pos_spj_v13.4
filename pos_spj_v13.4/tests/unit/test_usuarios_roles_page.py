@@ -30,7 +30,6 @@ QtWidgets = pytest.importorskip(
     "PyQt5.QtWidgets", reason="PyQt5 desktop runtime unavailable", exc_type=ImportError)
 QApplication = QtWidgets.QApplication
 
-import bcrypt  # noqa: E402
 
 from backend.application.configuracion.permissions import ConfiguracionPermissions  # noqa: E402
 from backend.shared.ids import new_uuid  # noqa: E402
@@ -126,7 +125,7 @@ class TestUsuariosRolesFullLoop:
 
         rows_before = page.table.rowCount()
         ok, message = presenter.create_user(
-            username="ana", full_name="Ana", email="ana@x.mx", password="secreto123",
+            username="ana", full_name="Ana", email="ana@x.mx", password="Gerente-Seguro-26!",
             role="gerente", branch_id=branch_id, employee_id="", active=True,
         )
         assert ok is True, message
@@ -136,7 +135,9 @@ class TestUsuariosRolesFullLoop:
 
         row = conn.execute("SELECT id, password_hash FROM usuarios WHERE usuario='ana'").fetchone()
         user_id, stored_hash = row["id"], row["password_hash"]
-        assert bcrypt.checkpw(b"secreto123", stored_hash.encode())
+        # SDLC-SEC-001: el caso de uso hashea con Argon2id (el algoritmo del login).
+        from backend.security.credentials.password_hasher import Argon2idPasswordHasher
+        assert Argon2idPasswordHasher().verify("Gerente-Seguro-26!", stored_hash)
 
         # edit without touching the password — hash must remain unchanged
         ok, message = presenter.update_user(
@@ -175,7 +176,7 @@ class TestUsuariosRolesFullLoop:
         presenter = page._presenter
 
         ok, message = presenter.create_user(
-            username="lockeduser", password="secreto123", role="gerente", branch_id=branch_id,
+            username="lockeduser", password="Gerente-Seguro-26!", role="gerente", branch_id=branch_id,
         )
         assert ok is True, message
         user_id = conn.execute("SELECT id FROM usuarios WHERE usuario='lockeduser'").fetchone()["id"]
@@ -218,3 +219,54 @@ class TestUsuariosRolesFullLoop:
 
         assert not hasattr(page, "new_audit_button")
         assert not hasattr(page, "edit_audit_button")
+
+
+class TestSessionIdleLockCard:
+    """SDLC-ARQ-SESS-002: el tiempo de bloqueo se configura en Configuración."""
+
+    def _gov(self, conn):
+        for nombre in ("208_settings_configuration_governance_schema",
+                       "303_configuration_governance_live", "407_session_idle_lock"):
+            importlib.import_module(f"migrations.standalone.{nombre}").run(conn)
+
+    def test_shows_thirty_minutes_and_saves_a_new_value(self, app, conn, monkeypatch):
+        self._gov(conn)
+        from frontend.desktop.components.dialogs import MessageDialog
+        monkeypatch.setattr(MessageDialog, "information", staticmethod(lambda *a, **k: None))
+        view = _view(app, conn)
+        view.show_route("config_usuarios_roles")
+        page = view._pages["config_usuarios_roles"]
+
+        assert page.session_card is not None
+        assert page.idle_minutes_input.value() == 30
+        assert page.save_idle_minutes_button.isEnabled()
+        page.idle_minutes_input.setValue(12)
+        page._on_save_idle_minutes()
+
+        from backend.application.security.session_lock import SessionLockSettings
+        assert SessionLockSettings(conn).idle_minutes() == 12
+
+    def test_without_the_permission_the_value_is_read_only(self, app, conn):
+        self._gov(conn)
+        permisos = _all_permissions() - {ConfiguracionPermissions.SESION_EDITAR}
+        view = build_configuracion_view(connection=conn, session_context=_FakeSession(permisos))
+        view.show_route("config_usuarios_roles")
+        page = view._pages["config_usuarios_roles"]
+        assert not page.idle_minutes_input.isEnabled()
+        ok, _message = page._presenter.save_session_idle_minutes(10)
+        assert not ok
+
+
+class TestPasswordPolicyFromThePage:
+    """SDLC-SEC-001: la política se aplica en el caso de uso y su mensaje llega a la pantalla."""
+
+    def test_a_weak_password_is_rejected_with_the_policy_message(self, app, conn):
+        view = _view(app, conn)
+        view.show_route("config_usuarios_roles")
+        presenter = view._pages["config_usuarios_roles"]._presenter
+        ok, message = presenter.create_user(
+            username="debil", password="secreto123", role="gerente",
+            branch_id=_first_branch_id(conn))
+        assert ok is False
+        assert "12 caracteres" in message
+        assert conn.execute("SELECT 1 FROM usuarios WHERE usuario='debil'").fetchone() is None

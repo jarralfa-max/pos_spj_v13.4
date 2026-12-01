@@ -59,7 +59,7 @@ PAGE_IDS = [entry.page_id for entry in LOSSES_NAV]
 #: si una deja de ser real, esto lo dice en vez de pasar en silencio.
 RUTAS_REALES = {
     "losses_overview", "losses_registration", "losses_investigations",
-    "losses_yields", "losses_analysis",
+    "losses_yields", "losses_analysis", "losses_pending",  # SDLC-LOSS-001
 }
 
 TODOS_LOS_PERMISOS = frozenset(

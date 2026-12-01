@@ -14,11 +14,11 @@ building them without a real metric behind them would be a fabricated
 placeholder — documented in `docs/refactor/BI-28_alerts_ui.md`, not
 silently skipped.
 
-Rules run fresh on every `evaluate_all()` call (scope = ALL_BRANCHES)
-rather than reading persisted alerts — there is still no persistence for
-`AnalyticalAlert` anywhere in the repo (same documented gap as
-`BusinessRecommendation`, BI-22/27); lifecycle transitions apply to the
-in-memory alert only.
+SDLC-BI-002: las reglas tienen id estable y las alertas se PERSISTEN
+(`AlertEvaluationService`, migración 419). Cada `evaluate_all()` evalúa con
+las alertas previas del mismo fingerprint (enfriamiento real) y devuelve las
+alertas vivas de la base; reconocer/resolver/descartar se guarda con su actor.
+Los umbrales salen de los parámetros de BI persistidos.
 
 Reuses the existing `threshold_merma_pct`/`threshold_margen_bajo_pct`
 settings (§3/§64 — one canonical threshold, not a second one invented for
@@ -31,7 +31,9 @@ from datetime import datetime, timezone
 from decimal import Decimal
 
 from backend.application.analytics.access import BiAccess
-from backend.application.analytical_alerting.services.alert_engine import AnalyticalAlertEngine
+from backend.application.analytical_alerting.services.alert_evaluation_service import (
+    AlertEvaluationService,
+)
 from backend.application.analytics.dto.bi_dashboard_dto import DashboardFilters
 from backend.application.analytics.queries.bi_dashboard_query_service import (
     BiDashboardQueryService,
@@ -42,7 +44,6 @@ from backend.domain.analytical_alerting.enums import AlertSeverity, AlertType, C
 from backend.domain.analytical_alerting.exceptions import InvalidAlertTransitionError
 from backend.domain.analytical_alerting.services import alert_lifecycle
 from backend.domain.analytical_alerting.value_objects.alert_rule import AnalyticalAlertRule
-from backend.shared.ids import new_uuid
 from frontend.desktop.components.kpi_card import KPIDTO
 
 #: Fixed cooldown convention (24h) — same "fixed convention over guesswork"
@@ -76,26 +77,24 @@ def map_alert_kpis(alert) -> list[KPIDTO]:
 class AlertExplorerPresenter:
     def __init__(self, connection, *, settings: BiSettingsService | None = None,
                  actor_user_id: str | None = None, access: BiAccess | None = None) -> None:
-        self._settings = settings or BiSettingsService()
+        self._settings = settings or BiSettingsService.for_connection(connection)
         self._access = access or BiAccess()
         query_service = BiDashboardQueryService(connection)
         self._dashboard = BiDashboardService(
             query_service, settings=self._settings, permission_checker=self._access.can,
             branch_scope=self._access.scope)
-        self._engine = AnalyticalAlertEngine()
+        self._alerts = AlertEvaluationService(connection)
         self._actor_user_id = actor_user_id
 
     def _rules(self) -> dict[str, AnalyticalAlertRule]:
         return {
-            "merma": AnalyticalAlertRule(
-                id=new_uuid(), alert_type=AlertType.WASTE_SPIKE, metric_key="merma",
-                comparison=Comparison.GREATER_THAN,
+            "merma": self._alerts.rule(
+                AlertType.WASTE_SPIKE, "merma", comparison=Comparison.GREATER_THAN,
                 threshold=Decimal(str(self._settings.get("threshold_merma_pct"))),
                 severity=AlertSeverity.HIGH, cooldown_minutes=_COOLDOWN_MINUTES,
             ),
-            "margen": AnalyticalAlertRule(
-                id=new_uuid(), alert_type=AlertType.MARGIN_DROP, metric_key="margen",
-                comparison=Comparison.LESS_THAN,
+            "margen": self._alerts.rule(
+                AlertType.MARGIN_DROP, "margen", comparison=Comparison.LESS_THAN,
                 threshold=Decimal(str(self._settings.get("threshold_margen_bajo_pct"))),
                 severity=AlertSeverity.MEDIUM, cooldown_minutes=_COOLDOWN_MINUTES,
             ),
@@ -105,14 +104,14 @@ class AlertExplorerPresenter:
         payload = self._dashboard.build_dashboard(DashboardFilters())
         metrics = {k["key"]: k["value"] for k in payload.kpis}
         now = datetime.now(timezone.utc)
-        alerts = []
+        branch_key = self._access.resolve_branch() or _ALL_BRANCHES
         for rule in self._rules().values():
             metric_value = metrics.get(rule.metric_key)
             if metric_value is None:
                 continue
-            alert = self._engine.evaluate(
+            self._alerts.evaluate(
                 rule=rule, metric_value=Decimal(str(metric_value)),
-                branch_id=self._access.resolve_branch() or _ALL_BRANCHES,
+                branch_id=branch_key,
                 target_id=rule.metric_key,
                 evidence={"metric_key": rule.metric_key, "metric_value": str(metric_value),
                           "threshold": str(rule.threshold)},
@@ -120,11 +119,12 @@ class AlertExplorerPresenter:
                 message=f"{rule.metric_key}={metric_value} cruza el umbral {rule.threshold}",
                 now=now,
             )
-            if alert is not None:
-                alerts.append(alert)
-        return alerts
+        return self._alerts.open_alerts(branch_ids=(branch_key,))
 
     def apply_transition(self, alert, action: str, *, reason: str = ""):
+        return self._alerts.save_transition(self._transition(alert, action, reason=reason))
+
+    def _transition(self, alert, action: str, *, reason: str = ""):
         try:
             if action == "acknowledge":
                 self._ensure_actor()

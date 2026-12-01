@@ -11,11 +11,9 @@ convention — see `security/auth.py::crear_usuario`) rather than a new
 repository abstraction, since inserting a row is not a schema change and
 `ProvisionInstallationUseCase` needs this to run inside its own transaction.
 
-IMPORTANT: pass a `BcryptPasswordHasher`, not `Argon2idPasswordHasher`, until
-SHELL-7's AuthenticationCoordinator cuts the live login path over to
-Argon2id — `core/services/auth_service.py::AuthService` only verifies
-bcrypt hashes today, so an Argon2id hash here would create an owner account
-that cannot actually log in. See `password_hasher.py`'s module docstring.
+SDLC-SEC-001: production passes `primary_password_hasher()` (Argon2id), the
+same scheme the login verifies first; bcrypt hashes from older installs still
+log in and are re-hashed on that login.
 """
 from __future__ import annotations
 

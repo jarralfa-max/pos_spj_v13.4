@@ -60,7 +60,7 @@ def _monetary_float_columns() -> list[str]:
     return offenders
 
 
-# Deuda legacy medida por este mismo detector: `migrations/` declara 379 columnas
+# Deuda legacy medida por este mismo detector: `migrations/` declaraba 379 columnas
 # REAL de dinero o de magnitudes que se multiplican por dinero, la mayoría en
 # `m000_base_schema.py` (credit_limit, precio, precio_compra, limite_credito,
 # saldo_pendiente… las que §9 del prompt maestro enumera). De ellas, 292 son
@@ -73,7 +73,10 @@ def _monetary_float_columns() -> list[str]:
 # que ninguna prueba lo note. Es un corte con su propia migración y su propia
 # validación, no una sustitución de tipos. Mientras tanto queda medida y
 # congelada: puede bajar, nunca subir.
-_MIGRATIONS_LEGACY_BASELINE = 379
+#
+# 379 → 369 (2026-11-27): SDLC-ASSET-004 (lote 17) retiró de `m000` las tablas
+# legacy de Activos y con ellas 10 columnas REAL.
+_MIGRATIONS_LEGACY_BASELINE = 369
 
 
 def test_no_monetary_real_columns_in_canonical_schema() -> None:

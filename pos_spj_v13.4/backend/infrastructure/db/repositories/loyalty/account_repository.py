@@ -8,6 +8,11 @@ from backend.domain.loyalty.enums import AccountStatus
 from backend.infrastructure.db.repositories.loyalty.base import LoyaltyRepositoryBase
 
 
+def _utcnow() -> str:
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
 class LoyaltyAccountRepository(LoyaltyRepositoryBase):
     def save(self, account: LoyaltyAccount) -> None:
         self._execute(
@@ -27,6 +32,12 @@ class LoyaltyAccountRepository(LoyaltyRepositoryBase):
                 account.created_at, account.updated_at,
             ),
         )
+
+    def reassign_customer(self, account_id: str, customer_id: str) -> None:
+        """SDLC-CRM-001: la cuenta pasa a otro cliente (fusión). `save` nunca
+        cambia `customer_id`; sólo el caso de uso de fusión de Fidelidad lo hace."""
+        self._execute("UPDATE loyalty_accounts SET customer_id=?, updated_at=? WHERE id=?",
+                      (customer_id, _utcnow(), account_id))
 
     def get(self, account_id: str) -> LoyaltyAccount | None:
         row = self._query_one("SELECT * FROM loyalty_accounts WHERE id=?", (account_id,))

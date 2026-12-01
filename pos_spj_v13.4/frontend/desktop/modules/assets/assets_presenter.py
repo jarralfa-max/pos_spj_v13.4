@@ -24,6 +24,8 @@ fase" note in ``docs/refactor/ASSET-15_integraciones.md``).
 
 from __future__ import annotations
 
+from backend.application.assets.permissions import AssetPermissions
+from backend.application.assets.scopes import NO_ASSET_SCOPE, AssetDataScope
 from backend.application.assets.queries.dto import (
     AssetDashboardKPIsDTO,
     AssetDetailDTO,
@@ -35,9 +37,18 @@ from frontend.desktop.modules.assets.view_models import AssetsCapabilities
 
 
 class AssetsPresenter:
-    def __init__(self, *, session_context, query_services: dict[str, object] | None = None) -> None:
+    def __init__(self, *, session_context, query_services: dict[str, object] | None = None,
+                 scope_resolver=None) -> None:
         self._session = session_context
         self._query_services = dict(query_services or {})
+        # SDLC-ASSET-007: alcance de datos por permiso. Sin resolvedor, alcance
+        # vacío: ningún servicio devuelve filas (fallo cerrado).
+        self._scope_resolver = scope_resolver
+
+    def scope(self, permission: str) -> AssetDataScope:
+        if self._scope_resolver is None:
+            return NO_ASSET_SCOPE
+        return self._scope_resolver.resolve(self.current_user_id(), permission)
 
     def can(self, permission: str) -> bool:
         checker = getattr(self._session, "tiene_permiso", None)
@@ -61,27 +72,30 @@ class AssetsPresenter:
             return AssetDashboardKPIsDTO(
                 total_assets=0, available=0, in_maintenance=0,
                 out_of_service=0, disposal_pending=0)
-        return service.kpis(branch_id=branch_id or self.current_branch_id() or None)
+        return service.kpis(branch_id=branch_id or self.current_branch_id() or None,
+                            scope=self.scope(AssetPermissions.DASHBOARD_VIEW))
 
     def directory(self, *, branch_id: str | None = None, search: str = "",
                   status: str | None = None) -> list[AssetSummaryDTO]:
         service = self.query_service("directory")
         if service is None:
             return []
-        results = service.list_by_branch(branch_id or self.current_branch_id())
+        results = service.list_by_branch(branch_id or self.current_branch_id(),
+                                         scope=self.scope(AssetPermissions.VIEW))
         return self._filtered(results, search=search, status=status)
 
     def detail(self, asset_id: str) -> AssetDetailDTO | None:
         service = self.query_service("detail")
         if service is None:
             return None
-        return service.get(asset_id)
+        return service.get(asset_id, scope=self.scope(AssetPermissions.VIEW))
 
     def work_orders(self, *, branch_id: str | None = None) -> list[MaintenanceWorkOrderSummaryDTO]:
         service = self.query_service("work_orders")
         if service is None:
             return []
-        return service.list_all_open(branch_id=branch_id or self.current_branch_id() or None)
+        return service.list_all_open(branch_id=branch_id or self.current_branch_id() or None,
+                                     scope=self.scope(AssetPermissions.WORK_ORDER_VIEW))
 
     @staticmethod
     def _filtered(items: list[AssetSummaryDTO], *, search: str,

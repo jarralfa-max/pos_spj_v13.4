@@ -30,6 +30,7 @@ from backend.application.procurement.use_cases.direct_purchase_use_cases import 
     CreateDirectPurchaseUseCase,
 )
 from backend.infrastructure.db.schema.inventory_schema import create_inventory_schema
+from tests.integration.inventory._technical_location import seed_available_location
 
 
 class Bus:
@@ -51,6 +52,7 @@ def _available(conn, product_id, branch_id="br-1"):
 
 def test_confirmed_purchase_updates_physical_stock(proc_conn):
     create_inventory_schema(proc_conn)
+    seed_available_location(proc_conn, "wh-1")  # SDLC-INV-003
     proc_conn.commit()
     bus = Bus()
     wire_procurement(bus, proc_conn)
@@ -81,6 +83,7 @@ def test_confirmed_purchase_updates_physical_stock(proc_conn):
 
 def test_confirmed_weight_purchase_creates_canonical_lot(proc_conn):
     create_inventory_schema(proc_conn)
+    seed_available_location(proc_conn, "wh-1")  # SDLC-INV-003
     proc_conn.commit()
     bus = Bus()
     wire_procurement(bus, proc_conn)

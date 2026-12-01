@@ -107,6 +107,7 @@ from backend.domain.sales.exceptions import (
 from backend.infrastructure.db.repositories.inventory.reservation_repository import (
     ReservationRepository,
 )
+from backend.shared.ids import derived_uuidv7
 
 logger = logging.getLogger("spj.sales.inventory_client")
 
@@ -119,7 +120,7 @@ def _reserve_operation_id(sale_id: str, product_id: str) -> str:
     de duplicarlo. Un UUID nuevo en cada intento crearía una reserva más por
     cada reintento, y el disponible bajaría sin que nadie hubiera vendido nada.
     """
-    return f"{sale_id}:reserve:{product_id}"
+    return derived_uuidv7(sale_id, f"reserve:{product_id}")
 
 
 def _sale_movement_use_case(use_case_cls, actor_user_id):
@@ -177,6 +178,19 @@ class SalesInventoryClient:
                     "deja sólo uno habilitado para venta en Almacenes.")
             self._warehouse_id = almacenes[0] if almacenes else self._branch_id
         return self._warehouse_id
+
+    def _fallback_location(self, product_id: str) -> str:
+        """SDLC-INV-003: dónde cae un faltante o una devolución sin ubicación de
+        origen: la regla única de Inventario. Sólo una sucursal sin almacén de
+        venta (convención anterior: almacén = sucursal) conserva la sucursal."""
+        if self.warehouse_id == self._branch_id:
+            return self._branch_id
+        from backend.application.inventory.queries.stock_location_resolver import (
+            StockLocationResolver,
+        )
+        return StockLocationResolver(self._connection).resolve(
+            product_id=product_id, branch_id=self._branch_id,
+            warehouse_id=self.warehouse_id)
 
     # ── reservar ─────────────────────────────────────────────────────────
     def reserve_for_sale(self, sale: Sale) -> str:
@@ -412,7 +426,7 @@ class SalesInventoryClient:
                 # Por reserva, no por producto: un producto vendido de dos
                 # lotes tiene dos reservas, y con la misma identidad la segunda
                 # se tomaría por un reintento de la primera.
-                operation_id=f"{sale_id}:fulfill:{reservation.id}",
+                operation_id=derived_uuidv7(sale_id, f"fulfill:{reservation.id}"),
                 actor_user_id=self._actor_user_id, owns_transaction=False,
             )
             if not result.success:
@@ -459,7 +473,7 @@ class SalesInventoryClient:
             if faltante > 0:
                 lines.append(InventoryMovementLine.create(
                     product_id=product_id, quantity=faltante,
-                    from_location_id=self._branch_id,
+                    from_location_id=self._fallback_location(product_id),
                     from_status=InventoryStatus.AVAILABLE,
                     reason_code="SALE_WITHOUT_STOCK", unit_cost=costos.get(product_id)))
         if not lines:
@@ -468,7 +482,7 @@ class SalesInventoryClient:
             movement_type=MovementType.SALE_ISSUE, branch_id=self._branch_id,
             warehouse_id=self.warehouse_id, source_module="sales",
             source_document_type="SALE", source_document_id=str(sale.id),
-            operation_id=f"{sale.id}:sale-issue",
+            operation_id=derived_uuidv7(sale.id, "sale-issue"),
             created_by_user_id=str(self._actor_user_id), lines=lines)
         result = _sale_movement_use_case(PostInventoryMovementUseCase, self._actor_user_id).execute(
             self._connection, movement, actor_user_id=str(self._actor_user_id),
@@ -536,7 +550,7 @@ class SalesInventoryClient:
             movement_type=MovementType.SALE_ISSUE, branch_id=self._branch_id,
             warehouse_id=self.warehouse_id, source_module="sales",
             source_document_type="SALE", source_document_id=str(sale_id),
-            operation_id=f"{sale_id}:sale-issue",
+            operation_id=derived_uuidv7(sale_id, "sale-issue"),
             created_by_user_id=str(self._actor_user_id), lines=lines)
         result = _sale_movement_use_case(PostInventoryMovementUseCase, self._actor_user_id).execute(
             self._connection, movement, actor_user_id=str(self._actor_user_id),
@@ -556,7 +570,7 @@ class SalesInventoryClient:
         for reservation in self._active_reservations(reservation_handle):
             result = use_case.execute(
                 self._connection, reservation_id=reservation.id,
-                operation_id=f"{reservation_handle}:release:{reservation.id}",
+                operation_id=derived_uuidv7(reservation_handle, f"release:{reservation.id}"),
                 actor_user_id=self._actor_user_id, reason=reason, owns_transaction=False,
             )
             if not result.success:
@@ -693,7 +707,8 @@ class SalesInventoryClient:
                         pendiente = Decimal("0")
             if pendiente > 0:
                 lines.append(InventoryMovementLine.create(
-                    product_id=componente, quantity=pendiente, to_location_id=self._branch_id,
+                    product_id=componente, quantity=pendiente,
+                    to_location_id=self._fallback_location(componente),
                     to_status=InventoryStatus.AVAILABLE, reason_code=reason_code,
                     unit_cost=ultimo_costo))
                 if ultimo_costo is not None:

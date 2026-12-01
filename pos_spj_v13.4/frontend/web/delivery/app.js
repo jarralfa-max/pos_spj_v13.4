@@ -2,6 +2,10 @@ import { DeliveryApi, ApiError } from "./api.js";
 import { localStore, createQueuedCommand } from "./store.js";
 import { SyncEngine } from "./sync.js";
 import { uuidv7 } from "./uuidv7.js";
+import {
+  LOCATION_INTERVAL_MS, buildAttemptBody, buildLocationBody, currentPosition, isOnRoute,
+  normalizePin,
+} from "./evidence.js";
 
 const STORAGE_KEY = "spj-delivery-session";
 const STATUS_LABEL = {
@@ -15,6 +19,7 @@ const STATUS_LABEL = {
 let identity = null;
 let api = null;
 let sync = null;
+let locationTimer = null;
 
 const els = {};
 function byId(id) { return document.getElementById(id); }
@@ -79,6 +84,24 @@ function afterLogin() {
 
 function logout() {
   identity = null; saveSession(null); showView("login");
+  updateLocationTracking([]);
+}
+
+// SDLC-ORD-007: mientras haya una entrega en ruta se manda un punto cada minuto
+// por la misma cola offline que el resto de los comandos.
+function updateLocationTracking(jobs) {
+  const tracking = Boolean(identity) && isOnRoute(jobs);
+  if (tracking && !locationTimer) {
+    sendLocation();
+    locationTimer = setInterval(sendLocation, LOCATION_INTERVAL_MS);
+  } else if (!tracking && locationTimer) {
+    clearInterval(locationTimer); locationTimer = null;
+  }
+}
+
+async function sendLocation() {
+  const body = buildLocationBody(await currentPosition(navigator.geolocation));
+  if (body && identity) await runCommand("/delivery/mobile/locations", body, { quiet: true });
 }
 
 async function refreshAll() {
@@ -129,6 +152,7 @@ async function refreshJobs() {
   container.innerHTML = "";
   try {
     const { jobs } = await api.jobs();
+    updateLocationTracking(jobs);
     if (!jobs.length) {
       container.innerHTML = '<p class="empty">Sin entregas activas.</p>';
       return;
@@ -154,6 +178,7 @@ function renderJobCard(job) {
     <p class="muted">📍 ${address}</p>
     <p class="muted">${job.contactName || "Cliente"} · ${job.contactPhone || "sin teléfono"}</p>
     <p class="muted">💰 Cobrar: $${job.cashToCollect}</p>
+    ${job.pinRequired ? '<p class="muted">🔒 Pide al cliente su PIN de entrega</p>' : ""}
     <div class="job-actions" data-actions></div>`;
   const actions = card.querySelector("[data-actions]");
   addStatusActions(actions, job);
@@ -183,18 +208,27 @@ async function runJobAction(deliveryJobId, action) {
   await refreshAll();
 }
 
-function openAttemptForm(job, successful = true) {
+async function openAttemptForm(job, successful = true) {
   const recipientName = successful ? window.prompt("Nombre de quien recibe:") : null;
   if (successful && !recipientName) return;
+  let deliveryPin = null;
+  if (successful && job.pinRequired) {
+    deliveryPin = normalizePin(window.prompt("PIN de entrega del cliente (4 dígitos):"));
+    if (!deliveryPin) { toast("El PIN debe tener 4 dígitos"); return; }
+  }
   const failureReason = successful ? null : window.prompt("Motivo de la falla:");
   if (!successful && !failureReason) return;
-  runCommand(`/delivery/mobile/jobs/${job.deliveryJobId}/attempts`, {
-    successful, recipientName, signatureReference: null, photoReference: null,
-    pinVerified: false, latitude: null, longitude: null, notes: null, failureReason,
-  }).then(refreshAll);
+  const position = await currentPosition(navigator.geolocation);
+  if (!position) toast("Sin ubicación: la entrega se registra sin coordenadas");
+  const operationId = await runCommand(`/delivery/mobile/jobs/${job.deliveryJobId}/attempts`,
+    buildAttemptBody({ successful, recipientName, failureReason, deliveryPin, position }));
+  await sync.flush();
+  const sent = await localStore.getCommand(operationId);
+  if (sent?.status === "REJECTED") toast(`No se registró la entrega: ${sent.lastError}`);
+  await refreshAll();
 }
 
-async function runCommand(endpoint, extra) {
+async function runCommand(endpoint, extra, { quiet = false } = {}) {
   const operationId = uuidv7();
   const command = createQueuedCommand({
     operationId, endpoint, body: extra,
@@ -202,7 +236,8 @@ async function runCommand(endpoint, extra) {
   });
   await sync.enqueue(command);
   await updateSyncBadge();
-  if (!navigator.onLine) toast("Guardado sin conexión — se enviará al reconectar");
+  if (!navigator.onLine && !quiet) toast("Guardado sin conexión — se enviará al reconectar");
+  return operationId;
 }
 
 async function bootstrap() {

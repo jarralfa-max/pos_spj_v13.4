@@ -3,16 +3,16 @@
 Cliente HTTP para enviar mensajes, botones, listas y templates.
 Configuración dinámica desde ERP (multi-sucursal) con fallback a .env.
 
-Orden correcto de credenciales:
-1. Configuración global capturada desde el módulo WhatsApp:
-   configuraciones.wa_meta_token / configuraciones.wa_meta_phone_id
-2. Configuración por número/sucursal en whatsapp_numeros, cuando aplique.
-3. Variables .env como respaldo técnico.
+Credenciales: la instancia WHATSAPP de Integraciones (referencia) y el
+almacén de secretos (valor); sin instancia, variables .env como respaldo
+técnico (SDLC-WA-008: ya no se lee configuraciones.wa_* en claro).
 """
 from __future__ import annotations
 
 import httpx
 import logging
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import List, Dict, Optional, Tuple
 from whatsapp_service.phone_number import normalize_to_e164
 
@@ -41,10 +41,60 @@ def _normalize_phone(phone: str) -> str:
 #  Configuración dinámica (ERP + .env)
 # -----------------------------------------------------------------------------
 
+# SDLC-WA-013: el número que envía sale del registro canónico
+# (`whatsapp_channel_numbers`). `main.py` lo fija al arrancar; el router marca,
+# por mensaje, el número que lo recibió (`replying_from`).
+_number_registry = None
+_replying_from: ContextVar[Optional[str]] = ContextVar("wa_replying_from", default=None)
+
+
+def set_number_registry(registry) -> None:
+    global _number_registry
+    _number_registry = registry
+
+
+@contextmanager
+def replying_from(phone_number_id: Optional[str]):
+    """Durante el bloque, las respuestas salen por el número que recibió el
+    mensaje (la ventana de atención de Meta es de ese número)."""
+    token = _replying_from.set(phone_number_id or None)
+    try:
+        yield
+    finally:
+        _replying_from.reset(token)
+
+
+def _account_token(secret_reference_id: str) -> str:
+    """Token de la cuenta del número, leído del almacén de secretos."""
+    from whatsapp_service.config.settings import get_secret_store
+    return get_secret_store().get_secret(secret_reference_id) or ""
+
+
+def _registered_sender(sucursal_id: Optional[str]):
+    if _number_registry is None:
+        return None
+    inbound = _replying_from.get()
+    if inbound:
+        number = _number_registry.get(inbound)
+        if number is not None:
+            return number
+    if sucursal_id:
+        return _number_registry.get_for_sucursal(str(sucursal_id))
+    return None
+
+
 def _get_whatsapp_config(sucursal_id: Optional[str] = None) -> Tuple[str, str]:
-    """Use the selected integration; read failures never fall back to stale tokens."""
-    token = get_meta_access_token()
-    phone_id = get_meta_phone_number_id()
+    """Número registrado (el que recibió el mensaje, o el de la sucursal) con el
+    token de su cuenta; si no hay número dado de alta, el de la integración.
+    Read failures never fall back to stale tokens."""
+    number = _registered_sender(sucursal_id)
+    if number is not None:
+        token = (_account_token(number.secret_reference_id) if number.secret_reference_id
+                 else get_meta_access_token())
+        phone_id = number.phone_number_id
+    else:
+        token = get_meta_access_token()
+        phone_id = get_meta_phone_number_id()
     if not token or not phone_id:
         raise ValueError("WhatsApp integration credentials are not configured")
     return token, phone_id

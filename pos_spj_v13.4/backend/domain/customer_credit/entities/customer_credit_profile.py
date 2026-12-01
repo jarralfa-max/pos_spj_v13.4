@@ -210,6 +210,27 @@ class CustomerCreditProfile:
         self.closed_at = _utcnow()
         self._bump_version()
 
+    def flag_for_review(self) -> None:
+        """SDLC-CRM-001 (decisión 2026-11-20): pide revisar el perfil YA. Usa la
+        misma fecha de revisión que la alerta «Revisión periódica pendiente» de
+        la bandeja de crédito; no cambia el estado ni el límite."""
+        if self.status is CreditProfileStatus.CLOSED:
+            raise InvalidCustomerCreditStateError("Un perfil cerrado no se revisa")
+        self.review_at = _utcnow()
+        self._bump_version()
+
+    def mark_reviewed(self) -> None:
+        """Decisión del responsable 2026-11-21: quien revisa el perfil quita la
+        marca de revisión (la de una fusión o la periódica) y con ella la alerta
+        «Revisión periódica pendiente». No cambia estado ni límite."""
+        if self.status not in _CLOSABLE:
+            raise InvalidCustomerCreditStateError(
+                f"Sólo se marca revisado un crédito vigente (actual: {self.status.value})")
+        if not self.review_at:
+            raise InvalidCustomerCreditStateError("Este crédito no tiene una revisión pendiente")
+        self.review_at = None
+        self._bump_version()
+
     # capability checks -------------------------------------------------------
     def is_terminal(self) -> bool:
         return self.status in _TERMINAL

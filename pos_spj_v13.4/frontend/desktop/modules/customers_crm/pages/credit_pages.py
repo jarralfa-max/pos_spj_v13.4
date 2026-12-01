@@ -97,6 +97,13 @@ def credit_actions(page, presenter) -> list[Action]:
                                       reason=v["reason"]))),
             enabled=lambda r: st(r) == "AUTHORIZED",
             permission=CustomerPermissions.CREDIT_LIMIT_EDIT),
+        # Decisión 2026-11-21: quita la marca de revisión (fusión o periódica).
+        Action("Marcar revisado", lambda r: page.report(_reason(
+            page, p, "mark_credit_reviewed", "Marcar crédito revisado", "Marcar revisado",
+            cid(r))),
+            enabled=lambda r: st(r) in ("AUTHORIZED", "SUSPENDED", "BLOCKED")
+            and bool(r.data.profile.review_at),
+            permission=CustomerPermissions.CREDIT_REVIEW),
         Action("Suspender", lambda r: page.report(_reason(
             page, p, "suspend_credit", "Suspender crédito", "Suspender", cid(r))),
             enabled=lambda r: st(r) == "AUTHORIZED", permission=CustomerPermissions.CREDIT_SUSPEND),

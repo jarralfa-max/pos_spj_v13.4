@@ -34,6 +34,7 @@ from backend.domain.inventory.exceptions import (
 from backend.infrastructure.db.repositories.inventory.unit_of_work import (
     InventoryUnitOfWork,
 )
+from backend.shared.ids import derived_uuidv7
 
 _RESOLUTION_STATUS = {
     "RELEASE": LotQualityStatus.RELEASED,
@@ -72,7 +73,7 @@ class ResolveTemperatureExcursionUseCase:
         if excursion.lot_id:
             lot_result = self._resolve_lot(
                 connection, lot_id=excursion.lot_id, resolution=resolution,
-                resolution_note=resolution_note, operation_id=f"{operation_id}:lot",
+                resolution_note=resolution_note, operation_id=derived_uuidv7(operation_id, "lot"),
                 actor_user_id=actor_user_id, context=context)
             if lot_result is not None and not lot_result.success:
                 return lot_result

@@ -51,6 +51,10 @@ class Presenter:
     def voucher_balance(self, reference):
         return {"found": True, "balance": "40"}
 
+    def new_operation_id(self):
+        from backend.shared.ids import new_uuid
+        return new_uuid()
+
     def begin_checkout(self, **kwargs):
         self.calls.append(("begin", kwargs))
         return _result()
@@ -206,7 +210,9 @@ def test_payment_retry_keeps_recorded_lines_and_accepts_once(
     dialog._btn_confirm.click()
     assert len(accepted) == 1 and dialog.completed
     assert [name for name, _kwargs in presenter.calls] == ["begin", "payment", "checkout", "checkout"]
-    assert presenter.calls[1][1] == dict(sale_id=SALE_ID, method="CASH", amount=Decimal("120"), reference=None)
+    payment_kwargs = dict(presenter.calls[1][1])
+    assert payment_kwargs.pop("operation_id")        # SDLC-ARQ-IDEM-001: clave de la línea
+    assert payment_kwargs == dict(sale_id=SALE_ID, method="CASH", amount=Decimal("120"), reference=None)
 
 
 def test_payment_voucher_keeps_reference_and_rejects_duplicates(qt_font_resources, dialogs):

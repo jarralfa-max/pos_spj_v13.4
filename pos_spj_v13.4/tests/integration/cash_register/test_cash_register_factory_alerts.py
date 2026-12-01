@@ -2,6 +2,7 @@ from decimal import Decimal
 import importlib
 import sqlite3
 import unittest
+from unittest import mock
 
 from backend.application.cash_register.authorization import CashAuthorizationPolicy
 from backend.application.cash_register.permissions import ALL_CASH_PERMISSIONS
@@ -105,13 +106,20 @@ class CashRegisterFactoryAlertTests(unittest.TestCase):
     def test_safe_drop_alert_jobs_are_prepared_post_commit_from_factory(self):
         self._alert_rule(CashEvents.SAFE_DROP_RECORDED)
         presenter = build_cash_register_presenter(self.root)
+        # SDLC-SEC-002: el autorizador se prueba con su clave en backend; aquí
+        # el verificador de credenciales se sustituye y devuelve al supervisor.
+        verifier = mock.Mock()
+        verifier.execute.return_value = self.supervisor
+        with mock.patch("backend.infrastructure.desktop.cash_register_factory."
+                        "build_authorizer_credentials_verifier", return_value=verifier):
+            authorized_by = presenter.resolve_authorizer(username="sup", password="x")
 
         result = presenter.register_cash_movement(
             movement_type="SAFE_DROP",
             amount=Decimal("350"),
             concept="Exceso de efectivo",
             reason_code="EXCESS_CASH",
-            authorized_by=self.supervisor,
+            authorized_by=authorized_by,
         )
 
         self.assertTrue(result.alert_required)

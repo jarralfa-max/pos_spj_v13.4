@@ -42,14 +42,12 @@ from backend.application.suppliers.use_cases.lifecycle_use_cases import (
     UnblockSupplierUseCase,
     UpdateSupplierUseCase,
 )
-from backend.infrastructure.db.schema.supplier_schema import create_supplier_schema
 from frontend.desktop.modules.finance.suppliers.supplier_presenter import SupplierPresenter
 
 
 def build_supplier_presenter(connection, session_context=None) -> SupplierPresenter:
-    # Idempotent bootstrap so the schema exists even on a dev DB opened before
-    # migration 119 ran.
-    create_supplier_schema(connection)
+    # El esquema es de las migraciones (119, 261, 420); la UI ya no ejecuta DDL
+    # al construirse (SDLC-CORE-003).
 
     query_services = {
         "dashboard": SupplierDashboardQueryService(connection),

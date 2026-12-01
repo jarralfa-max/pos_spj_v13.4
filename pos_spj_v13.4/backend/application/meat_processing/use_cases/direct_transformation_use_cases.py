@@ -32,6 +32,9 @@ from __future__ import annotations
 from decimal import Decimal
 
 from backend.application.meat_processing.permissions import MeatProcessingPermissions
+from backend.application.meat_processing.queries.direct_transformation_query_service import (
+    DirectTransformationQueryError,
+)
 from backend.application.meat_processing.result import MeatProcessingResult
 from backend.application.meat_processing.use_cases._shared import fail as _fail
 from backend.application.meat_processing.use_cases._shared import scope_fail as _scope_fail
@@ -89,7 +92,12 @@ class ExecuteDirectTransformationUseCase:
                 return MeatProcessingResult.fail(
                     "Captura los kilos de entrada a transformar.", "INVALID_QUANTITY",
                     operation_id=operation_id)
-            lote = self._lots(connection).lot(branch_id, lot_id)
+            try:
+                lote = self._lots(connection).lot(branch_id, lot_id)
+            except DirectTransformationQueryError as exc:  # SDLC-PROC-002
+                return MeatProcessingResult.fail(
+                    f"No se pudo consultar el lote: {exc}", "LOT_QUERY_FAILED",
+                    operation_id=operation_id)
             if lote is None:
                 return MeatProcessingResult.fail(
                     "Ese lote ya no está disponible en el almacén de producción.",

@@ -197,16 +197,40 @@ def loyalty_sales_tick(connection, bus) -> dict:
     """Entrega `sales_outbox` (Fidelidad acredita, retira o devuelve el canje;
     Finanzas asienta) y pasa el puente Fidelidad→Finanzas. Idempotente: los
     consumidores lo son por evento/documento. Lo usa el arranque y el ciclo
-    periódico del shell."""
+    periódico del shell.
+
+    SDLC-LOY-001: también caduca los cupones vencidos (antes
+    `ExpireCouponsUseCase` sólo lo llamaban las pruebas)."""
     from backend.application.loyalty.integrations.finance_posting import (
         post_loyalty_finance,
     )
     from backend.application.sales.integrations.wiring import dispatch_sales_outbox
 
+    cupones = _expire_coupons(connection)
     post_loyalty_finance(connection)
     ventas = dispatch_sales_outbox(connection, bus)
     post_loyalty_finance(connection)
-    return {"sales_outbox": ventas}
+    return {"sales_outbox": ventas, "coupons_expired": cupones}
+
+
+def _expire_coupons(connection) -> int:
+    """Caduca los cupones cuya definición ya venció. Nunca propaga: un fallo no
+    debe detener la entrega de ventas; se reintenta en la siguiente pasada."""
+    from datetime import datetime, timezone
+
+    from backend.application.commercial_instruments.use_cases.coupon_use_cases import (
+        ExpireCouponsUseCase,
+    )
+    from backend.shared.ids import new_uuid
+
+    try:
+        result = ExpireCouponsUseCase().execute(
+            connection, now_iso=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            operation_id_prefix=new_uuid())
+    except Exception:  # noqa: BLE001 - el ciclo periódico sigue con lo demás
+        logger.exception("No se pudieron caducar los cupones vencidos")
+        return 0
+    return len(result.data.get("expired_instance_ids", ())) if result.success else 0
 
 
 def wire_procurement_downstream_bridges(bus, connection) -> dict:

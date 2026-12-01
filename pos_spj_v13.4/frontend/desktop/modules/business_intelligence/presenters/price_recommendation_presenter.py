@@ -110,7 +110,7 @@ class PriceRecommendationPresenter:
         self._dashboard_query_service = BiDashboardQueryService(connection)
         self._history = PriceHistoryQueryService(connection)
         self._pricing = PricingIntelligenceService()
-        self._settings = settings or BiSettingsService()
+        self._settings = settings or BiSettingsService.for_connection(connection)
 
     def default_margin_review_threshold_pct(self) -> float:
         return self._settings.get("threshold_margen_bajo_pct")

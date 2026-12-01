@@ -130,6 +130,15 @@ def test_agotado_queda_visible_para_la_sucursal(db):
                " sucursal_id TEXT, activo INTEGER DEFAULT 1)")
     db.execute("INSERT INTO usuarios (id, rol, sucursal_id, activo) VALUES (?,?,?,1)",
                (gerente, "gerente", sucursal))
+    # SDLC-ORD-011: la alerta va a quien tenga DELIVERY.alertas.ver en la
+    # sucursal, no al texto de rol; el rol gerente lo trae por la migración 423.
+    db.execute("CREATE TABLE IF NOT EXISTS roles (id TEXT PRIMARY KEY, nombre TEXT)")
+    db.execute("CREATE TABLE IF NOT EXISTS rol_permisos (id TEXT PRIMARY KEY, rol_id TEXT,"
+               " modulo TEXT, accion TEXT, permitido INTEGER)")
+    rol = new_uuid()
+    db.execute("INSERT INTO roles (id, nombre) VALUES (?, 'gerente')", (rol,))
+    db.execute("INSERT INTO rol_permisos VALUES (?,?,'DELIVERY','alertas.ver',1)",
+               (new_uuid(), rol))
     db.execute("CREATE TABLE IF NOT EXISTS notification_inbox (id TEXT PRIMARY KEY,"
                " empleado_id TEXT, tipo TEXT, titulo TEXT, cuerpo TEXT, datos TEXT,"
                " sucursal_id TEXT, leida INTEGER DEFAULT 0, created_at TEXT)")

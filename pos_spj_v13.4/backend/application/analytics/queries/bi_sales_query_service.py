@@ -20,6 +20,8 @@ from __future__ import annotations
 
 import logging
 
+from backend.domain.analytics.exceptions import AnalyticsQueryError
+
 from backend.infrastructure.db.sales_read_source import (
     sale_lines_source,
     sales_source,
@@ -74,7 +76,7 @@ class BiSalesQueryService:
             return self._conn.execute(sql, params).fetchall()
         except Exception as e:
             logger.warning("BiSalesQueryService: %s", e)
-            return []
+            raise AnalyticsQueryError(f"Consulta de ventas fallida: {e}") from e
 
     def _one(self, sql, params=()):
         rows = self._q(sql, params)

@@ -78,7 +78,9 @@ class InspectReceiptUseCase:
                         return _fail(exc, operation_id)
                 to_status = (InventoryStatus.AVAILABLE if passed
                             else InventoryStatus.QUALITY_BLOCKED)
-                loc = balance.location_id or balance.warehouse_id
+                # SDLC-INV-003: el cambio de estado es en la fila de saldo misma;
+                # su ubicación (aun vacía) es la que manda, nunca el id del almacén.
+                loc = balance.location_id or None
                 line = InventoryMovementLine.create(
                     product_id=balance.product_id, quantity=balance.quantity,
                     weight=balance.weight, lot_id=balance.lot_id,

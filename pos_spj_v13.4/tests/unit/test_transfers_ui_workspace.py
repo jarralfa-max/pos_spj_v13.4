@@ -62,9 +62,13 @@ def test_workspace_builds_all_permitted_routes_lazily_and_supports_target_sizes(
 
 
 def test_sidebar_filters_permissions_and_dialogs_use_accessible_standard_inputs(app):
+    # SDLC-CORE-010: los códigos son MODULO.accion desde PERM-AUD (migración 347);
+    # la prueba filtraba por el sufijo del código plano viejo y no casaba ninguno.
+    from backend.application.transfers.permissions import TransferPermissions
+
     view = TransfersView(TransfersPresenter(Queries()),
-                         has_permission=lambda permission: permission.endswith("DASHBOARD_VIEW"))
-    assert view.sidebar.count() == 2
+                         has_permission=lambda permission: permission == TransferPermissions.DASHBOARD_VIEW)
+    assert view.sidebar.count() == 2  # Resumen y Alertas
     dialogs = [TransferRequestDialog(), TransferApprovalDialog(), PickingDialog(),
                TransferReceiptDialog()]
     assert all(dialog.objectName() == "standardDialog" for dialog in dialogs)

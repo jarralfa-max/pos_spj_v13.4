@@ -82,7 +82,7 @@ class RegistroFlow(BaseFlow):
             "cliente_id": cliente_id,
             "nombre": nombre,
             "telefono": ctx.phone,
-        }, sucursal_id=ctx.sucursal_id or 1)
+        }, sucursal_id=ctx.sucursal_id or None)
 
         await send_text(ctx.phone,
             f"✅ ¡Listo, *{nombre}*! Ya quedaste registrado.")

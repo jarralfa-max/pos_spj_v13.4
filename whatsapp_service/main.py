@@ -53,7 +53,7 @@ def _assert_production_secrets_configured() -> None:
         get_app_secret,
         get_internal_api_key,
         get_mp_webhook_secret,
-        MP_ACCESS_TOKEN,
+        get_mp_access_token,
     )
 
     if not is_production():
@@ -66,7 +66,7 @@ def _assert_production_secrets_configured() -> None:
         "WA_APP_SECRET (get_app_secret)": get_app_secret(),
         "WA_INTERNAL_API_KEY (get_internal_api_key)": get_internal_api_key(),
     }
-    if MP_ACCESS_TOKEN:
+    if get_mp_access_token():
         required["MP_WEBHOOK_SECRET (get_mp_webhook_secret)"] = get_mp_webhook_secret()
 
     missing = [name for name, value in required.items() if not value]
@@ -160,7 +160,9 @@ async def lifespan(app: FastAPI):
 
         # 5. Number registry
         from whatsapp_service.config.numbers import NumberRegistry
+        from whatsapp_service.messaging.sender import set_number_registry
         number_registry = NumberRegistry(erp.db)
+        set_number_registry(number_registry)
 
         # 6. Schedules
         from whatsapp_service.config.schedules import ScheduleService
@@ -190,10 +192,21 @@ async def lifespan(app: FastAPI):
         app.state.store = store
         app.state.composition_root = composition_root
 
+        # 10. Trabajadores de fondo (SDLC-WA-006): el despachador de salida
+        # reintenta los envíos fallidos mientras el servicio vive. Se detiene
+        # en el `finally`, antes de que el ExitStack cierre la conexión.
+        from whatsapp_service.bootstrap.channel_workers import ChannelWorkers
+        workers = ChannelWorkers(composition_root)
+        workers.start()
+        app.state.channel_workers = workers
+
         logger.info("WhatsApp Service listo ✅")
         logger.info("=" * 60)
 
-        yield
+        try:
+            yield
+        finally:
+            await workers.stop()
 
 
 # ── App ───────────────────────────────────────────────────────────────────────

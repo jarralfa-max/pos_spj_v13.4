@@ -22,7 +22,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from backend.security.credentials.password_hasher import PasswordHasher
+from backend.security.credentials.password_hasher import (
+    BcryptPasswordHasher,
+    PasswordHasher,
+    primary_password_hasher,
+)
 
 
 @dataclass(frozen=True)
@@ -47,3 +51,10 @@ class MultiSchemePasswordVerifier:
     def hash(self, password: str) -> str:
         """Always produces a hash in the primary (target) scheme."""
         return self._primary.hash(password)
+
+
+def default_password_verifier() -> MultiSchemePasswordVerifier:
+    """El verificador del login y de toda prueba de clave (SDLC-SEC-001):
+    Argon2id primario, bcrypt heredado que se re-hashea al iniciar sesión."""
+    return MultiSchemePasswordVerifier(primary=primary_password_hasher(),
+                                       legacy=(BcryptPasswordHasher(),))

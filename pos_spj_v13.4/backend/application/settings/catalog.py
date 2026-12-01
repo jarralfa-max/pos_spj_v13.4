@@ -143,6 +143,15 @@ SETTINGS_CATALOG: tuple[SettingSpec, ...] = (
         "meat_processing.yield.critical_pct", "meat_processing", "Tolerancias de rendimiento",
         "Rendimiento crítico (%)", ValueType.PERCENT, Decimal("10"),
         validation_schema={"min": 0}),
+    # ── Mermas ───────────────────────────────────────────────────────────
+    # SDLC-LOSS-001 (decisión 2026-11-02): «más del 5 % del stock como inicio,
+    # pero debe ser ajustable». Por encima, aprobar exige MERMA.aprobar_sobre_limite.
+    SettingSpec(
+        "losses.approval.manager_threshold_pct", "losses", "Aprobación de mermas",
+        "Umbral para aprobación de gerente (% del stock)", ValueType.PERCENT, Decimal("5"),
+        "Una línea que supere este % de la existencia del producto en el almacén "
+        "requiere el permiso «aprobar sobre límite».",
+        allowed_scopes=frozenset({_G, ScopeType.BRANCH}), validation_schema={"min": 0}),
     # ── Costeo ───────────────────────────────────────────────────────────
     SettingSpec(
         "costing.cost_policy", "costing", "Política de costo", "Costo multi-sucursal",
@@ -229,6 +238,45 @@ SETTINGS_CATALOG: tuple[SettingSpec, ...] = (
         "products.alerts.whatsapp_phones", "products", "Alertas",
         "Teléfonos para WhatsApp", ValueType.STRING, "",
         "Números con lada, separados por coma.", sensitive=True),
+    # ── Inteligencia de Negocios (SDLC-BI-002): umbrales, meta y pronóstico ──
+    # Mismos valores por omisión que `BiSettingsService._DEFAULTS` usaba en memoria.
+    SettingSpec(
+        "bi.threshold_merma_pct", "bi", "Umbrales de alertas",
+        "Merma alta (% de la venta)", ValueType.PERCENT, Decimal("3"),
+        validation_schema={"min": 0}),
+    SettingSpec(
+        "bi.threshold_margen_bajo_pct", "bi", "Umbrales de alertas",
+        "Margen bajo (%)", ValueType.PERCENT, Decimal("10"), validation_schema={"min": 0}),
+    SettingSpec(
+        "bi.threshold_caida_ventas_pct", "bi", "Umbrales de alertas",
+        "Caída de ventas contra el periodo anterior (%)", ValueType.PERCENT, Decimal("20"),
+        validation_schema={"min": 0}),
+    SettingSpec(
+        "bi.threshold_cxc_aumento_pct", "bi", "Umbrales de alertas",
+        "Aumento de cuentas por cobrar (%)", ValueType.PERCENT, Decimal("25"),
+        validation_schema={"min": 0}),
+    SettingSpec(
+        "bi.threshold_compras_aumento_pct", "bi", "Umbrales de alertas",
+        "Aumento de compras (%)", ValueType.PERCENT, Decimal("30"),
+        validation_schema={"min": 0}),
+    SettingSpec(
+        "bi.forecast_window_days", "bi", "Pronóstico",
+        "Ventana de pronóstico (días)", ValueType.INTEGER, 30, validation_schema={"min": 1}),
+    SettingSpec(
+        "bi.meta_ventas_periodo", "bi", "Metas",
+        "Meta de ventas del periodo", ValueType.MONEY, Decimal("0"),
+        "0 = sin meta.", validation_schema={"min": 0}),
+
+    # ── Sesión (SDLC-ARQ-SESS-002) ───────────────────────────────────────
+    # 30 min de inicio, configurable desde Configuración (decisión del
+    # responsable, 2026-11-02). Tope: el TTL absoluto de la sesión (8 h).
+    SettingSpec(
+        "security.session.idle_lock_minutes", "security", "Sesión",
+        "Minutos de inactividad para bloquear la sesión", ValueType.INTEGER, 30,
+        "Pasado este tiempo sin teclado ni ratón la pantalla se bloquea y pide la "
+        "contraseña del mismo usuario. La caja y el turno siguen abiertos.",
+        validation_schema={"min": 1, "max": 480},
+        allowed_scopes=frozenset({_G, ScopeType.WORKSTATION})),
 )
 
 CATALOG_BY_KEY: dict[str, SettingSpec] = {spec.key: spec for spec in SETTINGS_CATALOG}

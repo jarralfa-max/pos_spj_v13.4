@@ -142,8 +142,8 @@ def test_schema_validation_fatal_when_critical_table_missing():
 
 def test_schema_validation_ok_on_real_schema_with_full_coverage(monkeypatch, real_schema_context):
     monkeypatch.setattr(
-        "scripts.verify_tables.verificar_tablas",
-        lambda db_path: {"faltantes": [], "cobertura_pct": 100.0},
+        "backend.bootstrap.steps.schema_validation_step.critical_table_coverage",
+        lambda conn: {"faltantes": [], "cobertura_pct": 100.0},
     )
     result = SchemaValidationStep().run(real_schema_context)
     assert result.success is True
@@ -152,8 +152,8 @@ def test_schema_validation_ok_on_real_schema_with_full_coverage(monkeypatch, rea
 
 def test_schema_validation_warning_on_incomplete_broad_coverage(monkeypatch, real_schema_context):
     monkeypatch.setattr(
-        "scripts.verify_tables.verificar_tablas",
-        lambda db_path: {"faltantes": ["empleados"], "cobertura_pct": 90.0},
+        "backend.bootstrap.steps.schema_validation_step.critical_table_coverage",
+        lambda conn: {"faltantes": ["empleados"], "cobertura_pct": 90.0},
     )
     result = SchemaValidationStep().run(real_schema_context)
     assert result.success is True
@@ -175,8 +175,8 @@ def test_schema_validation_fatal_on_leftover_integer_primary_key(monkeypatch, re
     # A leftover un-cut legacy table (SHELL-4: assert_uuid_identity scans the
     # *whole* database, not just the sentinel constants).
     monkeypatch.setattr(
-        "scripts.verify_tables.verificar_tablas",
-        lambda db_path: {"faltantes": [], "cobertura_pct": 100.0},
+        "backend.bootstrap.steps.schema_validation_step.critical_table_coverage",
+        lambda conn: {"faltantes": [], "cobertura_pct": 100.0},
     )
     real_schema_context.conn.execute(
         "CREATE TABLE legacy_un_cut_table (id INTEGER PRIMARY KEY, nombre TEXT)"

@@ -16,7 +16,7 @@ def test_logistics_ddl_exists_only_in_migration():
     assert not offenders
     migration = ROOT / "migrations/standalone/171_logistics_bounded_context_schema.py"
     assert migration.exists() and "logistics_physical_containers" in migration.read_text()
-    engine = (ROOT / "migrations/engine.py").read_text(encoding="utf-8")
+    engine = (ROOT / "backend/infrastructure/db/migrations/engine.py").read_text(encoding="utf-8")
     assert '"171",  "migrations.standalone.171_logistics_bounded_context_schema"' in engine
 
 
@@ -48,7 +48,7 @@ def test_logistics_runtime_wiring_is_called_from_composition_root():
     composition = (ROOT / "backend/application/logistics/composition.py").read_text(
         encoding="utf-8")
     assert "LogisticsApplicationService(" in composition and "qr_signing_secret" in composition
-    engine = (ROOT / "migrations/engine.py").read_text()
+    engine = (ROOT / "backend/infrastructure/db/migrations/engine.py").read_text()
     assert '"172",  "migrations.standalone.172_logistics_loading_authorizations"' in engine
 
 

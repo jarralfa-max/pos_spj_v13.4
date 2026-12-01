@@ -60,7 +60,6 @@ class UnitRepository:
 
     # ── conversions ───────────────────────────────────────────────────────
     def save_conversion(self, conv: ProductUnitConversion) -> None:
-        self._ensure_fractional_column()
         self._conn.execute(
             """INSERT INTO product_unit_conversions
                (id, product_id, from_unit_id, to_unit_id, factor, rounding_scale,
@@ -73,18 +72,18 @@ class UnitRepository:
             (conv.id, conv.product_id, conv.from_unit_id, conv.to_unit_id,
              str(conv.factor), int(conv.rounding_scale), conv.effective_from,
              conv.effective_to, int(conv.active)))
-        self._conn.execute(
-            "UPDATE product_unit_conversions SET allow_fractional_receipt=? WHERE id=?",
-            (1 if conv.fractional_receipt else 0, conv.id))
+        if self._has_fractional_column():
+            self._conn.execute(
+                "UPDATE product_unit_conversions SET allow_fractional_receipt=? WHERE id=?",
+                (1 if conv.fractional_receipt else 0, conv.id))
 
-    def _ensure_fractional_column(self) -> None:
-        """La columna nace con la migración 286; las bases de prueba hechas a mano
-        no la traen y no deben romper el guardado."""
+    def _has_fractional_column(self) -> bool:
+        """La columna nace con la migración 286. Un repositorio no altera el
+        esquema (SDLC-CORE-008): en una base reducida sin la columna no se guarda
+        la marca y al leer rige el valor por omisión (True)."""
         columns = {row[1] for row in self._conn.execute(
             "PRAGMA table_info(product_unit_conversions)")}
-        if columns and "allow_fractional_receipt" not in columns:
-            self._conn.execute("ALTER TABLE product_unit_conversions ADD COLUMN"
-                               " allow_fractional_receipt INTEGER NOT NULL DEFAULT 1")
+        return "allow_fractional_receipt" in columns
 
     def list_conversions(self, *, product_id: str | None = None) -> list[ProductUnitConversion]:
         """Global conversions plus any specific to ``product_id``."""

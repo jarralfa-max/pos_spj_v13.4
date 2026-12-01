@@ -31,10 +31,9 @@ def qapp():
 
 
 @pytest.fixture
-def conn():
-    connection = sqlite3.connect(":memory:")
-    yield connection
-    connection.close()
+def conn(migrated_conn):
+    """Base migrada sin datos (SDLC-BI-002: sin esquema, una consulta es un error)."""
+    return migrated_conn
 
 
 def test_page_constructs_without_loading_charts(qapp, conn):

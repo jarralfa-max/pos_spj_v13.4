@@ -26,7 +26,10 @@ import sqlite3
 
 from backend.domain.sales.entities import Sale, SaleInvoiceRequest, SaleLine
 from backend.domain.sales.enums import InvoiceStatus, PaymentMethod, SaleStatus
-from backend.domain.sales.exceptions import PaymentReferenceDuplicatedError
+from backend.domain.sales.exceptions import (
+    PaymentReferenceDuplicatedError,
+    SaleConcurrentModificationError,
+)
 from backend.domain.sales.value_objects.quantity import Quantity
 from backend.domain.sales.value_objects.sale_payment import SalePayment, SalePaymentVoid
 from backend.domain.sales.value_objects.sale_coupon import SaleCoupon
@@ -62,8 +65,15 @@ class SaleRepository(SalesRepositoryBase):
             " WHERE p.method=? AND UPPER(TRIM(p.reference))=UPPER(TRIM(?)) LIMIT 1",
             (method, reference))
 
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        #: SDLC-ARQ-IDEM-004: versión con la que se LEYÓ cada venta en esta
+        #: sesión; guardar exige que la base siga en ella.
+        self._loaded_versions: dict[str, int] = {}
+
     def save(self, sale: Sale) -> None:
-        self._execute(
+        expected = self._loaded_versions.get(sale.id)
+        cursor = self._conn.execute(
             """
             INSERT INTO sales (
                 id, branch_id, cashier_user_id, operation_id, status, sale_number,
@@ -101,6 +111,7 @@ class SaleRepository(SalesRepositoryBase):
                 suspended_by_user_id=excluded.suspended_by_user_id,
                 suspended_workstation_id=excluded.suspended_workstation_id,
                 inventory_reservation_id=excluded.inventory_reservation_id
+            WHERE ? IS NULL OR sales.version = ?
             """,
             (
                 sale.id, sale.branch_id, sale.cashier_user_id, sale.operation_id,
@@ -115,10 +126,20 @@ class SaleRepository(SalesRepositoryBase):
                 sale.version, sale.created_at,
                 sale.suspended_at, sale.completed_at, sale.cancelled_at, sale.reversed_at,
                 sale.suspended_by_user_id, sale.suspended_workstation_id,
-                sale.inventory_reservation_id,
+                sale.inventory_reservation_id, expected, expected,
             ),
         )
-        self._execute("DELETE FROM sale_lines WHERE sale_id=?", (sale.id,))
+        if expected is not None and cursor.rowcount == 0:
+            raise SaleConcurrentModificationError(
+                "La venta cambió en otra sesión mientras la editabas; vuelve a abrirla y "
+                "repite el cambio.")
+        self._loaded_versions[sale.id] = sale.version
+        # SDLC-ARQ-IDEM-003: los hijos se guardan POR DIFERENCIA. Antes cada
+        # guardado borraba y reinsertaba líneas, pagos, cupones, devoluciones y
+        # facturas; un error a mitad dejaba la venta sin renglones. Sólo sale
+        # lo que el agregado ya no tiene (línea quitada del carrito, pago
+        # anulado —que antes queda en `sale_payment_voids`—, cupón retirado).
+        self._delete_missing("sale_lines", sale.id, [line.id for line in sale.lines])
         for line in sale.lines:
             self._execute(
                 """
@@ -127,6 +148,17 @@ class SaleRepository(SalesRepositoryBase):
                     unit_price, pricing_snapshot_id, discount_total, tax_total,
                     weight_source, lot_reference, created_at, updated_at
                 ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(id) DO UPDATE SET
+                    product_snapshot=excluded.product_snapshot,
+                    quantity=excluded.quantity,
+                    quantity_unit=excluded.quantity_unit,
+                    unit_price=excluded.unit_price,
+                    pricing_snapshot_id=excluded.pricing_snapshot_id,
+                    discount_total=excluded.discount_total,
+                    tax_total=excluded.tax_total,
+                    weight_source=excluded.weight_source,
+                    lot_reference=excluded.lot_reference,
+                    updated_at=excluded.updated_at
                 """,
                 (
                     line.id, line.sale_id, line.product_id,
@@ -138,19 +170,33 @@ class SaleRepository(SalesRepositoryBase):
                     line.created_at, line.updated_at,
                 ),
             )
-        self._execute("DELETE FROM sale_payments WHERE sale_id=?", (sale.id,))
+        # Pagos anulados (auditoría V02): sólo se agregan, nunca se reescriben.
+        # Van ANTES de quitar el pago vivo: la anulación nunca queda sin rastro.
+        for void in sale.voided_payments:
+            self._execute(
+                "INSERT OR IGNORE INTO sale_payment_voids (id, sale_id, payment_id, method,"
+                " amount, reference, captured_by_user_id, captured_at, reason,"
+                " voided_by_user_id, voided_at, operation_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                (void.id, void.sale_id, void.payment_id, enum_value(void.method),
+                 dec_str(void.amount), void.reference, void.captured_by_user_id,
+                 void.captured_at, void.reason, void.voided_by_user_id, void.voided_at,
+                 void.operation_id))
+        # Un pago anulado sale de `sale_payments` y libera su referencia (SDLC-PAY-002).
+        self._delete_missing("sale_payments", sale.id, [p.id for p in sale.payments])
         for payment in sale.payments:
             try:
                 self._execute(
                     """
                     INSERT INTO sale_payments (
-                        id, sale_id, method, amount, reference, captured_by_user_id, captured_at
-                    ) VALUES (?,?,?,?,?,?,?)
+                        id, sale_id, method, amount, reference, captured_by_user_id, captured_at,
+                        operation_id
+                    ) VALUES (?,?,?,?,?,?,?,?)
+                    ON CONFLICT(id) DO NOTHING
                     """,
                     (
                         payment.id, payment.sale_id, enum_value(payment.method),
                         dec_str(payment.amount), payment.reference,
-                        payment.captured_by_user_id, payment.captured_at,
+                        payment.captured_by_user_id, payment.captured_at, payment.operation_id,
                     ),
                 )
             except sqlite3.IntegrityError as exc:
@@ -159,23 +205,15 @@ class SaleRepository(SalesRepositoryBase):
                 raise PaymentReferenceDuplicatedError(
                     f"La referencia {payment.reference} ya está registrada en otra venta: un "
                     "mismo pago no puede respaldar dos cobros.") from exc
-        # Pagos anulados (auditoría V02): sólo se agregan, nunca se reescriben.
-        for void in sale.voided_payments:
-            self._execute(
-                "INSERT OR IGNORE INTO sale_payment_voids (id, sale_id, payment_id, method,"
-                " amount, reference, captured_by_user_id, captured_at, reason,"
-                " voided_by_user_id, voided_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                (void.id, void.sale_id, void.payment_id, enum_value(void.method),
-                 dec_str(void.amount), void.reference, void.captured_by_user_id,
-                 void.captured_at, void.reason, void.voided_by_user_id, void.voided_at))
-        self._execute("DELETE FROM sale_coupons WHERE sale_id=?", (sale.id,))
+        self._delete_missing("sale_coupons", sale.id, [c.id for c in sale.coupons])
         for cupon in sale.coupons:
             self._execute(
                 "INSERT INTO sale_coupons (id, sale_id, coupon_instance_id, code, benefit_type,"
-                " benefit_value, amount, applied_at) VALUES (?,?,?,?,?,?,?,?)",
+                " benefit_value, amount, applied_at) VALUES (?,?,?,?,?,?,?,?)"
+                " ON CONFLICT(id) DO NOTHING",
                 (cupon.id, sale.id, cupon.coupon_instance_id, cupon.code, cupon.benefit_type,
                  dec_str(cupon.benefit_value), dec_str(cupon.amount), cupon.applied_at))
-        self._execute("DELETE FROM sale_returns WHERE sale_id=?", (sale.id,))
+        # Devoluciones: sólo se agregan (migración 401 rechaza UPDATE/DELETE).
         for sale_return in sale.returns:
             self._execute(
                 """
@@ -183,6 +221,7 @@ class SaleRepository(SalesRepositoryBase):
                     id, sale_id, line_id, quantity, amount, reason,
                     requested_by_user_id, authorized_by_user_id, created_at
                 ) VALUES (?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(id) DO NOTHING
                 """,
                 (
                     sale_return.id, sale_return.sale_id, sale_return.line_id,
@@ -191,7 +230,8 @@ class SaleRepository(SalesRepositoryBase):
                     sale_return.authorized_by_user_id, sale_return.created_at,
                 ),
             )
-        self._execute("DELETE FROM sale_invoice_requests WHERE sale_id=?", (sale.id,))
+        self._delete_missing("sale_invoice_requests", sale.id,
+                             [i.id for i in sale.invoice_requests])
         for invoice in sale.invoice_requests:
             self._execute(
                 """
@@ -199,6 +239,14 @@ class SaleRepository(SalesRepositoryBase):
                     id, sale_id, tax_identifier, legal_name, cfdi_use, requested_by_user_id,
                     status, uuid_fiscal, error_message, requested_at, updated_at
                 ) VALUES (?,?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(id) DO UPDATE SET
+                    tax_identifier=excluded.tax_identifier,
+                    legal_name=excluded.legal_name,
+                    cfdi_use=excluded.cfdi_use,
+                    status=excluded.status,
+                    uuid_fiscal=excluded.uuid_fiscal,
+                    error_message=excluded.error_message,
+                    updated_at=excluded.updated_at
                 """,
                 (
                     invoice.id, invoice.sale_id, invoice.tax_identifier, invoice.legal_name,
@@ -207,6 +255,20 @@ class SaleRepository(SalesRepositoryBase):
                     invoice.updated_at,
                 ),
             )
+
+    #: Tablas hijas que `_delete_missing` puede depurar (nunca `sale_returns`).
+    _PRUNABLE_CHILDREN = frozenset(
+        {"sale_lines", "sale_payments", "sale_coupons", "sale_invoice_requests"})
+
+    def _delete_missing(self, table: str, sale_id: str, keep_ids: list[str]) -> None:
+        """Borra sólo los hijos de la venta que el agregado ya no tiene."""
+        if table not in self._PRUNABLE_CHILDREN:
+            raise ValueError(f"{table} no se depura por diferencia")
+        placeholders = ",".join("?" for _ in keep_ids)
+        sql = f"DELETE FROM {table} WHERE sale_id=?"
+        if keep_ids:
+            sql += f" AND id NOT IN ({placeholders})"
+        self._execute(sql, (sale_id, *keep_ids))
 
     def get(self, sale_id: str) -> Sale | None:
         row = self._query_one("SELECT * FROM sales WHERE id=?", (sale_id,))
@@ -219,6 +281,24 @@ class SaleRepository(SalesRepositoryBase):
         if row is None:
             return None
         return self._hydrate(row)
+
+    def find_payment_by_operation_id(self, operation_id: str) -> dict | None:
+        """El pago (vivo o anulado) que ya registró este intento, o None
+        (SDLC-ARQ-IDEM-001). ``{sale_id, payment_id, method, amount, voided}``."""
+        row = self._query_one(
+            "SELECT sale_id, id AS payment_id, method, amount FROM sale_payments"
+            " WHERE operation_id=?", (operation_id,))
+        voided = False
+        if row is None:
+            row = self._query_one(
+                "SELECT sale_id, payment_id, method, amount FROM sale_payment_voids"
+                " WHERE operation_id=?", (operation_id,))
+            voided = row is not None
+        if row is None:
+            return None
+        return {"sale_id": row["sale_id"], "payment_id": row["payment_id"],
+                "method": PaymentMethod(row["method"]), "amount": to_decimal(row["amount"]),
+                "voided": voided}
 
     def operation_exists(self, operation_id: str) -> bool:
         return self._scalar(
@@ -323,7 +403,8 @@ class SaleRepository(SalesRepositoryBase):
             method=PaymentMethod(v["method"]), amount=to_decimal(v["amount"]),
             reference=v["reference"], captured_by_user_id=v["captured_by_user_id"],
             captured_at=v["captured_at"], reason=v["reason"],
-            voided_by_user_id=v["voided_by_user_id"], voided_at=v["voided_at"])
+            voided_by_user_id=v["voided_by_user_id"], voided_at=v["voided_at"],
+            operation_id=v.get("operation_id"))
             for v in self._voids(row["id"])]
         return_rows = self._query(
             "SELECT * FROM sale_returns WHERE sale_id=? ORDER BY created_at", (row["id"],))
@@ -348,6 +429,7 @@ class SaleRepository(SalesRepositoryBase):
             rounding_adjustment=to_decimal(row["rounding_adjustment"]),
             total=to_decimal(row["total"]),
         )
+        self._loaded_versions[row["id"]] = row["version"]
         return Sale(
             id=row["id"], branch_id=row["branch_id"], cashier_user_id=row["cashier_user_id"],
             operation_id=row["operation_id"], status=SaleStatus(row["status"]),
@@ -389,6 +471,7 @@ class SaleRepository(SalesRepositoryBase):
             id=row["id"], sale_id=row["sale_id"], method=PaymentMethod(row["method"]),
             amount=to_decimal(row["amount"]), reference=row["reference"],
             captured_by_user_id=row["captured_by_user_id"], captured_at=row["captured_at"],
+            operation_id=row.get("operation_id"),
         )
 
     @staticmethod

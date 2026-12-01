@@ -170,7 +170,9 @@ class EvaluateCustomerBenefitsQuery:
                                       _dec(request.employee_discount), "Descuento de empleado"))
 
         for codigo in request.coupon_codes:
-            beneficio, motivo = self._coupon(str(codigo), subtotal, request.customer_id)
+            beneficio, motivo = self._coupon(str(codigo), subtotal, request.customer_id,
+                                             branch_id=request.branch_id,
+                                             at=request.occurred_at)
             if beneficio is None:
                 no_elegibles.append({"kind": "COUPON", "reference": codigo, "reason": motivo})
             else:
@@ -266,7 +268,8 @@ class EvaluateCustomerBenefitsQuery:
             })
 
     # ── instrumentos ─────────────────────────────────────────────────────
-    def _coupon(self, code: str, subtotal: Decimal, customer_id: str | None):
+    def _coupon(self, code: str, subtotal: Decimal, customer_id: str | None, *,
+                branch_id: str | None = None, at=None):
         from backend.domain.commercial_instruments.enums import CommercialBenefitType
         from backend.infrastructure.db.repositories.commercial_instruments.unit_of_work import (
             CommercialInstrumentsUnitOfWork,
@@ -284,10 +287,19 @@ class EvaluateCustomerBenefitsQuery:
         definicion = uow.coupon_definitions.get(instancia.definition_id)
         if definicion is None or not definicion.active:
             return None, "La definición del cupón no está activa"
-        ahora = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        if definicion.valid_from and ahora < str(definicion.valid_from):
+        # SDLC-LOY-001 (decisión 2026-11-19): hora LOCAL del negocio, la misma
+        # regla que el barrido (`CouponValidityPolicy`).
+        from backend.application.commercial_instruments.coupon_clock import local_now
+        from backend.domain.commercial_instruments.policies.coupon_validity_policy import (
+            EXPIRED,
+            NOT_YET,
+            coupon_validity,
+        )
+        vigencia = coupon_validity(definicion.valid_from, definicion.valid_to,
+                                   local_now(self._conn, branch_id, at=at))
+        if vigencia == NOT_YET:
             return None, "El cupón aún no entra en vigencia"
-        if definicion.valid_to and ahora[:len(str(definicion.valid_to))] > str(definicion.valid_to):
+        if vigencia == EXPIRED:
             return None, "El cupón ya venció"
         tipo = getattr(definicion.benefit_type, "value", definicion.benefit_type)
         valor = _dec(definicion.benefit_value)

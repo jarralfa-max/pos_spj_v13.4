@@ -116,6 +116,15 @@ class RecordSalePaymentUseCase(_SalesBaseUseCase):
             if denied is not None:
                 return denied
 
+            # SDLC-ARQ-IDEM-001: el mismo intento repetido (doble clic,
+            # reintento) devuelve el pago original. ANTES de revisar la referencia
+            # (la del propio pago original), del crédito, del vale
+            # y del mixto: una repetición no aparta otro vale ni otra deuda.
+            prior = uow.sales.find_payment_by_operation_id(operation_id)
+            if prior is not None:
+                return self._replay(prior, sale=sale, method=payment_method, amount=amount,
+                                    operation_id=operation_id)
+
             try:
                 _ensure_processor_reference(uow.sales, method=payment_method,
                                             reference=reference)
@@ -157,7 +166,7 @@ class RecordSalePaymentUseCase(_SalesBaseUseCase):
             try:
                 payment = sale.record_payment(
                     method=payment_method, amount=amount, captured_by_user_id=actor_user_id,
-                    reference=reference)
+                    reference=reference, operation_id=operation_id)
             except SalesDomainError as exc:
                 if payment_method is PaymentMethod.VOUCHER:
                     # El pago no entró: el vale no queda apartado.
@@ -182,4 +191,23 @@ class RecordSalePaymentUseCase(_SalesBaseUseCase):
                        actor_user_id=actor_user_id, method=payment_method.value,
                        amount=str(payment.amount), payment_id=payment.id)
         return SaleResult.ok("Pago registrado", entity_id=sale.id, operation_id=operation_id,
-                             sale=SaleDTO.from_entity(sale))
+                             sale=SaleDTO.from_entity(sale), payment_id=payment.id)
+
+    @staticmethod
+    def _replay(prior: dict, *, sale, method: PaymentMethod, amount: Decimal,
+                operation_id: str) -> SaleResult:
+        """Repetición de un intento ya aplicado: el resultado original, sin
+        efectos. Misma clave con otra venta, otro método u otro monto es un
+        CONFLICTO, no un éxito (precedente: Compras, auditoría C19). En un vale
+        el monto lo topa el saldo del vale, así que sólo se compara el método."""
+        same_amount = (method is PaymentMethod.VOUCHER
+                       or Decimal(str(prior["amount"])) == Decimal(str(amount)))
+        if prior["sale_id"] != sale.id or prior["method"] is not method or not same_amount:
+            return SaleResult.fail(
+                "La operación ya registró otro pago; use una clave nueva",
+                "IDEMPOTENCY_CONFLICT", operation_id=operation_id)
+        message = ("Pago ya registrado y anulado después" if prior["voided"]
+                   else "Pago ya registrado")
+        return SaleResult.ok(message, entity_id=sale.id, operation_id=operation_id,
+                             sale=SaleDTO.from_entity(sale), payment_id=prior["payment_id"],
+                             replayed=True, voided=prior["voided"])

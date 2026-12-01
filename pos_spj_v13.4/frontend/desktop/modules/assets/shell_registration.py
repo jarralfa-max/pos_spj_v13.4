@@ -70,11 +70,11 @@ def build_assets_route_definition() -> RouteDefinition:
 def create_assets_view(connection, session_context):
     """Raíz de composición del módulo.
 
-    `connection` se acepta y no se usa, y conviene que quede escrito: la firma
-    es la que el shell invoca para todos los módulos, y el día que existan los
-    repositorios de activos ésta es la línea donde se construyen los servicios
-    de consulta. Dejarla fuera obligaría a cambiar también el activador.
+    `connection` construye hoy el resolvedor de alcance (SDLC-ASSET-007); el
+    día que existan los repositorios de activos ésta es también la línea donde
+    se construyen los servicios de consulta.
     """
+    from backend.application.assets.scope_resolver import AssetScopeResolver
     from frontend.desktop.modules.assets.assets_presenter import AssetsPresenter
     from frontend.desktop.modules.assets.assets_workspace import AssetsWorkspace
 
@@ -83,6 +83,8 @@ def create_assets_view(connection, session_context):
         # Vacío porque no hay nada que inyectar: ningún servicio de consulta de
         # activos se puede construir sin repositorios, y no existen.
         query_services={},
+        # SDLC-ASSET-007: el alcance sale del resolvedor común de sucursales.
+        scope_resolver=AssetScopeResolver.from_connection(connection),
     )
     return AssetsWorkspace(presenter)
 

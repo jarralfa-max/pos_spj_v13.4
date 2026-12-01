@@ -15,6 +15,6 @@ def test_losses_schema_ddl_lives_only_in_migrations():
 
 
 def test_losses_migration_is_registered_in_engine():
-    source = (ROOT / "migrations/engine.py").read_text(encoding="utf-8")
+    source = (ROOT / "backend/infrastructure/db/migrations/engine.py").read_text(encoding="utf-8")
     assert '"174"' in source
     assert "174_losses_bounded_context_schema" in source

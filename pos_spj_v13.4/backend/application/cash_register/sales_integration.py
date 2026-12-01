@@ -222,6 +222,9 @@ class CashSalesIntegrationService:
             prior_operation = uow.ledger.get_by_operation(operation_id)
             if prior_operation:
                 return LedgerCommandResult(prior_operation["id"], "Compensación ya registrada", True)
+            # SDLC-ARQ-IDEM-003: también una venta sin efectivo (tarjeta,
+            # transferencia) deja su registro de cobro como REVERSED.
+            uow.settlements.mark_sale_reversed(sale_id)
             original = uow.ledger.find_sale_entry(sale_id)
             if not original:
                 return LedgerCommandResult(sale_id, "Venta sin efectivo; no requiere compensación", True)

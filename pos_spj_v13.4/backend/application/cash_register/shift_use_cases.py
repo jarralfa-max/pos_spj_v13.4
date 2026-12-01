@@ -143,6 +143,14 @@ class _TransitionUseCase:
             shift = uow.shifts.get(shift_id)
             if not shift or shift["branch_id"] != branch_id:
                 raise CashInvalidStateError("Turno no encontrado en la sucursal")
+            # SDLC-ARQ-IDEM-002: repetir la misma operación (timeout, reintento)
+            # devuelve lo ya aplicado; mismo criterio que la reasignación.
+            prior = uow.audit.find(action=self.event_name, operation_id=operation_id)
+            if prior:
+                if prior["entity_id"] != shift_id:
+                    raise CashDuplicateOperationError(
+                        "Esa operación ya se usó con otro turno.")
+                return ShiftResult(shift_id, f"Turno {self.target_status.value}", True)
             # Auditoría CJA-02: el turno de otro cajero sólo lo interviene un
             # supervisor, con motivo, y queda dicho en el evento.
             from backend.application.cash_register.shift_ownership import (

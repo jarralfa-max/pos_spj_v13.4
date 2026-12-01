@@ -18,6 +18,7 @@ from backend.application.sales.use_cases._base import _SalesBaseUseCase
 from backend.domain.sales.entities import Sale
 from backend.domain.sales.events import SaleEvents
 from backend.domain.sales.exceptions import (
+    PricingEngineFailedError,
     SaleCustomerNotFoundError,
     SalesDomainError,
     SaleNotFoundError,
@@ -118,8 +119,11 @@ class AddSaleLineUseCase(_SalesBaseUseCase):
         quantity_unit: str = "PZA", product_snapshot: Mapping[str, Any] | None = None,
         pricing_snapshot_id: str | None = None, weight_source: str | None = None,
         lot_reference: str | None = None, max_sellable: Decimal | None = None,
-        scale_state=None,
+        scale_state=None, authorizer_user_id: str | None = None, reason: str | None = None,
     ) -> SaleResult:
+        """``authorizer_user_id``/``reason`` (SDLC-SALES-001): otro usuario con
+        `POS.precio.sobrescribir` autoriza el precio de catálogo si Precios falló,
+        o un precio bajo el mínimo (decisión del responsable 2026-11-16)."""
         try:
             self._auth.require(actor_user_id, SalesPermissions.LINE_ADD)
             if weight_source == "SCALE":
@@ -135,14 +139,57 @@ class AddSaleLineUseCase(_SalesBaseUseCase):
                     _validate_scale_capture(connection, sale, scale_state, quantity, quantity_unit)
                 except ValueError as exc:
                     return SaleResult.fail(str(exc), "INVALID_SCALE_READING", operation_id=operation_id)
-            resolved = self._price(sale, product_id, quantity)
             snapshot = dict(product_snapshot or {})
-            snapshot["price_source"] = (self.PRICE_FROM_CATALOG if resolved is None
-                                        else self.PRICE_FROM_PRICING)
+            authorized = {}
+
+            def _authorize_price(amount):
+                """None si otro usuario autorizó con motivo; si no, el fallo."""
+                try:
+                    self._authorizer().authorize_exception(
+                        authorizer_user_id=authorizer_user_id, requested_by=actor_user_id,
+                        permission_code=SalesPermissions.PRICE_OVERRIDE,
+                        operation_id=operation_id, reason=reason.strip(),
+                        amount=amount, sale_id=sale_id)
+                except SalesDomainError as denied:
+                    return fail_from_domain_error(denied, operation_id=operation_id)
+                snapshot["price_authorized_by"] = authorizer_user_id
+                snapshot["price_authorization_reason"] = reason.strip()
+                authorized.update(authorized_by=authorizer_user_id, reason=reason.strip())
+                return None
+
+            has_reason = authorizer_user_id is not None and bool((reason or "").strip())
+            try:
+                resolved = self._price(sale, product_id, quantity)
+                minimum = self._minimum(sale, product_id, quantity)
+                snapshot["price_source"] = (self.PRICE_FROM_CATALOG if resolved is None
+                                            else self.PRICE_FROM_PRICING)
+            except PricingEngineFailedError as exc:
+                if not has_reason:
+                    return fail_from_domain_error(exc, operation_id=operation_id)
+                fallo = _authorize_price(unit_price * quantity)
+                if fallo is not None:
+                    return fallo
+                resolved, minimum = None, None
+                snapshot["price_source"] = self.PRICE_FROM_CATALOG_AUTHORIZED
+                authorized["price_source"] = self.PRICE_FROM_CATALOG_AUTHORIZED
+            charged = unit_price if resolved is None else resolved
+            if minimum is not None and Decimal(str(charged)) < Decimal(str(minimum)):
+                # Decisión del responsable 2026-11-16: bajo el mínimo sólo con
+                # `POS.precio.sobrescribir`, motivo y rastro (snapshot y evento).
+                if not has_reason:
+                    return SaleResult.fail(
+                        f"El precio ${charged} está bajo el mínimo ${minimum}: requiere la "
+                        "autorización de otro usuario y un motivo", "BELOW_MINIMUM",
+                        operation_id=operation_id)
+                fallo = _authorize_price(Decimal(str(charged)) * quantity)
+                if fallo is not None:
+                    return fallo
+                snapshot["below_minimum"] = str(minimum)
+                authorized["below_minimum"] = str(minimum)
             try:
                 line = sale.add_line(
                     product_id=product_id, quantity=Quantity(quantity, quantity_unit),
-                    unit_price=unit_price if resolved is None else resolved,
+                    unit_price=charged,
                     product_snapshot=snapshot,
                     pricing_snapshot_id=pricing_snapshot_id, weight_source=weight_source,
                     lot_reference=lot_reference, max_sellable=max_sellable)
@@ -151,7 +198,7 @@ class AddSaleLineUseCase(_SalesBaseUseCase):
             uow.sales.save(sale)
             self._emit(uow, SaleEvents.LINE_ADDED, entity_id=sale.id, operation_id=operation_id,
                        branch_id=sale.branch_id, actor_user_id=actor_user_id,
-                       line_id=line.id, product_id=product_id)
+                       line_id=line.id, product_id=product_id, **authorized)
         return SaleResult.ok("Línea agregada", entity_id=sale.id, operation_id=operation_id,
                              line_id=line.id, sale=SaleDTO.from_entity(sale))
 

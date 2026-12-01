@@ -20,6 +20,22 @@ from backend.domain.forecasting.value_objects.time_series import TimeSeriesObser
 from backend.infrastructure.db.sales_read_source import sale_lines_source, sales_source
 
 SERIES_KEY = "daily_sales_by_product"
+REVENUE_SERIES_KEY = "daily_revenue"
+
+
+def _fill_gaps(by_date: dict, date_from: date, date_to: date) -> tuple[TimeSeriesObservation, ...]:
+    observations: list[TimeSeriesObservation] = []
+    current = date_from
+    while current <= date_to:
+        key = current.isoformat()
+        if key in by_date:
+            observations.append(TimeSeriesObservation(timestamp=current, value=by_date[key]))
+        else:
+            observations.append(TimeSeriesObservation(
+                timestamp=current, value=Decimal("0"), is_imputed=True,
+                imputation_reason="no_sales_recorded"))
+        current += timedelta(days=1)
+    return tuple(observations)
 
 
 class SqliteDailyProductSalesReader:
@@ -71,3 +87,42 @@ class SqliteDailyProductSalesReader:
                 ))
             current += timedelta(days=1)
         return tuple(observations)
+
+
+class SqliteDailyRevenueReader:
+    """`daily_revenue` (SDLC-BI-003): total vendido por día, en `Decimal`."""
+
+    def __init__(self, conn) -> None:
+        self._conn = conn
+
+    def read_observations(self, series_key: str, dimension_filter: dict[str, str],
+                          date_from: date, date_to: date) -> tuple[TimeSeriesObservation, ...]:
+        if series_key != REVENUE_SERIES_KEY:
+            raise ValueError(
+                f"{type(self).__name__} only serves {REVENUE_SERIES_KEY!r}, got {series_key!r}")
+        clauses = ["v.estado = 'completada'", "DATE(v.fecha) BETWEEN ? AND ?"]
+        params: list = [date_from.isoformat(), date_to.isoformat()]
+        branch_id = dimension_filter.get("branch")
+        if branch_id:
+            clauses.append("v.sucursal_id = ?")
+            params.append(branch_id)
+        rows = self._conn.execute(
+            "SELECT DATE(v.fecha) AS d, SUM(v.total) AS t "
+            f"FROM {sales_source(self._conn)} v WHERE {' AND '.join(clauses)} GROUP BY d",
+            params).fetchall()
+        return _fill_gaps({r[0]: Decimal(str(r[1] or 0)) for r in rows}, date_from, date_to)
+
+
+class SqliteForecastingSeriesReader:
+    """Un lector por serie del catálogo, detrás de un solo `TimeSeriesReaderPort`."""
+
+    def __init__(self, conn) -> None:
+        self._readers = {SERIES_KEY: SqliteDailyProductSalesReader(conn),
+                         REVENUE_SERIES_KEY: SqliteDailyRevenueReader(conn)}
+
+    def read_observations(self, series_key: str, dimension_filter: dict[str, str],
+                          date_from: date, date_to: date) -> tuple[TimeSeriesObservation, ...]:
+        reader = self._readers.get(series_key)
+        if reader is None:
+            raise ValueError(f"Serie sin lector: {series_key!r}")
+        return reader.read_observations(series_key, dimension_filter, date_from, date_to)

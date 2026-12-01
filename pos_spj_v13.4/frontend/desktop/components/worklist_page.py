@@ -16,6 +16,7 @@ Two hook styles are supported so a page never needs both:
 
 from __future__ import annotations
 
+from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QHBoxLayout, QLabel, QSplitter, QStackedWidget, QVBoxLayout, QWidget
 
 from frontend.desktop.components.buttons import create_secondary_button
@@ -204,6 +205,21 @@ class WorklistPage(QWidget):
 
     def selected_id(self):
         return self._selected()
+
+    def select_record(self, record_id: str) -> bool:
+        """Selecciona la fila con esa identidad en la página cargada (SDLC-ORD-008).
+        `False` si no está: otra sucursal, otro estado u otra página de resultados."""
+        if not self.columns or not record_id:
+            return False
+        self.ensure_loaded()
+        for row in range(self._table.rowCount()):
+            item = self._table.item(row, 0)
+            if item is not None and item.data(Qt.UserRole) == record_id:
+                self._table.setRowHidden(row, False)
+                self._table.selectRow(row)
+                self._table.scrollToItem(item)
+                return True
+        return False
 
     # helpers -------------------------------------------------------------------
     def set_table(self, model) -> None:

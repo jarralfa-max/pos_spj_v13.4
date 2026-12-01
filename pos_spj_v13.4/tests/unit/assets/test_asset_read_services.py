@@ -17,6 +17,7 @@ from backend.application.assets.queries.asset_read_services import (
     AssetWarrantyQueryService,
     MaintenanceWorkOrderQueryService,
 )
+from backend.application.assets.scopes import AssetDataScope, AssetScopeLevel
 from backend.domain.assets.entities.asset import Asset
 from backend.domain.assets.entities.asset_assignment import AssetAssignment
 from backend.domain.assets.entities.asset_category import AssetCategory
@@ -32,6 +33,10 @@ from backend.domain.assets.enums import (
     MaintenanceType,
 )
 from backend.domain.finance.value_objects.money import Money
+
+# SDLC-ASSET-007: los servicios exigen alcance; estas pruebas son de forma,
+# no de alcance (eso vive en test_asset_scope_enforcement.py).
+_COMPANY = AssetDataScope(level=AssetScopeLevel.COMPANY)
 
 
 class _FakeAssetRepo:
@@ -118,7 +123,7 @@ class TestAssetDirectoryQueryService:
                              current_branch_id="br-1", current_location_id=loc.id)
         svc = AssetDirectoryQueryService(_FakeAssetRepo([asset]), _FakeCategoryRepo([cat]),
                                          _FakeLocationRepo([loc]))
-        results = svc.list_by_branch("br-1")
+        results = svc.list_by_branch("br-1", scope=_COMPANY)
         assert len(results) == 1
         assert results[0].category_name == "Refrigeración"
         assert results[0].location_name == "Cocina"
@@ -127,7 +132,7 @@ class TestAssetDirectoryQueryService:
         asset = _asset()
         svc = AssetDirectoryQueryService(_FakeAssetRepo([asset]), _FakeCategoryRepo([]),
                                          _FakeLocationRepo([]))
-        results = svc.list_by_branch("br-1")
+        results = svc.list_by_branch("br-1", scope=_COMPANY)
         assert results[0].category_name is None
 
 
@@ -135,7 +140,7 @@ class TestAssetDetailQueryService:
     def test_get_returns_none_for_unknown_asset(self):
         svc = AssetDetailQueryService(_FakeAssetRepo([]), _FakeCategoryRepo([]),
                                       _FakeLocationRepo([]), _FakeAssignmentRepo([]))
-        assert svc.get("missing") is None
+        assert svc.get("missing", scope=_COMPANY) is None
 
     def test_get_reports_active_assignment(self):
         asset = _asset()
@@ -143,7 +148,7 @@ class TestAssetDetailQueryService:
                                             "op-1", employee_id="emp-1")
         svc = AssetDetailQueryService(_FakeAssetRepo([asset]), _FakeCategoryRepo([]),
                                       _FakeLocationRepo([]), _FakeAssignmentRepo([assignment]))
-        detail = svc.get(asset.id)
+        detail = svc.get(asset.id, scope=_COMPANY)
         assert detail.has_active_assignment is True
 
 
@@ -155,7 +160,7 @@ class TestAssetDashboardQueryService:
         a2.commission()
         a2.suspend()
         svc = AssetDashboardQueryService(_FakeAssetRepo([a1, a2]))
-        kpis = svc.kpis(branch_id="br-1")
+        kpis = svc.kpis(branch_id="br-1", scope=_COMPANY)
         assert kpis.total_assets == 2
         assert kpis.available == 1
         assert kpis.out_of_service == 1
@@ -165,7 +170,7 @@ class TestMaintenanceWorkOrderQueryService:
     def test_list_open_for_asset(self):
         wo = MaintenanceWorkOrder.create("WO-1", "asset-1", MaintenanceType.CORRECTIVE, "op-1")
         svc = MaintenanceWorkOrderQueryService(_FakeWorkOrderRepo([wo]))
-        results = svc.list_open_for_asset("asset-1")
+        results = svc.list_open_for_asset("asset-1", scope=_COMPANY)
         assert len(results) == 1
         assert results[0].work_order_number == "WO-1"
 
@@ -175,7 +180,7 @@ class TestAssetWarrantyQueryService:
         w = AssetWarranty.create("asset-1", "provider-1", "MANUFACTURER", date.today(),
                                  date.today() + timedelta(days=10), "op-1")
         svc = AssetWarrantyQueryService(_FakeWarrantyRepo([w]))
-        results = svc.list_expiring(within_days=30)
+        results = svc.list_expiring(within_days=30, scope=_COMPANY)
         assert len(results) == 1
         assert results[0].asset_id == "asset-1"
 
@@ -185,6 +190,6 @@ class TestAssetDisposalQueryService:
         req = AssetDisposalRequest.create("asset-1", AssetDisposalReason.OBSOLESCENCE, "u1",
                                           "reemplazo", "op-1")
         svc = AssetDisposalQueryService(_FakeDisposalRequestRepo([req]))
-        results = svc.list_pending_review()
+        results = svc.list_pending_review(scope=_COMPANY)
         assert len(results) == 1
         assert results[0].reason is AssetDisposalReason.OBSOLESCENCE

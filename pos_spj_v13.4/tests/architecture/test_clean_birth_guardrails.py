@@ -606,10 +606,14 @@ def test_deferred_debt_tables_are_born_clean_uuid_identity():
     migrator.up(conn)
     conn.commit()
 
-    for table in ("assets", "asset_maintenance", "fixed_assets",
-                  "depreciacion_acumulada"):
-        cols = {r[1]: (r[2].upper(), r[5]) for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
-        assert cols["id"] == ("TEXT", 1), f"{table}.id must be TEXT PRIMARY KEY"
+    cols = {r[1]: (r[2].upper(), r[5]) for r in conn.execute("PRAGMA table_info(fixed_assets)").fetchall()}
+    assert cols["id"] == ("TEXT", 1), "fixed_assets.id must be TEXT PRIMARY KEY"
+    # SDLC-ASSET-004: assets / asset_maintenance / depreciacion_acumulada no
+    # tenían lector ni escritor; la 414 las retira de toda base nueva.
+    for gone in ("assets", "asset_maintenance", "depreciacion_acumulada"):
+        assert conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name=?", (gone,)
+        ).fetchone() is None, f"{gone} debe desaparecer (414)"
 
     # FASE 20: fixed_assets pertenece al bounded context financiero (117);
     # las tablas de traza 083 (asset_depreciation_entries, maintenance_records,
@@ -696,9 +700,13 @@ def test_whatsapp_messaging_tables_are_born_clean_uuid_identity():
     migrator.up(conn)
     conn.commit()
 
-    for table in ("whatsapp_queue", "whatsapp_numeros", "wa_reminder_queue"):
+    for table in ("whatsapp_queue", "wa_reminder_queue"):
         cols = {r[1]: (r[2].upper(), r[5]) for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
         assert cols["id"] == ("TEXT", 1), f"{table}.id must be TEXT PRIMARY KEY"
+    # SDLC-WA-013: la migración 411 retira `whatsapp_numeros` (tokens en claro);
+    # el registro de números es `whatsapp_channel_numbers`.
+    assert not conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='whatsapp_numeros'").fetchone()
 
     # Los escritores legacy que esta prueba leía (`MessageQueue.enqueue`,
     # `WhatsAppConfigRepository.save_numero`) se borraron; leerlos daba
@@ -708,12 +716,9 @@ def test_whatsapp_messaging_tables_are_born_clean_uuid_identity():
     for table in ("whatsapp_queue", "whatsapp_numeros", "wa_reminder_queue"):
         assert_no_production_writer(table)
 
-    # FUERA DE ALCANCE, Y NO POR DESCUIDO: `whatsapp_service/state/reminder_engine.py`
-    # (microservicio, fuera de `_PRODUCTION_ROOTS`) sí inserta en
-    # `wa_reminder_queue` sin id, con `lastrowid`, y crea su propia versión
-    # INTEGER AUTOINCREMENT de la tabla. Hoy nadie instancia `ReminderEngine`;
-    # si se cableara contra la base del ERP, cada INSERT chocaría con
-    # `id TEXT NOT NULL` y lo tragaría su `except`. Reportado, no cubierto aquí.
+    # SDLC-WA-006: el único escritor de `wa_reminder_queue` en el microservicio
+    # (`whatsapp_service/state/reminder_engine.py`, INTEGER AUTOINCREMENT, sin
+    # id) se retiró: nadie lo instanciaba y sus eventos no tenían consumidor.
 
 
 def test_notification_tables_are_born_clean_uuid_identity():
@@ -936,17 +941,13 @@ def test_activos_tables_are_born_clean_uuid_identity():
     migrator.up(conn)
     conn.commit()
 
-    act = {r[1]: (r[2].upper(), r[5]) for r in conn.execute("PRAGMA table_info(activos)").fetchall()}
-    assert act["id"] == ("TEXT", 1)
-    assert act["responsable_id"][0] == "TEXT"
-
-    man = {r[1]: (r[2].upper(), r[5]) for r in conn.execute("PRAGMA table_info(mantenimientos)").fetchall()}
-    assert man["id"] == ("TEXT", 1)
-    assert man["activo_id"][0] == "TEXT"
-
-    dep = {r[1]: (r[2].upper(), r[5]) for r in conn.execute("PRAGMA table_info(depreciacion_acumulada)").fetchall()}
-    assert dep["id"] == ("TEXT", 1)
-    assert dep["activo_id"][0] == "TEXT"
+    # SDLC-ASSET-004: estas tablas legacy no tienen lector ni escritor; la 414
+    # las retira de toda base nueva (en una base existente sólo si están
+    # vacías: con filas esperan a migrarse al EAM, SDLC-ASSET-010).
+    for gone in ("activos", "mantenimientos", "depreciacion_acumulada"):
+        assert conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name=?", (gone,)
+        ).fetchone() is None, f"{gone} debe desaparecer (414)"
 
 
     # Los escritores legacy que esta prueba leía para comprobar que acuñaban
@@ -1076,6 +1077,10 @@ DDL_ALLOWLIST = {
     # Herramienta excepcional de conservación de datos (producción); NO es el
     # flujo normal de desarrollo. Reescribe tablas por diseño.
     "backend/infrastructure/db/uuid_cutover.py",
+    # Motor de migraciones (SDLC-CORE-008, decisión del responsable 2026-11-20):
+    # se mudó desde `migrations/engine.py`; su único DDL es la tabla de control
+    # `schema_migrations`. Es código de migración, no un servicio.
+    "backend/infrastructure/db/migrations/engine.py",
     # Bootstrap centralizado aprobado: espejo del esquema canónico para
     # conexiones nuevas (invoca migraciones, no define entidades propias).
     # Migrador de esquema delivery: infra de schema (pendiente de fusión a
@@ -1259,10 +1264,8 @@ _SCHEMA_PACKAGE = "backend/infrastructure/db/schema/"
 #: ran". Crea las tablas al abrir la pantalla, así que `schema_version` no las
 #: registra y la migración que no corrió deja de notarse — que es justo lo que
 #: hace falta notar. Y una comodidad de desarrollo queda corriendo en producción.
-_RUNTIME_SCHEMA_BOOTSTRAPS = frozenset({
-    "frontend/desktop/modules/finance/suppliers/supplier_routes.py",
-    "frontend/desktop/modules/hr/hr_routes.py",
-})
+#: SDLC-CORE-003 quitó las dos (migración 420): el trinquete llegó a cero.
+_RUNTIME_SCHEMA_BOOTSTRAPS: frozenset[str] = frozenset()
 
 _SCHEMA_CALL = re.compile(r"\bcreate_[a-z_]+_schema\s*\(")
 

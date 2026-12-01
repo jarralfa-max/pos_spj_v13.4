@@ -615,7 +615,7 @@ def test_the_live_app_wires_the_refresher():
 
 
 def test_migration_347_is_registered():
-    src = (APP_ROOT / "migrations/engine.py").read_text(encoding="utf-8")
+    src = (APP_ROOT / "backend/infrastructure/db/migrations/engine.py").read_text(encoding="utf-8")
     tree = ast.parse(src)
     assert "migrations.standalone.347_permissions_audit_968e0bc" in src and tree
 

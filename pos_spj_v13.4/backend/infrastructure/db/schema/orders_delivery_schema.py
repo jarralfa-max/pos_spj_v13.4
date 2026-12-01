@@ -56,6 +56,8 @@ ORDERS_DELIVERY_TABLES: tuple[str, ...] = (
     "driver_cash_collections",
     "driver_settlements",
     "orders_delivery_outbox",
+    "delivery_driver_locations",
+    "orders_delivery_settings",
 )
 
 _DDL = (
@@ -230,6 +232,7 @@ _DDL = (
         cash_to_collect TEXT NOT NULL DEFAULT '0',
         payment_method_expected TEXT,
         operation_id TEXT NOT NULL UNIQUE,
+        delivery_pin_hash TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
     )
@@ -374,6 +377,36 @@ _DDL = (
         processed_at TEXT
     )
     """,
+    # ── Ubicación del repartidor en ruta (SDLC-ORD-007) ─────────────────
+    # Coordenadas REAL: dato geográfico, no importe (excepción de ORD-30).
+    # La precisión va en metros enteros. `operation_id` UNIQUE = idempotencia
+    # del punto que reenvía la cola offline de la PWA.
+    """
+    CREATE TABLE IF NOT EXISTS delivery_driver_locations (
+        id TEXT NOT NULL PRIMARY KEY,
+        driver_id TEXT NOT NULL,
+        branch_id TEXT NOT NULL,
+        latitude REAL NOT NULL,
+        longitude REAL NOT NULL,
+        accuracy_meters INTEGER,
+        captured_at TEXT NOT NULL,
+        received_at TEXT NOT NULL,
+        operation_id TEXT NOT NULL UNIQUE
+    )
+    """,
+    # ── Configuración de Pedidos por sucursal (SDLC-ORD-007) ────────────
+    # Clave/valor: hoy sólo `delivery_pin_min_amount` (monto decimal en texto).
+    """
+    CREATE TABLE IF NOT EXISTS orders_delivery_settings (
+        id TEXT NOT NULL PRIMARY KEY,
+        branch_id TEXT NOT NULL,
+        setting_key TEXT NOT NULL,
+        setting_value TEXT NOT NULL,
+        updated_by TEXT,
+        updated_at TEXT NOT NULL,
+        UNIQUE(branch_id, setting_key)
+    )
+    """,
 )
 
 _INDEXES = (
@@ -425,6 +458,10 @@ _INDEXES = (
     " ON orders_delivery_outbox(status)",
     "CREATE INDEX IF NOT EXISTS idx_orders_delivery_outbox_aggregate"
     " ON orders_delivery_outbox(aggregate_type, aggregate_id)",
+    "CREATE INDEX IF NOT EXISTS idx_delivery_driver_locations_driver"
+    " ON delivery_driver_locations(driver_id, captured_at)",
+    "CREATE INDEX IF NOT EXISTS idx_delivery_driver_locations_received"
+    " ON delivery_driver_locations(received_at)",
 )
 
 

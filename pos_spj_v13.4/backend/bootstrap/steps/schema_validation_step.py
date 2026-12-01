@@ -21,6 +21,8 @@ Three different bars, deliberately:
 """
 from __future__ import annotations
 
+from backend.infrastructure.db.schema_coverage import critical_table_coverage
+
 from backend.bootstrap.bootstrap_context import BootstrapContext
 from backend.bootstrap.bootstrap_severity import BootstrapFailureReason
 from backend.bootstrap.bootstrap_state import BootstrapState
@@ -88,9 +90,7 @@ class SchemaValidationStep:
 
     def _check_broad_coverage(self, context: BootstrapContext) -> BootstrapStepResult | None:
         try:
-            from scripts.verify_tables import verificar_tablas
-
-            resultado = verificar_tablas(str(context.db_path))
+            resultado = critical_table_coverage(context.conn)
         except Exception:
             return None  # informational only — never fail the boot over this check itself
 

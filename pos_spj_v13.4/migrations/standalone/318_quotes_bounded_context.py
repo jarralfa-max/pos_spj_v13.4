@@ -57,12 +57,12 @@ def _copiar_legacy(conn) -> tuple[int, int]:
         " (SELECT 1 FROM quotes n WHERE n.legacy_quote_id = q.id)").fetchall()
     ultimo = conn.execute("SELECT MAX(CAST(SUBSTR(quote_number, 5) AS INTEGER)) FROM quotes"
                           " WHERE quote_number LIKE 'COT-%'").fetchone()[0] or 0
-    for (legacy_id, folio, _cliente, subtotal, descuento, total, estado, notas, vence,
+    for (cotizacion_anterior_id, folio, _cliente, subtotal, descuento, total, estado, notas, vence,
          usuario, sucursal, fecha, customer_id) in filas:
         if not customer_id:
             omitidas += 1
             logger.warning("318: cotización legacy %s sin cliente canónico; se omite.",
-                           legacy_id)
+                           cotizacion_anterior_id)
             continue
         ultimo += 1
         ahora = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -76,12 +76,12 @@ def _copiar_legacy(conn) -> tuple[int, int]:
             (quote_id, f"COT-{ultimo:06d}", customer_id, sucursal or "",
              _STATUS.get(str(estado or "").lower(), "SENT"),
              str(vence or date.fromisoformat(creada[:10]).isoformat())[:10], nota.strip(),
-             _dec(subtotal), _dec(descuento), _dec(total), str(usuario or "legacy"), legacy_id,
+             _dec(subtotal), _dec(descuento), _dec(total), str(usuario or "legacy"), cotizacion_anterior_id,
              creada, ahora))
         if _tabla(conn, "cotizaciones_detalle"):
             detalle = conn.execute(
                 "SELECT producto_id, nombre, cantidad, unidad, precio_unitario, subtotal"
-                " FROM cotizaciones_detalle WHERE cotizacion_id=?", (legacy_id,)).fetchall()
+                " FROM cotizaciones_detalle WHERE cotizacion_id=?", (cotizacion_anterior_id,)).fetchall()
             for n, (producto, nombre, cantidad, unidad, precio, importe) in enumerate(detalle, 1):
                 conn.execute(
                     "INSERT INTO quote_lines (id, quote_id, line_number, product_id,"

@@ -87,15 +87,13 @@ from backend.application.use_cases.hr.shift_use_cases import (
     CreateShiftUseCase,
 )
 from backend.domain.hr.policies.authorization_policy import AuthorizationPolicy
-from backend.infrastructure.db.schema.hr_schema import create_hr_schema
 from frontend.desktop.modules.hr.hr_presenter import HRPresenter
 
 
 def build_hr_presenter(connection, session_context=None, *,
                        authorization: AuthorizationPolicy | None = None) -> HRPresenter:
-    # Idempotent bootstrap (the schema DDL uses IF NOT EXISTS internally);
-    # guarantees the tables exist even on a dev DB opened before migration 118 ran.
-    create_hr_schema(connection)
+    # El esquema es de las migraciones (118, 335, 337, 420); la UI ya no ejecuta
+    # DDL al construirse (SDLC-CORE-003).
     auth = authorization or AuthorizationPolicy(HRSessionPermissionChecker(session_context))
 
     query_services = {

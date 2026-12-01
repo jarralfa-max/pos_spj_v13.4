@@ -47,6 +47,17 @@ class SqlitePermissionRepository(SecurityRepositoryBase):
         row = self._query_one("SELECT rol FROM usuarios WHERE id=?", (str(user_id).strip(),))
         return None if row is None else (row["rol"] or "")
 
+    def user_is_active(self, user_id: str) -> bool:
+        """`usuarios.activo` (SDLC-SEC-002: un usuario dado de baja no autoriza).
+
+        Una tabla `usuarios` reducida, sin la columna, no conoce bajas: activo."""
+        columnas = {str(r[1]) for r in self._conn.execute("PRAGMA table_info(usuarios)")}
+        if "activo" not in columnas:
+            return True
+        row = self._query_one("SELECT COALESCE(activo, 1) AS activo FROM usuarios WHERE id=?",
+                              (str(user_id).strip(),))
+        return row is None or int(row["activo"]) == 1
+
     def role_id_for_name(self, role_name: str) -> str | None:
         row = self._query_one(
             "SELECT id FROM roles WHERE lower(trim(nombre))=?",
@@ -140,6 +151,14 @@ class SqlitePermissionRepository(SecurityRepositoryBase):
             " SELECT u.id FROM down JOIN org_units u ON u.id = down.id"
             " WHERE u.unit_type <> 'REGION' AND u.status = 'ACTIVE'", (str(unit_id),))
         return frozenset(str(r["id"]) for r in filas)
+
+    def org_unit_type(self, unit_id: str) -> str | None:
+        """Tipo de la unidad organizacional (`REGION`, `RETAIL_BRANCH`...), o `None`
+        si no existe o la estructura organizacional no está en esta base."""
+        if not self._table_exists("org_units"):
+            return None
+        row = self._query_one("SELECT unit_type FROM org_units WHERE id=?", (str(unit_id),))
+        return None if row is None else str(row["unit_type"] or "") or None
 
     def active_site_ids(self) -> frozenset[str]:
         """Todas las sucursales activas (alcance de un rol de toda la empresa)."""

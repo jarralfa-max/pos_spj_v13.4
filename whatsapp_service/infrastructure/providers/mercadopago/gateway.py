@@ -42,9 +42,10 @@ class MercadoPagoGateway:
     async def create_preference(
         self, *, amount: Decimal, external_reference: str, description: str = ""
     ) -> PaymentLinkRef:
-        from whatsapp_service.config.settings import MP_ACCESS_TOKEN
+        from whatsapp_service.config.settings import get_mp_access_token
+        mp_access_token = get_mp_access_token()
 
-        if not MP_ACCESS_TOKEN:
+        if not mp_access_token:
             raise MercadoPagoPreferenceError("MP_ACCESS_TOKEN no configurado")
 
         expiration = (
@@ -68,7 +69,7 @@ class MercadoPagoGateway:
         async with httpx.AsyncClient(timeout=10) as client:
             resp = await client.post(
                 _PREFERENCES_URL, content=dumps_decimal(payload),
-                headers={"Authorization": f"Bearer {MP_ACCESS_TOKEN}", "Content-Type": "application/json"},
+                headers={"Authorization": f"Bearer {mp_access_token}", "Content-Type": "application/json"},
             )
 
         if resp.status_code not in (200, 201):

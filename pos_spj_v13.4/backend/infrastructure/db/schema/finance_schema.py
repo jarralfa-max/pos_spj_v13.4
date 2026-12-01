@@ -19,7 +19,7 @@ The only entry point that may execute this DDL is a migration in ``migrations/``
 
 from __future__ import annotations
 
-import sqlite3
+import re
 
 
 _DDL = """
@@ -951,16 +951,55 @@ LEGACY_FINANCE_TABLES: tuple[str, ...] = (
 )
 
 
+_CREATE_TABLE_RE = re.compile(
+    r"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?[\"`\[]?(\w+)[\"`\]]?\s*\(",
+    re.IGNORECASE)
+_TABLE_CONSTRAINTS = ("PRIMARY", "UNIQUE", "FOREIGN", "CHECK", "CONSTRAINT")
+
+
+def _split_top_level(body: str) -> list[str]:
+    """Separa por comas que no estén dentro de paréntesis ni de comillas."""
+    parts, depth, quote, current = [], 0, "", []
+    for char in body:
+        if quote:
+            if char == quote:
+                quote = ""
+        elif char in "'\"":
+            quote = char
+        elif char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+        elif char == "," and depth == 0:
+            parts.append("".join(current))
+            current = []
+            continue
+        current.append(char)
+    parts.append("".join(current))
+    return parts
+
+
 def _expected_contract() -> dict[str, set[str]]:
-    probe = sqlite3.connect(":memory:")
-    try:
-        probe.executescript(_DDL)
-        tables = [r[0] for r in probe.execute(
-            "SELECT name FROM sqlite_master WHERE type='table'")]
-        return {table: {str(r[1]) for r in probe.execute(f"PRAGMA table_info({table})")}
-                for table in tables}
-    finally:
-        probe.close()
+    """Tablas y columnas declaradas en `_DDL`, leídas del texto.
+
+    Antes se abría `sqlite3.connect(":memory:")` sólo para ejecutar el DDL y
+    preguntarle las columnas (SDLC-CORE-008: conexión cruda fuera del pool).
+    `tests/integration/finance/test_finance_schema_born_clean.py` comprueba que
+    este resultado es idéntico al de SQLite."""
+    contract: dict[str, set[str]] = {}
+    for match in _CREATE_TABLE_RE.finditer(_DDL):
+        depth, index = 1, match.end()
+        while depth:
+            depth += {"(": 1, ")": -1}.get(_DDL[index], 0)
+            index += 1
+        columns = set()
+        for part in _split_top_level(_DDL[match.end():index - 1]):
+            words = part.split()
+            if not words or words[0].upper() in _TABLE_CONSTRAINTS:
+                continue
+            columns.add(words[0].strip('"`[]'))
+        contract[match.group(1)] = columns
+    return contract
 
 
 #: Tablas del contrato financiero (derivadas del DDL, no de una lista paralela).

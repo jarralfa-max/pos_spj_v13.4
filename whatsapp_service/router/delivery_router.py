@@ -56,7 +56,7 @@ def _table_columns(conn: sqlite3.Connection, table: str) -> set[str]:
 class DeliveryStatusRequest(BaseModel):
     whatsapp_order_id: str
     status: str
-    venta_id: Optional[int] = None
+    venta_id: Optional[str] = None  # SDLC-WA-020: UUIDv7
     notes: str = ""
 
 
@@ -195,7 +195,7 @@ async def sync_order_status(req: DeliveryStatusRequest):
         venta_id = req.venta_id
         if not venta_id and req.whatsapp_order_id.startswith("venta:"):
             try:
-                venta_id = int(req.whatsapp_order_id.split(":", 1)[1])
+                venta_id = req.whatsapp_order_id.split(":", 1)[1] or None  # SDLC-WA-020
             except Exception:
                 venta_id = None
 
@@ -204,7 +204,7 @@ async def sync_order_status(req: DeliveryStatusRequest):
                 "SELECT venta_id FROM delivery_orders WHERE whatsapp_order_id=? LIMIT 1",
                 (req.whatsapp_order_id,),
             ).fetchone()
-            venta_id = int(row[0]) if row and row[0] else None
+            venta_id = str(row[0]) if row and row[0] else None
 
         if not venta_id:
             return {"ok": False, "error": "venta_id not found"}
