@@ -9,7 +9,7 @@ CHANNEL_VERSION = 1
 
 
 def _validate_version(conn):
-    conn.execute("CREATE TABLE IF NOT EXISTS whatsapp_runtime_schema (component TEXT PRIMARY KEY, version INTEGER NOT NULL)")
+    conn.execute("CREATE TABLE IF NOT EXISTS whatsapp_runtime_schema (component TEXT NOT NULL PRIMARY KEY, version INTEGER NOT NULL)")
     row = conn.execute("SELECT version FROM whatsapp_runtime_schema WHERE component='channel'").fetchone()
     if row and row[0] != CHANNEL_VERSION:
         raise RuntimeError("Incompatible WhatsApp channel schema version")

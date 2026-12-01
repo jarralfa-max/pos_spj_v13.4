@@ -40,7 +40,7 @@ WHATSAPP_CHANNEL_PERMISSIONS = (
 def run(conn) -> None:
     conn.execute("""
         CREATE TABLE IF NOT EXISTS service_identities (
-            id               TEXT PRIMARY KEY,
+            id               TEXT NOT NULL PRIMARY KEY,
             service_code     TEXT NOT NULL UNIQUE,
             display_name     TEXT NOT NULL,
             status           TEXT NOT NULL DEFAULT 'ACTIVE'
@@ -52,7 +52,7 @@ def run(conn) -> None:
         )""")
     conn.execute("""
         CREATE TABLE IF NOT EXISTS service_identity_keys (
-            id           TEXT PRIMARY KEY,
+            id           TEXT NOT NULL PRIMARY KEY,
             identity_id  TEXT NOT NULL REFERENCES service_identities(id),
             key_id       TEXT NOT NULL UNIQUE,
             secret_ref   TEXT NOT NULL,
@@ -74,7 +74,7 @@ def run(conn) -> None:
                  " ON service_request_nonces(expires_at)")
     conn.execute("""
         CREATE TABLE IF NOT EXISTS service_identity_events (
-            id             TEXT PRIMARY KEY,
+            id             TEXT NOT NULL PRIMARY KEY,
             identity_id    TEXT,
             service_code   TEXT NOT NULL,
             event          TEXT NOT NULL,
