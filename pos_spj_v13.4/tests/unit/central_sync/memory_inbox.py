@@ -45,6 +45,10 @@ class MemoryCentralInbox:
             n += 1
         self.stations[station_id].update(last_sequence=n, last_seen_at=now)
 
+    def max_station_sequence(self, station_id):
+        return max((f["sequence_no"] for f in self.facts.values()
+                    if f["station_id"] == station_id), default=0)
+
     # transacciones
     @contextmanager
     def savepoint(self):

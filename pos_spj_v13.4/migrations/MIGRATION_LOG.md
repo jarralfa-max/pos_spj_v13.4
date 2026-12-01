@@ -5706,6 +5706,19 @@ Solo agrega; no renombra ni borra nada, y es idempotente.
 - **No verificado aquí:** el SQL de PostgreSQL (`pending_facts`, `last_projected_event`); su prueba
   corre en el job `central-postgres`.
 
+### Recuperación de equipo con huecos de secuencia (2026-12-01, SDLC-SYNC-004, sin migración)
+
+- La invitación de RECUPERACIÓN devuelve como `resume_sequence` la secuencia **máxima** recibida de la
+  estación (`max_station_sequence`, `MAX(sequence_no)` de `sync_inbox`), no el `last_sequence` contiguo.
+  Antes, un número sin hecho (sobre MUERTO en la estación, o rechazado) detenía el contador y el equipo
+  recuperado reutilizaba números ya recibidos: cada envío era CONFLICT `SEQUENCE_REUSED`.
+- La estación sigue tomando el mayor entre ése y el suyo (`adopt_identity`).
+- En la estación, un sobre MUERTO es la lápida de su número (motivo en `last_error`, reencolable) y ya no
+  detiene `last_synced_sequence`.
+- `sync_stations.last_sequence` conserva su significado (última contigua); el central no recibe lápidas.
+- **No verificado aquí:** el SQL de PostgreSQL de `max_station_sequence`; su prueba corre en el job
+  `central-postgres`.
+
 ### Conflictos entre estaciones en el central (2026-11-09, SDLC-ARQ-SYNC-001, parcial, sin migración)
 
 - La proyección registra en `sync_conflicts` (OPEN) dos invariantes:

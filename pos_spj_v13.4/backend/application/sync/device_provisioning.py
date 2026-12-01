@@ -72,6 +72,7 @@ class DeviceNotAuthorizedError(PermissionError):
 
 class DeviceRegistryRepository(Protocol):
     def get_station(self, station_id: str) -> Mapping[str, Any] | None: ...
+    def max_station_sequence(self, station_id: str) -> int: ...
     def list_stations(self) -> list[Mapping[str, Any]]: ...
     def insert_invitation(self, row: Mapping[str, Any]) -> None: ...
     def invitation_by_hash(self, token_hash: str) -> Mapping[str, Any] | None: ...
@@ -265,7 +266,13 @@ class DeviceProvisioningService:
             if objetivo is None or objetivo["status"] == "RETIRED":
                 raise ProvisioningError("STATION_RETIRED", "La estación ya no se puede recuperar")
             estacion_id = str(objetivo["id"])
-            resume = int(objetivo.get("last_sequence") or 0)
+            # La máxima que el central conoce, no la última contigua: un número
+            # sin hecho (sobre MUERTO en la estación) detiene el contador contiguo, y
+            # reanudar desde ahí reutilizaría números ya recibidos → SEQUENCE_REUSED
+            # en cada envío (SDLC-SYNC-004). La estación toma el mayor entre éste y
+            # el suyo (`ReplicationRepository.adopt_identity`).
+            resume = max(int(objetivo.get("last_sequence") or 0),
+                         int(self._repo.max_station_sequence(estacion_id) or 0))
         else:
             if kind == "REPLACEMENT":
                 previa = self._repo.get_station(str(inv["target_station_id"]))
