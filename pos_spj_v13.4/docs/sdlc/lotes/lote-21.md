@@ -9,3 +9,4 @@ WA-003 (2026-11-22); WA-003/021/029 antes de retirar `delivery_orders` (2026-11-
 | SDLC-WA-009 | LISTO (440) | `8709a79b` |
 | SDLC-WA-003 | LISTO | `40e8c457` |
 | SDLC-WA-021 | LISTO | `dcb65ea4` |
+| SDLC-WA-029 | LISTO (441) | `3b21fa47` |
