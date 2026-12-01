@@ -26,6 +26,11 @@ logging.basicConfig(
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
     datefmt="%Y-%m-%d %H:%M:%S",
 )
+# Tokens de Meta/Twilio/Mercado Pago nunca en claro en el log (SDLC-SEC-006).
+# `config.settings` (importado arriba) ya depende de `backend`.
+from backend.security.audit.sensitive_data_redaction import install_redaction_filter  # noqa: E402
+
+install_redaction_filter()
 logger = logging.getLogger("wa.main")
 
 

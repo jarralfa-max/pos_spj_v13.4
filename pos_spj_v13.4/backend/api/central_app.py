@@ -163,7 +163,10 @@ def _from_environment() -> FastAPI:
     """La app que arranca uvicorn: PostgreSQL desde `SPJ_PG_DSN`. Sin la variable
     la app arranca, responde 503 en `/sync` y `/health` dice `unconfigured`."""
     from backend.infrastructure.db.database import POSTGRES_DSN_ENV
+    from backend.security.audit.sensitive_data_redaction import install_redaction_filter
 
+    # uvicorn ya configuró sus manejadores al cargar la app (SDLC-SEC-006).
+    install_redaction_filter()
     if not os.environ.get(POSTGRES_DSN_ENV):
         return create_central_app(None)
     from backend.infrastructure.central.projection_repository import (

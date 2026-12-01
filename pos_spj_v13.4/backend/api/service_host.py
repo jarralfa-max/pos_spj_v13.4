@@ -261,6 +261,8 @@ def _configure_logging() -> None:
     logging.basicConfig(
         filename=str(paths.logs_dir / "mobile_api.log"), level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s", encoding="utf-8")
+    from backend.security.audit.sensitive_data_redaction import install_redaction_filter
+    install_redaction_filter()   # SDLC-SEC-006
 
 
 def run_foreground() -> int:
