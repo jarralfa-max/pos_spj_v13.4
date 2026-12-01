@@ -19,6 +19,7 @@ ALIASES = {
     "base_url": ("wa_base_url", "wa_microservicio_url", "base_url", "microservicio_url"),
     "mp_access_token": ("wa_mp_access_token", "mp_access_token"),
     "erp_api_key": ("wa_erp_api_key", "erp_api_key"),
+    "erp_api_key_id": ("wa_erp_api_key_id", "erp_api_key_id"),
 }
 
 
@@ -53,7 +54,7 @@ def read_whatsapp_setting(connection, key: str, secret_gateway, *, instance_id: 
                 if reference is None or reference.status == "REVOKED":
                     return ""
                 return secret_gateway.get_secret(references[name]) or ""
-        if key in {"meta_phone_id", "base_url"}:
+        if key in {"meta_phone_id", "base_url", "erp_api_key_id"}:
             return next((str(config[n]) for n in aliases if config.get(n)), "")
         return ""
     return None

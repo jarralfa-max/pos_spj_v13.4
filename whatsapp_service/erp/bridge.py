@@ -47,6 +47,9 @@ from whatsapp_service.erp.gateways.delivery_gateway import DeliveryGateway as De
 
 logger = logging.getLogger("wa.erp")
 
+#: Identidad de servicio con que el canal firma sus llamadas al ERP (SDLC-WA-009).
+WHATSAPP_CHANNEL_SERVICE = "whatsapp-channel"
+
 
 def _new_customer_id() -> str:
     """UUIDv7 for a `clientes.id` row created from this dev-only fallback
@@ -225,15 +228,27 @@ class ERPBridge(CustomerGateway, OrderGateway, QuoteGateway,
 
     @property
     def _client(self):
-        """Lazy httpx.Client with auth header."""
+        """Lazy httpx.Client. SDLC-WA-009: cada solicitud se firma (HMAC con
+        identidad de servicio, `kid`, timestamp, nonce y correlation_id); ya no
+        viaja una `X-API-Key` fija."""
         if self._http is None:
             import httpx
+            extra = {"transport": self._transport} if getattr(self, "_transport", None) else {}
             self._http = httpx.Client(
                 base_url=self._api_url,
-                headers={"X-API-Key": self._api_key},
                 timeout=10,
+                event_hooks={"request": [self._sign_request]},
+                **extra,
             )
         return self._http
+
+    def _sign_request(self, request) -> None:
+        from backend.shared.security.service_signature import signed_headers
+        from whatsapp_service.config import settings
+        request.headers.update(signed_headers(
+            method=request.method, path=request.url.raw_path.decode("ascii"),
+            body=request.content, service_id=WHATSAPP_CHANNEL_SERVICE,
+            key_id=settings.get_erp_api_key_id(), secret=self._api_key))
 
     def _api_get(self, path: str, **params) -> Any:
         resp = self._client.get(path, params=params)

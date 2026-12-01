@@ -5910,3 +5910,17 @@ Se agrega `backend/domain/payments` con `PaymentIntent`, catálogos de canal/mé
 - Probada dos veces sobre una copia de la base real en el directorio temporal: antes ningún rol,
   después `admin`, `gerente`, `system_owner`; `integrity_check` ok.
 - Reversa: revertir el commit y borrar las filas `DELIVERY`/`alertas.ver` de `rol_permisos`.
+
+### 440 — Identidades de servicio, llaves, nonces persistentes y su rastro (2026-11-30, SDLC-WA-009)
+
+- Decisión del responsable (2026-11-02): la identidad de servicio del canal vive en tabla propia,
+  no en `usuarios`. `service_identities` (id UUIDv7, `service_code` único, ACTIVE/REVOKED, lista
+  explícita de permisos mínimos), `service_identity_keys` (`kid` único, referencia al almacén de
+  secretos —nunca el secreto—, varias ACTIVE para rotar), `service_request_nonces` (nonces de un
+  solo uso que sobreviven a reinicios) y `service_identity_events` (autenticaciones y gestión de
+  llaves con `correlation_id`).
+- Siembra `whatsapp-channel` con `DELIVERY.pedido.crear`, `DELIVERY.pedido.editar_borrador` y
+  `COTIZACIONES.crear`, sin llaves: el secreto se emite con `scripts/service_identities.py issue`.
+- Probada sobre una base temporal nacida con `scripts/bootstrap_db.py` y dos veces (idempotente) en
+  `tests/unit/test_wa009_service_identity.py`. Sólo crea tablas nuevas.
+- Reversa: revertir el commit y borrar las cuatro tablas y la versión 440.
