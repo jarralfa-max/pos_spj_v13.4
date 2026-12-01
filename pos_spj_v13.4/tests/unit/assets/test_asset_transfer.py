@@ -54,7 +54,8 @@ class TestAssetTransferGuards:
         with pytest.raises(SegregationOfDutiesError):
             t.receive("requester-1")
 
-    def test_reject_only_before_shipping(self):
+    def test_reject_in_transit_requires_receiver(self):
+        # SDLC-ASSET-008: en tránsito sólo se rechaza al recibir, con quién rechaza.
         t = _transfer()
         t.approve("approver-1")
         t.prepare()

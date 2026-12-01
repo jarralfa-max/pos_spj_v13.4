@@ -8,8 +8,9 @@ Never change status to "baja" via a direct UPDATE (§46 forbids it explicitly)
     any non-terminal -> CANCELLED
 
 §84: quien solicita una baja no debe aprobarla — enforced literally, same
-pattern as AssetTransfer.receive(). Loss/theft (§48) requires extra evidence
-fields, validated when reason is LOSS or THEFT.
+pattern as AssetTransfer.receive(). Loss/theft (§48) requires last known
+location or custodian AND an evidence reference, and raises an audit alert
+(``audit_alert()``, SDLC-ASSET-008).
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from datetime import datetime, timezone
 from backend.domain.assets.enums import AssetDisposalReason, AssetDisposalRequestStatus
 from backend.domain.assets.exceptions import AssetDisposalNotAllowedError, AssetDomainError
 from backend.domain.assets.exceptions import SegregationOfDutiesError
+from backend.domain.assets.events import AssetEvents, build_event_payload
 from backend.shared.ids import new_uuid
 
 _TERMINAL = frozenset({
@@ -64,12 +66,35 @@ class AssetDisposalRequest:
         if reason in _LOSS_OR_THEFT and not (last_known_location_id or last_custodian_user_id):
             raise AssetDomainError(
                 "Pérdida/robo (§48) requiere última ubicación o último custodio conocido")
+        if reason in _LOSS_OR_THEFT and not (evidence_reference and evidence_reference.strip()):
+            raise AssetDomainError("Pérdida/robo (§48) requiere evidencia")
         return cls(
             id=new_uuid(), asset_id=asset_id, reason=reason, requested_by=requested_by,
             justification=justification.strip(), operation_id=operation_id,
             last_known_location_id=last_known_location_id,
             last_custodian_user_id=last_custodian_user_id,
             evidence_reference=evidence_reference,
+        )
+
+    def audit_alert(self) -> dict | None:
+        """Alerta de auditoría de §48 para pérdida/robo; ``None`` en otras bajas.
+
+        Contrato de evento (el despacho/outbox llega con los casos de uso)."""
+        if self.reason is AssetDisposalReason.LOSS:
+            event_name = AssetEvents.ASSET_LOSS_REPORTED
+        elif self.reason is AssetDisposalReason.THEFT:
+            event_name = AssetEvents.ASSET_THEFT_REPORTED
+        else:
+            return None
+        return build_event_payload(
+            event_name, operation_id=self.operation_id, asset_id=self.asset_id,
+            location_id=self.last_known_location_id, user_id=self.requested_by,
+            disposal_request_id=self.id, reason=self.reason.value,
+            justification=self.justification,
+            last_known_location_id=self.last_known_location_id,
+            last_custodian_user_id=self.last_custodian_user_id,
+            evidence_reference=self.evidence_reference,
+            reported_at=self.requested_at, alert="AUDIT",
         )
 
     def _assert_status(self, *allowed: AssetDisposalRequestStatus) -> None:

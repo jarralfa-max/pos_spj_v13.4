@@ -25,7 +25,11 @@ from backend.domain.assets.enums import (
     MaintenanceType,
     MaintenanceWorkOrderStatus,
 )
-from backend.domain.assets.exceptions import AssetDomainError, MaintenanceStateInvalidError
+from backend.domain.assets.exceptions import (
+    AssetDomainError,
+    MaintenanceStateInvalidError,
+    SegregationOfDutiesError,
+)
 from backend.domain.finance.value_objects.money import Money
 from backend.shared.ids import new_uuid
 
@@ -102,6 +106,10 @@ class MaintenanceWorkOrder:
         self._assert_status(MaintenanceWorkOrderStatus.REQUESTED)
         if not approved_by_user_id:
             raise AssetDomainError("MaintenanceWorkOrder.approve requires an approver")
+        if self.created_by_user_id and approved_by_user_id == self.created_by_user_id:
+            # §84 (SDLC-ASSET-008): quien solicita la orden no la aprueba.
+            raise SegregationOfDutiesError(
+                "Quien solicitó la orden de trabajo no puede aprobarla")
         self.approved_by_user_id = approved_by_user_id
         self.status = MaintenanceWorkOrderStatus.APPROVED
         self._touch()
