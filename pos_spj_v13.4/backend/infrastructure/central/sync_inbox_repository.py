@@ -89,6 +89,13 @@ class PostgresCentralInboxRepository:
         self._exec("UPDATE sync_stations SET last_seen_at = %s, last_sequence = %s"
                    " WHERE id = %s", (now, actual, station_id))
 
+    def max_station_sequence(self, station_id: str) -> int:
+        """La secuencia más alta recibida de la estación, con o sin huecos: desde
+        aquí reanuda un equipo recuperado (SDLC-SYNC-004)."""
+        fila = self._one("SELECT MAX(sequence_no) FROM sync_inbox WHERE station_id = %s",
+                         (station_id,))
+        return 0 if fila is None or fila[0] is None else int(fila[0])
+
     # ── registro de equipos (auditoría enterprise, Fase 4; p006) ────────
     def list_stations(self) -> list[Mapping[str, Any]]:
         with self._conn.cursor() as cur:

@@ -5706,6 +5706,54 @@ Solo agrega; no renombra ni borra nada, y es idempotente.
 - **No verificado aquí:** el SQL de PostgreSQL (`pending_facts`, `last_projected_event`); su prueba
   corre en el job `central-postgres`.
 
+### Recuperación de equipo con huecos de secuencia (2026-12-01, SDLC-SYNC-004, sin migración)
+
+- La invitación de RECUPERACIÓN devuelve como `resume_sequence` la secuencia **máxima** recibida de la
+  estación (`max_station_sequence`, `MAX(sequence_no)` de `sync_inbox`), no el `last_sequence` contiguo.
+  Antes, un número sin hecho (sobre MUERTO en la estación, o rechazado) detenía el contador y el equipo
+  recuperado reutilizaba números ya recibidos: cada envío era CONFLICT `SEQUENCE_REUSED`.
+- La estación sigue tomando el mayor entre ése y el suyo (`adopt_identity`).
+- En la estación, un sobre MUERTO es la lápida de su número (motivo en `last_error`, reencolable) y ya no
+  detiene `last_synced_sequence`.
+- `sync_stations.last_sequence` conserva su significado (última contigua); el central no recibe lápidas.
+- **No verificado aquí:** el SQL de PostgreSQL de `max_station_sequence`; su prueba corre en el job
+  `central-postgres`.
+
+### Transporte de replicación y ciclo periódico (2026-12-01, SDLC-SYNC-005, sin migración)
+
+- El motor ya no toma sobres con `MissingReplicationTransport` (`configured = False`): el ciclo prepara,
+  pero no consume intentos. La estación queda en `ERROR` con `TRANSPORT_NOT_CONFIGURED: <motivo>`.
+- Un `TransportUnavailable` (red, 5xx, 429, credencial rechazada) devuelve el lote a RETRY **sin contar
+  el intento** (`release_undelivered`). Antes, con un ciclo periódico, ~2 h sin red mataban la cola.
+  Una excepción cualquiera del transporte, o un sobre sin acuse, sigue contando como antes.
+- Configuración: `backend/infrastructure/sync/station_transport.py`.
+  - Lee la vinculación vigente (`device_enrollment`, 354, `status='ENROLLED'`).
+  - Lee la llave privada del equipo del almacén de secretos (`sync.device_private_key.<station_id>`).
+  - Exige HTTPS y compone `HttpReplicationTransport` firmado.
+  - Sin vinculación, llave o HTTPS: `MissingReplicationTransport` con el motivo.
+  - Caja lo usa si nadie inyecta `cash_sync_transport`.
+- Ciclo periódico: servicio de fondo del shell `sync.replication`, cada 60 s, espera de red de 5 s
+  (corre en el hilo de la interfaz).
+- **Pendiente, no hecho:** quien escribe `device_enrollment` y guarda la llave es el enrolamiento
+  (SDLC-ARQ-TERM-005). Hasta entonces ningún equipo real tiene transporte y la pasada no hace nada.
+  Hoy tampoco hay servidor central (respuesta del 2026-11-02).
+
+### Central: salud real, respaldo y despliegue (2026-12-01, SDLC-ARQ-HYB-003, sin migración)
+
+- `/health` del central consulta la base (`SELECT 1`) y compara `schema_migrations` con `PG_MIGRATIONS`.
+  Responde `ok` (200), `degraded` con las migraciones pendientes (503) o `error` (503, sin detalle: el
+  error va al log). Sin configurar responde `unconfigured` con 503; antes era 200.
+- Respaldo: `scripts/central_backup.py backup|verify|restore`.
+  - `pg_dump --format=custom` con archivo `.partial` que se renombra sólo si es legible.
+  - La contraseña va en `PGPASSWORD`, nunca en la línea de comandos.
+  - La restauración va siempre a otra base (`SPJ_RESTORE_PG_DSN`), en una sola transacción.
+- Despliegue versionado en `deploy/central/`: `Caddyfile`, `spj-central.service`,
+  `spj-central-backup.service`/`.timer` (diario, conserva 14) y `central.env.example`. Ninguno lleva secretos.
+- CI (`central-postgres`) instala `postgresql-client`. La prueba de ida y vuelta es
+  `tests/integration/central_pg/test_central_backup_pg.py`.
+- **No verificado aquí** (no hay PostgreSQL local): esa prueba y los artefactos sobre una VM real.
+- **Pendiente (ADR-007):** cifrar los respaldos y copiarlos fuera de la VM; métricas.
+
 ### Conflictos entre estaciones en el central (2026-11-09, SDLC-ARQ-SYNC-001, parcial, sin migración)
 
 - La proyección registra en `sync_conflicts` (OPEN) dos invariantes:

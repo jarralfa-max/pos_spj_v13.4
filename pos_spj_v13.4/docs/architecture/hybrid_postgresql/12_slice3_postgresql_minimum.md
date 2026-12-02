@@ -97,4 +97,7 @@ pasó, así que las pruebas de PostgreSQL real **sí corrieron**.
   (Slice 10), no en una migración.
 - **Unidad de trabajo para PostgreSQL.** `TransactionalUnitOfWork` usa la semántica de `sqlite3`. La
   ingesta (Slice 4) usará `connection.transaction()` de psycopg, que ya da `SAVEPOINT` anidado.
-- **Respaldos** `pg_dump` (ADR-007, Slice 11).
+- **Respaldos** `pg_dump` (ADR-007): hechos el 2026-12-01 (SDLC-ARQ-HYB-003) — `scripts/central_backup.py`,
+  `backend/infrastructure/central/postgres_backup.py` y el temporizador de `deploy/central/`; prueba de ida y
+  vuelta en `tests/integration/central_pg/test_central_backup_pg.py` (CI). Faltan el cifrado y la copia fuera
+  de la VM.

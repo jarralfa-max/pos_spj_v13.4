@@ -1,0 +1,13 @@
+# Dispara el respaldo diario del PostgreSQL central (ADR-007).
+# sudo systemctl enable --now spj-central-backup.timer
+
+[Unit]
+Description=SPJ respaldo diario del PostgreSQL central
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+RandomizedDelaySec=15m
+Persistent=true
+
+[Install]
+WantedBy=timers.target
