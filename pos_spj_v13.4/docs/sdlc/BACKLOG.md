@@ -237,7 +237,7 @@ Etapas válidas: `intent-borrador` · `intent-aprobado` · `spec-borrador` · `s
 | [SDLC-WA-011](items/SDLC-WA-011/intent.md) | P2 | T1 | Mensajes y teléfonos en claro sin política de retención; bitácora de IA guarda texto y hash de teléfono reversible | `whatsapp_service/state/conversation.py:125` | intent-aprobado | — | — |
 | [SDLC-WA-014](items/SDLC-WA-014/intent.md) | P2 | T1 | Tablas del canal duplicadas y huérfanas: tres fuentes de números, dos de conversaciones, colas que nadie drena | `migrations/whatsapp_runtime.py:21-55` | intent-aprobado | — | SDLC-WA-012, SDLC-WA-013 |
 | [SDLC-WA-015](items/SDLC-WA-015/intent.md) | P2 | T1 | WhatsApp emite SALE_CREATED y PAYMENT_RECEIVED como si fuera dueño, triplica eventos y ninguno de los canónicos se emite | `whatsapp_service/erp/pos_notifier.py:84-86` | intent-aprobado | — | SDLC-WA-014 |
-| [SDLC-WA-016](items/SDLC-WA-016/intent.md) | P2 | T1 | main.py del microservicio arma todo a mano: abre la base del ERP, migra, registra globals y manipula sys.path en ejecución | `whatsapp_service/main.py:95-165` | spec-borrador | — | SDLC-WA-007 |
+| [SDLC-WA-016](items/SDLC-WA-016/intent.md) | P2 | T1 | main.py del microservicio arma todo a mano: abre la base del ERP, migra, registra globals y manipula sys.path en ejecución | `whatsapp_service/main.py:95-165` | spec-aprobado | — | SDLC-WA-007 |
 | [SDLC-WA-017](items/SDLC-WA-017/intent.md) | P2 | T1 | /health sin autenticación hace un ping síncrono a Meta en cada llamada y /diagnostics cuenta tablas que el camino vivo no escribe | `whatsapp_service/infrastructure/providers/meta_cloud_api/gateway.py:164` | intent-aprobado | — | SDLC-WA-016 |
 | [SDLC-WA-018](items/SDLC-WA-018/intent.md) | P2 | T1 | Dos caminos de envío a Meta: flujos y router llaman al sender legacy sin pasar por el gateway ni persistir antes de enviar | `whatsapp_service/messaging/sender.py:63-107` | intent-aprobado | — | SDLC-WA-016 |
 | [SDLC-WA-022](items/SDLC-WA-022/intent.md) | P2 | T1 | Conversación viva como cadena de if/elif sobre estados legacy; el timeout borra el carrito sin avisar | `whatsapp_service/router/message_router.py:137-155,196-205` | intent-aprobado | — | SDLC-WA-019 |
@@ -541,6 +541,11 @@ _(fecha · ID · decisión · quién aprobó)_
 - 2026-12-01 · SDLC-SEC-003 · ¿Qué eventos puede enviar cada estación? → capacidades derivadas del tipo: POS ventas, caja y turnos, devoluciones, clientes; WAREHOUSE inventario, recepciones, transferencias; PRODUCTION producción, despiece, mermas; LOGISTICS pedidos y repartos, transferencias; BACK_OFFICE compras, finanzas, RRHH, precios; ADMIN todo lo anterior y configuración; KIOSK ninguno de escritura. El central valida además el permiso del usuario. Estaciones ya enroladas: una migración les asigna las de su tipo y deja registro; un evento no permitido va a cuarentena (no se borra) y se avisa al administrador · Alfred
 - 2026-12-01 · SDLC-WA-016 · ¿Rediseño del arranque del microservicio? → sí, por `/sdlc-design` (spec aprobado por el responsable) y después `/sdlc-corregir`; depende de SDLC-WA-007 · Alfred
 - 2026-12-01 · Integración ronda 3 · ¿Cómo se integran los lotes 20–24? → rama de integración `fix/integracion-ronda-3` con un solo PR · Alfred
+- 2026-12-01 · SDLC-WA-016 · Spec aprobado con las recomendaciones · Alfred
+- 2026-12-01 · SDLC-WA-016 · D1 ¿Rutas legacy en la fábrica? → montarlas en la fábrica con comentario que las ata a SDLC-WA-019, sin flag · Alfred
+- 2026-12-01 · SDLC-WA-016 · D2 ¿Registro de números del sender? → `ContextVar` fijada por la dependencia de cada solicitud y por los workers; los flujos legacy no cambian · Alfred
+- 2026-12-01 · SDLC-WA-016 · D3 ¿Repositorios de plantillas y agentes? → fuera de este ítem; se crean dos intents. El `WebhookAuthenticator` sí se construye · Alfred
+- 2026-12-01 · SDLC-WA-016 · D4 ¿`config/settings.py`? → configuración de proceso de sólo lectura, con excepción documentada en la guardia · Alfred
 
 ## Preguntas abiertas para el responsable
 

@@ -2,7 +2,7 @@
 
 - **Intent:** `items/SDLC-WA-016/intent.md` (aprobado el 2026-11-05, Alfred)
 - **Nivel:** T1
-- **Estado:** borrador (2026-12-01)
+- **Estado:** aprobado (2026-12-01, Alfred) — decisiones D1 a), D2 b), D3 b), D4 a)
 - **Código de referencia:** la rama `fix/lote-21` (punta `f96e1860`), que ya incluye SDLC-WA-007 (el motor del ERP crea el esquema del canal) y la parte hecha de este ítem (`bc9e9e62`: ningún módulo del canal toca `sys.path` en ejecución salvo el lanzador). Las rutas y líneas de abajo son de esa rama. El Build parte de la rama base **después** de integrar `fix/integracion-ronda-3`.
 
 ## Comportamiento esperado
