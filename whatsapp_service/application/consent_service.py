@@ -20,8 +20,10 @@ from typing import Optional
 
 
 class ConsentService:
-    def __init__(self, root) -> None:
-        self._root = root
+    def __init__(self, *, connection, consent) -> None:
+        # SDLC-WA-016: dependencias explícitas, no el CompositionRoot.
+        self._connection = connection
+        self._consent = consent
 
     def _resolve_customer_id(self, customer_external_id: str) -> str:
         from backend.application.customers.use_cases.legacy_customer_bridge_use_cases import (
@@ -29,12 +31,12 @@ class ConsentService:
         )
 
         return ResolveLegacyCustomerUseCase().execute(
-            self._root.connection, legacy_customer_id=customer_external_id,
+            self._connection, legacy_customer_id=customer_external_id,
         )
 
     async def get_status(self, *, customer_external_id: str) -> Optional[str]:
         customer_id = self._resolve_customer_id(customer_external_id)
-        return await self._root.consent.get_status(customer_id)
+        return await self._consent.get_status(customer_id)
 
     async def is_opted_out(self, *, customer_external_id: str) -> bool:
         status = await self.get_status(customer_external_id=customer_external_id)
@@ -42,8 +44,8 @@ class ConsentService:
 
     async def record_opt_in(self, *, customer_external_id: str, evidence_reference: str) -> None:
         customer_id = self._resolve_customer_id(customer_external_id)
-        await self._root.consent.grant(customer_id, evidence_reference=evidence_reference)
+        await self._consent.grant(customer_id, evidence_reference=evidence_reference)
 
     async def record_opt_out(self, *, customer_external_id: str, reason: str) -> None:
         customer_id = self._resolve_customer_id(customer_external_id)
-        await self._root.consent.opt_out(customer_id, reason=reason)
+        await self._consent.opt_out(customer_id, reason=reason)

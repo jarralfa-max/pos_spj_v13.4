@@ -9,6 +9,7 @@ import pytest
 
 from whatsapp_service.application.diagnostics_service import DiagnosticsService
 from backend.infrastructure.db.schema.whatsapp_schema import create_whatsapp_schema
+from _wa_test_runtime import wire
 
 
 def _uuid() -> str:
@@ -31,6 +32,7 @@ class _FakeRegistry:
 class _FakeRoot:
     def __init__(self, conn):
         self.registry = _FakeRegistry(conn)
+        self.connection = conn  # SDLC-WA-016: DiagnosticsService recibe la conexión
 
 
 @pytest.fixture()
@@ -43,7 +45,7 @@ def conn():
 
 @pytest.fixture()
 def service(conn):
-    return DiagnosticsService(_FakeRoot(conn))
+    return wire(DiagnosticsService, _FakeRoot(conn))
 
 
 class TestEmptyChannel:
@@ -195,7 +197,7 @@ class TestDeadLetterHandoffIdempotency:
 class TestDegradesGracefully:
     def test_missing_tables_do_not_raise(self):
         connection = sqlite3.connect(":memory:")
-        service = DiagnosticsService(_FakeRoot(connection))
+        service = wire(DiagnosticsService, _FakeRoot(connection))
         metrics = service.get_metrics()
         assert metrics["conversations"]["total"] == 0
         assert metrics["outbox"]["oldest_pending_age_seconds"] is None

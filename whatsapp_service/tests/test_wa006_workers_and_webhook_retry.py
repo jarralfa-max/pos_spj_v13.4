@@ -23,7 +23,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from _wa_test_runtime import fake_runtime
+from _wa_test_runtime import fake_runtime, wire
 
 from backend.infrastructure.db.schema.whatsapp_schema import create_whatsapp_schema
 from backend.shared.ids import new_uuid
@@ -56,7 +56,7 @@ class _Root:
     def __init__(self, conn, gateway=None):
         self.outbox = SqliteWhatsAppOutboxRepository(conn)
         self.provider_gateway = gateway or _Gateway()
-        self.outbound_dispatcher = OutboundDispatcher(self)
+        self.outbound_dispatcher = wire(OutboundDispatcher, self)
 
 
 @pytest.fixture()
@@ -75,7 +75,7 @@ def test_channel_workers_drain_the_outbox_while_running(db_path):
 
     conn = sqlite3.connect(db_path)
     root = _Root(conn)
-    message = OutboundMessageService(root).enqueue_text(
+    message = wire(OutboundMessageService, root).enqueue_text(
         destination_phone="+525512345678", body="Hola")
 
     async def scenario():
@@ -116,7 +116,7 @@ def test_outbox_claim_is_exclusive_between_processes(db_path):
     a = sqlite3.connect(db_path)
     b = sqlite3.connect(db_path)
     root_a, root_b = _Root(a), _Root(b)
-    OutboundMessageService(root_a).enqueue_text(destination_phone="+525512345678", body="Hola")
+    wire(OutboundMessageService, root_a).enqueue_text(destination_phone="+525512345678", body="Hola")
 
     first = root_a.outbox.claim_due(limit=10)
     second = root_b.outbox.claim_due(limit=10)

@@ -11,7 +11,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from _wa_test_runtime import fake_runtime
+from _wa_test_runtime import fake_runtime, wire
 
 from whatsapp_service.application.notification_service import NotificationService
 from whatsapp_service.application.outbound_message_service import OutboundMessageService
@@ -38,9 +38,9 @@ class _FakeRoot:
     def __init__(self, conn):
         self.outbox = SqliteWhatsAppOutboxRepository(conn)
         self.provider_gateway = _FakeProviderGateway()
-        self.outbound_message_service = OutboundMessageService(self)
-        self.outbound_dispatcher = OutboundDispatcher(self)
-        self.notification_service = NotificationService(self)
+        self.outbound_message_service = wire(OutboundMessageService, self)
+        self.outbound_dispatcher = wire(OutboundDispatcher, self)
+        self.notification_service = wire(NotificationService, self)
 
 
 @pytest.fixture(autouse=True)

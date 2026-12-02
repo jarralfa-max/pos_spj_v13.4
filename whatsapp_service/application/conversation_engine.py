@@ -31,8 +31,9 @@ class CannotResetTerminalConversationError(RuntimeError):
 
 
 class ConversationEngine:
-    def __init__(self, root) -> None:
-        self._root = root
+    def __init__(self, *, conversations) -> None:
+        # SDLC-WA-016: dependencias explícitas, no el CompositionRoot.
+        self._conversations = conversations
 
     def handle_signal(
         self, conversation: WhatsAppConversation, signal: ConversationSignal
@@ -42,7 +43,7 @@ class ConversationEngine:
         target = next_state(conversation.state, signal)
         if target != conversation.state:
             conversation.transition_to(target)
-            self._root.conversations.save(conversation)
+            self._conversations.save(conversation)
         return conversation
 
     def check_timeout(
@@ -92,5 +93,5 @@ class ConversationEngine:
             )
         conversation.context = conversation.context.clear_active_flow()
         conversation.transition_to(ConversationState.OPEN)
-        self._root.conversations.save(conversation)
+        self._conversations.save(conversation)
         return conversation

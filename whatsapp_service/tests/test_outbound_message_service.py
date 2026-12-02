@@ -8,6 +8,7 @@ import pytest
 from whatsapp_service.application.outbound_message_service import OutboundMessageService
 from backend.infrastructure.db.schema.whatsapp_schema import create_whatsapp_schema
 from whatsapp_service.infrastructure.persistence.sqlite_outbox_repository import SqliteWhatsAppOutboxRepository
+from _wa_test_runtime import wire
 
 
 class _FakeRoot:
@@ -25,7 +26,7 @@ def conn():
 
 @pytest.fixture()
 def service(conn):
-    return OutboundMessageService(_FakeRoot(conn))
+    return wire(OutboundMessageService, _FakeRoot(conn))
 
 
 class TestEnqueueText:

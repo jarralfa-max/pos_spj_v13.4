@@ -14,6 +14,7 @@ from backend.infrastructure.db.schema.whatsapp_schema import create_whatsapp_sch
 from whatsapp_service.domain.whatsapp.enums import OutboxMessageStatus
 from whatsapp_service.infrastructure.persistence.sqlite_outbox_repository import SqliteWhatsAppOutboxRepository
 from whatsapp_service.infrastructure.webhooks.outbound_dispatcher import OutboundDispatcher
+from _wa_test_runtime import wire
 
 
 class _FakeProviderGateway:
@@ -56,18 +57,18 @@ class TestRunOnce:
     def test_dispatches_a_pending_text_message(self, conn):
         gateway = _FakeProviderGateway()
         root = _FakeRoot(conn, provider_gateway=gateway)
-        OutboundMessageService(root).enqueue_text(destination_phone="+525512345678", body="Hola")
+        wire(OutboundMessageService, root).enqueue_text(destination_phone="+525512345678", body="Hola")
 
-        claimed = _run(OutboundDispatcher(root).run_once())
+        claimed = _run(wire(OutboundDispatcher, root).run_once())
 
         assert claimed == 1
         assert gateway.text_calls == [("+525512345678", "Hola")]
 
     def test_marks_message_sent_after_successful_dispatch(self, conn):
         root = _FakeRoot(conn)
-        message = OutboundMessageService(root).enqueue_text(destination_phone="+525512345678", body="Hola")
+        message = wire(OutboundMessageService, root).enqueue_text(destination_phone="+525512345678", body="Hola")
 
-        _run(OutboundDispatcher(root).run_once())
+        _run(wire(OutboundDispatcher, root).run_once())
 
         fetched = root.outbox.get_by_id(message.id)
         assert fetched.status == OutboxMessageStatus.SENT
@@ -75,20 +76,20 @@ class TestRunOnce:
     def test_dispatches_a_template_message(self, conn):
         gateway = _FakeProviderGateway()
         root = _FakeRoot(conn, provider_gateway=gateway)
-        OutboundMessageService(root).enqueue_template(
+        wire(OutboundMessageService, root).enqueue_template(
             destination_phone="+525512345678", template_name="pedido_listo", parameters={"folio": "F-001"},
         )
 
-        _run(OutboundDispatcher(root).run_once())
+        _run(wire(OutboundDispatcher, root).run_once())
 
         assert gateway.template_calls == [("+525512345678", "pedido_listo", "es_MX", {"folio": "F-001"})]
 
     def test_gateway_failure_schedules_retry_not_lost(self, conn):
         gateway = _FakeProviderGateway(fail_times=1)
         root = _FakeRoot(conn, provider_gateway=gateway)
-        message = OutboundMessageService(root).enqueue_text(destination_phone="+525512345678", body="Hola")
+        message = wire(OutboundMessageService, root).enqueue_text(destination_phone="+525512345678", body="Hola")
 
-        _run(OutboundDispatcher(root).run_once())
+        _run(wire(OutboundDispatcher, root).run_once())
 
         fetched = root.outbox.get_by_id(message.id)
         assert fetched.status == OutboxMessageStatus.PENDING
@@ -100,10 +101,10 @@ class TestRunOnce:
         `run_once()` inmediato después NO debe reintentar todavía."""
         gateway = _FakeProviderGateway(fail_times=1)
         root = _FakeRoot(conn, provider_gateway=gateway)
-        OutboundMessageService(root).enqueue_text(destination_phone="+525512345678", body="Hola")
+        wire(OutboundMessageService, root).enqueue_text(destination_phone="+525512345678", body="Hola")
 
-        first_run = _run(OutboundDispatcher(root).run_once())
-        second_run = _run(OutboundDispatcher(root).run_once())
+        first_run = _run(wire(OutboundDispatcher, root).run_once())
+        second_run = _run(wire(OutboundDispatcher, root).run_once())
 
         assert first_run == 1
         assert second_run == 0
@@ -111,11 +112,11 @@ class TestRunOnce:
     def test_processes_multiple_pending_messages(self, conn):
         gateway = _FakeProviderGateway()
         root = _FakeRoot(conn, provider_gateway=gateway)
-        service = OutboundMessageService(root)
+        service = wire(OutboundMessageService, root)
         service.enqueue_text(destination_phone="+525511111111", body="msg 1")
         service.enqueue_text(destination_phone="+525522222222", body="msg 2")
 
-        claimed = _run(OutboundDispatcher(root).run_once())
+        claimed = _run(wire(OutboundDispatcher, root).run_once())
 
         assert claimed == 2
         assert len(gateway.text_calls) == 2
@@ -130,7 +131,7 @@ class TestRunOnce:
         message = _OutboxMessage._new(destination_phone="+525512345678", payload={"kind": "unknown"})
         root.outbox.save(message)
 
-        _run(OutboundDispatcher(root).run_once())
+        _run(wire(OutboundDispatcher, root).run_once())
 
         fetched = root.outbox.get_by_id(message.id)
         assert fetched.status == OutboxMessageStatus.PENDING
@@ -141,9 +142,9 @@ class TestDispatchNow:
     def test_dispatches_the_specific_message_immediately(self, conn):
         gateway = _FakeProviderGateway()
         root = _FakeRoot(conn, provider_gateway=gateway)
-        message = OutboundMessageService(root).enqueue_text(destination_phone="+525512345678", body="Hola")
+        message = wire(OutboundMessageService, root).enqueue_text(destination_phone="+525512345678", body="Hola")
 
-        result = _run(OutboundDispatcher(root).dispatch_now(message.id))
+        result = _run(wire(OutboundDispatcher, root).dispatch_now(message.id))
 
         assert result.status == OutboxMessageStatus.SENT
         assert gateway.text_calls == [("+525512345678", "Hola")]
@@ -151,11 +152,11 @@ class TestDispatchNow:
     def test_only_dispatches_the_requested_message_not_others_pending(self, conn):
         gateway = _FakeProviderGateway()
         root = _FakeRoot(conn, provider_gateway=gateway)
-        service = OutboundMessageService(root)
+        service = wire(OutboundMessageService, root)
         target = service.enqueue_text(destination_phone="+525511111111", body="target")
         other = service.enqueue_text(destination_phone="+525522222222", body="other")
 
-        _run(OutboundDispatcher(root).dispatch_now(target.id))
+        _run(wire(OutboundDispatcher, root).dispatch_now(target.id))
 
         assert gateway.text_calls == [("+525511111111", "target")]
         assert root.outbox.get_by_id(other.id).status == OutboxMessageStatus.PENDING
@@ -163,15 +164,15 @@ class TestDispatchNow:
     def test_raises_for_unknown_message_id(self, conn):
         root = _FakeRoot(conn)
         with pytest.raises(ValueError):
-            _run(OutboundDispatcher(root).dispatch_now("does-not-exist"))
+            _run(wire(OutboundDispatcher, root).dispatch_now("does-not-exist"))
 
     def test_does_not_redispatch_a_message_not_yet_due(self, conn):
         gateway = _FakeProviderGateway(fail_times=1)
         root = _FakeRoot(conn, provider_gateway=gateway)
-        message = OutboundMessageService(root).enqueue_text(destination_phone="+525512345678", body="Hola")
-        _run(OutboundDispatcher(root).dispatch_now(message.id))  # falla, agenda reintento futuro
+        message = wire(OutboundMessageService, root).enqueue_text(destination_phone="+525512345678", body="Hola")
+        _run(wire(OutboundDispatcher, root).dispatch_now(message.id))  # falla, agenda reintento futuro
 
-        result = _run(OutboundDispatcher(root).dispatch_now(message.id))
+        result = _run(wire(OutboundDispatcher, root).dispatch_now(message.id))
 
         assert result.status == OutboxMessageStatus.PENDING
         assert len(gateway.text_calls) == 0  # nunca llegó a reintentar antes de tiempo
