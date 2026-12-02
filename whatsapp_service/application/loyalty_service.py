@@ -25,8 +25,9 @@ from whatsapp_service.domain.whatsapp.erp_ports import LoyaltySummaryRef
 
 
 class LoyaltyService:
-    def __init__(self, root) -> None:
-        self._root = root
+    def __init__(self, *, loyalty) -> None:
+        # SDLC-WA-016: dependencias explícitas, no el CompositionRoot.
+        self._loyalty = loyalty
 
     async def get_summary(self, *, customer_external_id: str) -> LoyaltySummaryRef:
-        return await self._root.loyalty.get_summary(customer_external_id)
+        return await self._loyalty.get_summary(customer_external_id)

@@ -79,6 +79,13 @@ class CompanyProfileDialog(FormDialog):
         apply_tooltip(self.website, "Debe iniciar con http:// o https://.")
         self.form.addRow("Sitio web:", self.website)
 
+        # SDLC-WA-034: el aviso simplificado de WhatsApp enlaza al integral.
+        self.privacy_notice_url = StandardLineEdit(self)
+        self.privacy_notice_url.setAccessibleName("Aviso de privacidad integral")
+        apply_tooltip(self.privacy_notice_url,
+                      "Enlace al aviso de privacidad integral; debe iniciar con http:// o https://.")
+        self.form.addRow("Aviso de privacidad (enlace):", self.privacy_notice_url)
+
         # El logo ya no se teclea como UUID (comparativa de tickets, 2026-10-16):
         # se carga desde «Logo para tickets» en esta misma página. Aquí sólo se
         # conserva el que haya, para que guardar los datos no lo borre.
@@ -97,6 +104,7 @@ class CompanyProfileDialog(FormDialog):
             self.phone.setText(profile.phone or "")
             self.email.setText(profile.email or "")
             self.website.setText(profile.website or "")
+            self.privacy_notice_url.setText(getattr(profile, "privacy_notice_url", None) or "")
 
         self.add_button_box(ok_text="Guardar")
 
@@ -111,6 +119,7 @@ class CompanyProfileDialog(FormDialog):
             "fiscal_regime_reference": self.fiscal_regime_reference.text().strip(),
             "address": self.address.value().one_line(), "phone": self.phone.text().strip(),
             "email": self.email.text().strip(), "website": self.website.text().strip(),
+            "privacy_notice_url": self.privacy_notice_url.text().strip(),
             "logo_asset_id": self._logo_asset_id,
         }
 

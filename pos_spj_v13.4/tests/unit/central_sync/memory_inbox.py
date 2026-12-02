@@ -26,12 +26,14 @@ class MemoryCentralInbox:
         e = self.stations.get(station_id)
         return None if e is None else dict(e)
 
-    def register_station(self, *, station_id, branch_id, display_name, credential_hash):
+    def register_station(self, *, station_id, branch_id, display_name, credential_hash,
+                         workstation_type=None):
         if station_id in self.stations:
             raise ValueError("duplicada")
         self.stations[station_id] = {"id": station_id, "branch_id": branch_id,
                                      "credential_hash": credential_hash, "status": "ACTIVE",
-                                     "last_sequence": 0, "display_name": display_name}
+                                     "last_sequence": 0, "display_name": display_name,
+                                     "workstation_type": workstation_type, "capabilities": []}
 
     def set_station_status(self, station_id, status, *, now):
         self.stations[station_id]["status"] = status
@@ -44,6 +46,10 @@ class MemoryCentralInbox:
         while n + 1 in secuencias:
             n += 1
         self.stations[station_id].update(last_sequence=n, last_seen_at=now)
+
+    def max_station_sequence(self, station_id):
+        return max((f["sequence_no"] for f in self.facts.values()
+                    if f["station_id"] == station_id), default=0)
 
     # transacciones
     @contextmanager

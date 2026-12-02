@@ -70,6 +70,10 @@ class TestAssetsOverviewPage:
 class TestAssetsDirectoryPage:
     def test_reload_populates_table(self, app):
         class _FakeDirectory:
+            # SDLC-ASSET-012: las opciones de filtro leen todas las del alcance.
+            def list_all(self, *, scope=None):
+                return self.list_by_branch("", scope=scope)
+
             def list_by_branch(self, branch_id, *, scope=None):
                 return [_asset_summary()]
 
@@ -82,6 +86,10 @@ class TestAssetsDirectoryPage:
 
     def test_reload_shows_empty_state_when_no_results(self, app):
         class _EmptyDirectory:
+            # SDLC-ASSET-012: las opciones de filtro leen todas las del alcance.
+            def list_all(self, *, scope=None):
+                return self.list_by_branch("", scope=scope)
+
             def list_by_branch(self, branch_id, *, scope=None):
                 return []
 
@@ -93,6 +101,10 @@ class TestAssetsDirectoryPage:
 
     def test_double_click_emits_entity_selected(self, app, qtbot=None):
         class _FakeDirectory:
+            # SDLC-ASSET-012: las opciones de filtro leen todas las del alcance.
+            def list_all(self, *, scope=None):
+                return self.list_by_branch("", scope=scope)
+
             def list_by_branch(self, branch_id, *, scope=None):
                 return [_asset_summary(asset_id="a42")]
 
@@ -151,6 +163,10 @@ class TestAssetsWorkspace:
 
     def test_directory_selection_opens_detail(self, app):
         class _FakeDirectory:
+            # SDLC-ASSET-012: las opciones de filtro leen todas las del alcance.
+            def list_all(self, *, scope=None):
+                return self.list_by_branch("", scope=scope)
+
             def list_by_branch(self, branch_id, *, scope=None):
                 return [_asset_summary(asset_id="a7")]
 

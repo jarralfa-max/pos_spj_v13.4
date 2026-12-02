@@ -5,7 +5,8 @@ State machine:
 
     DRAFT -> SUBMITTED -> UNDER_REVIEW -> APPROVED -> POSTED
                                         -> REJECTED
-    DRAFT | SUBMITTED -> CANCELLED
+    DRAFT | SUBMITTED | UNDER_REVIEW -> CANCELLED
+    (APPROVED/POSTED never cancel from Activos — SDLC-ASSET-008)
 
 ``approve()``/``reject()``/``mark_posted()`` only RECORD that a decision
 arrived from Finance (via an event Activos' own application layer consumes
@@ -25,6 +26,7 @@ from backend.domain.assets.enums import AssetCapitalizationProposalStatus
 from backend.domain.assets.exceptions import (
     AssetCapitalizationProposalInvalidError,
     AssetDomainError,
+    SegregationOfDutiesError,
 )
 from backend.domain.finance.value_objects.money import Money
 from backend.shared.ids import new_uuid
@@ -91,6 +93,10 @@ class AssetCapitalizationProposal:
         self._assert_status(AssetCapitalizationProposalStatus.UNDER_REVIEW)
         if not reviewed_by:
             raise AssetDomainError("AssetCapitalizationProposal.approve requires a reviewer")
+        if reviewed_by == self.submitted_by:
+            # §84 (SDLC-ASSET-008): quien propone no aprueba su propia capitalización.
+            raise SegregationOfDutiesError(
+                "Quien envió la propuesta de capitalización no puede aprobarla")
         self.reviewed_by = reviewed_by
         self.decision_notes = decision_notes
         self.status = AssetCapitalizationProposalStatus.APPROVED
@@ -115,7 +121,8 @@ class AssetCapitalizationProposal:
         self.updated_at = _utcnow()
 
     def cancel(self, reason: str = "") -> None:
-        if self.status in _TERMINAL:
+        # SDLC-ASSET-008: una propuesta ya aprobada por Finanzas no se cancela desde Activos.
+        if self.status in _TERMINAL or self.status is AssetCapitalizationProposalStatus.APPROVED:
             raise AssetCapitalizationProposalInvalidError(
                 f"No se puede cancelar una propuesta en estado {self.status.value}")
         self.status = AssetCapitalizationProposalStatus.CANCELLED

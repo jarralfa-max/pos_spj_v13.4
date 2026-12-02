@@ -52,10 +52,7 @@ ALL_ASSET_CODE_ROOTS = ASSET_BACKEND_ROOTS + (ASSET_UI_ROOT,)
 # Roots that the guardrails scan but that do not exist yet. Declared here, in
 # the open, with the item that creates them: a missing root that is NOT listed
 # is a typo'd path, and a listed root that already exists must leave the list.
-PENDING_ASSET_ROOTS: dict[Path, str] = {
-    ASSET_INFRA_REPO_ROOT: "SDLC-ASSET-010",
-    ASSET_SCHEMA_FILE: "SDLC-ASSET-010",
-}
+PENDING_ASSET_ROOTS: dict[Path, str] = {}  # SDLC-ASSET-010 construyó las dos últimas
 
 # Legacy files that own "activo/mantenimiento" logic today (see
 # docs/refactor/assets_legacy_inventory.md). These are NOT exceptions granted

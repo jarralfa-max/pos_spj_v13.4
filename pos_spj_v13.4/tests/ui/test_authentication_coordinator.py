@@ -209,3 +209,34 @@ def test_a_user_without_access_to_the_station_site_is_sent_back_to_login(app):
     assert coordinator.run() is True
     assert (len(ventanas), revocadas, captado["ctx"]) == (2, ["s-1"], "CTX")
     assert "Chihuahua" in avisos[0]
+
+
+def test_branch_chosen_at_login_reaches_the_context_builder(app):
+    """SDLC-ARQ-SCOPE-001 fase C: lo elegido en el selector «Sucursal» llega al
+    armado del contexto (que lo valida y lo audita)."""
+    from backend.domain.organization.branchless_session import SessionBranchOption
+
+    llamadas = []
+
+    def ventana(opcion):
+        def fabrica():
+            v = FakeLoginWindow(auth_result="AUTH_RESULT")
+            v.session_branch_selection = opcion
+            return v
+        return fabrica
+
+    def construir(auth, **kwargs):
+        llamadas.append((auth, kwargs))
+        return "CTX"
+
+    for opcion, esperado in (
+            (SessionBranchOption("", "Todas (sin sucursal)"),
+             {"branchless": True, "session_branch_id": None}),
+            (SessionBranchOption("b2", "Norte"),
+             {"branchless": False, "session_branch_id": "b2"}),
+            (None, {})):
+        llamadas.clear()
+        assert _coordinator(app, status=ProvisioningStatus.PROVISIONED,
+                            login_window_factory=ventana(opcion),
+                            build_application_context=construir).run() is True
+        assert llamadas == [("AUTH_RESULT", esperado)]

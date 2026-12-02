@@ -18,12 +18,15 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from whatsapp_service.middleware.service_auth import require_service_auth
+from whatsapp_service.webhook.dependencies import bind_sender
 
 logger = logging.getLogger("wa.notify")
 router = APIRouter(
     prefix="/api/notify",
     tags=["notify"],
-    dependencies=[Depends(require_service_auth)],
+    # SDLC-WA-016 (D2 b): `bind_sender` fija el registro de números del
+    # runtime de esta app para los envíos de la solicitud.
+    dependencies=[Depends(require_service_auth), Depends(bind_sender)],
 )
 
 

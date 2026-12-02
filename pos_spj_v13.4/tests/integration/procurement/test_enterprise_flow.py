@@ -224,6 +224,9 @@ def test_reverse_goods_receipt_requires_permission(proc_conn):
         def has_permission(self, user_id, permission_code):
             return permission_code != PurchasePermissions.RECEIPT_REVERSE
 
+        def can_access_branch(self, user_id, branch_id):
+            return True  # SDLC-SEC-003: el alcance se declara explícito
+
     auth = PurchaseAuthorizationPolicy(NoReverse())
     result = ReverseGoodsReceiptUseCase(auth).execute(
         proc_conn, actor_user_id="jefe", goods_receipt_id=recv.entity_id,
@@ -252,6 +255,9 @@ def test_over_tolerance_receipt_requires_permission(proc_conn):
     class NoOverReceipt:
         def has_permission(self, user_id, permission_code):
             return permission_code != PurchasePermissions.RECEIPT_OVER_TOLERANCE
+
+        def can_access_branch(self, user_id, branch_id):
+            return True  # SDLC-SEC-003: el alcance se declara explícito
 
     uc = ReceivePurchaseOrderUseCase(
         PurchaseAuthorizationPolicy(NoOverReceipt()),

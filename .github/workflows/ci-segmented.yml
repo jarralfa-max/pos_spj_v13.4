@@ -99,6 +99,11 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements-server.txt pytest httpx
+      - name: Install PostgreSQL client (pg_dump/pg_restore, SDLC-ARQ-HYB-003)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+          pg_dump --version
       - name: Central PostgreSQL schema and lane
         run: |
           cd pos_spj_v13.4

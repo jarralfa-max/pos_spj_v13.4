@@ -29,27 +29,33 @@ from whatsapp_service.domain.whatsapp.enums import ConversationSignal
 
 
 class HandoffCoordinator:
-    def __init__(self, root) -> None:
-        self._root = root
+    def __init__(
+        self, *, handoff_requests, conversation_engine, staff_directory, provider_gateway,
+    ) -> None:
+        # SDLC-WA-016: dependencias explícitas, no el CompositionRoot.
+        self._handoff_requests = handoff_requests
+        self._conversation_engine = conversation_engine
+        self._staff_directory = staff_directory
+        self._provider_gateway = provider_gateway
 
     async def request_handoff(
         self, conversation: WhatsAppConversation, *, customer_phone: str, reason: str, branch_id: str = "",
     ) -> HandoffRequest:
-        existing = self._root.handoff_requests.get_open_for_conversation(conversation.id)
+        existing = self._handoff_requests.get_open_for_conversation(conversation.id)
         if existing is not None:
             return existing
 
         request = HandoffRequest.open(conversation_id=conversation.id, reason=reason, branch_id=branch_id or None)
-        self._root.handoff_requests.save(request)
+        self._handoff_requests.save(request)
 
-        self._root.conversation_engine.handle_signal(conversation, ConversationSignal.HANDOFF_REQUESTED)
+        self._conversation_engine.handle_signal(conversation, ConversationSignal.HANDOFF_REQUESTED)
 
-        staff_phones = await self._root.staff_directory.get_staff_phones(branch_id, role="gerente")
+        staff_phones = await self._staff_directory.get_staff_phones(branch_id, role="gerente")
         if not staff_phones:
-            staff_phones = await self._root.staff_directory.get_staff_phones(branch_id)
+            staff_phones = await self._staff_directory.get_staff_phones(branch_id)
 
         for staff_phone in staff_phones[:3]:
-            await self._root.provider_gateway.send_text(
+            await self._provider_gateway.send_text(
                 to=staff_phone,
                 body=(
                     "🆘 *Atención requerida*\n\n"
@@ -58,21 +64,21 @@ class HandoffCoordinator:
                     "Responde directamente al cliente desde WhatsApp."
                 ),
             )
-        await self._root.provider_gateway.send_text(
+        await self._provider_gateway.send_text(
             to=customer_phone,
             body="👤 Te estamos comunicando con un asesor.\nResponderá en unos minutos. ¡Gracias por tu paciencia!",
         )
 
         if staff_phones:
             request.assign(staff_phones[0])
-            self._root.handoff_requests.save(request)
+            self._handoff_requests.save(request)
 
         return request
 
     def resolve(self, request_id: str) -> HandoffRequest:
-        request = self._root.handoff_requests.get_by_id(request_id)
+        request = self._handoff_requests.get_by_id(request_id)
         if request is None:
             raise ValueError(f"HandoffRequest {request_id} no encontrado")
         request.resolve()
-        self._root.handoff_requests.save(request)
+        self._handoff_requests.save(request)
         return request

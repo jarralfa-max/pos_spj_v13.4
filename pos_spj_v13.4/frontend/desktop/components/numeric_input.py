@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from PyQt5.QtWidgets import QDoubleSpinBox
 
@@ -23,7 +23,20 @@ class NumericInput(QDoubleSpinBox):
         attach_virtual_keyboard_action(self.lineEdit(), numeric=True)
 
     def decimal_value(self) -> Decimal:
-        return Decimal(str(self.value()))
+        """El número que el usuario VE, leído del texto y no de `value()`
+        (un float): SDLC-PAY-016. Se cuantiza a los decimales del campo."""
+        exponente = Decimal(1).scaleb(-self.decimals())
+        texto = self.cleanText().strip()
+        locale = self.locale()
+        texto = texto.replace(locale.groupSeparator(), "").replace(" ", "")
+        texto = texto.replace(locale.decimalPoint(), ".")
+        try:
+            numero = Decimal(texto)
+        except ArithmeticError:
+            numero = Decimal(0)
+        if not numero.is_finite():
+            numero = Decimal(0)
+        return numero.quantize(exponente, rounding=ROUND_HALF_UP)
 
     def set_decimal_value(self, value: Decimal | str | None) -> None:
         """Precarga el campo para EDITAR un valor existente.

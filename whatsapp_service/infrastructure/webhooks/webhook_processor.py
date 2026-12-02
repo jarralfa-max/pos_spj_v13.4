@@ -69,20 +69,25 @@ class WebhookProcessor:
     """Persiste un `IncomingMessage` ya parseado como entidades de dominio
     (Identity/Conversation/Message) + crea su `InboundMessageJob`."""
 
-    def __init__(self, root) -> None:
-        self._root = root
+    def __init__(self, *, messages, numbers, identities, conversations, inbox) -> None:
+        # SDLC-WA-016: dependencias explícitas, no el CompositionRoot.
+        self._messages = messages
+        self._numbers = numbers
+        self._identities = identities
+        self._conversations = conversations
+        self._inbox = inbox
 
     def process(self, incoming: IncomingMessage) -> WebhookProcessingResult:
         # Idempotencia técnica (§19): dedupe por provider_message_id —
         # UNIQUE en `whatsapp_messages` (migración 243) es la garantía de
         # esquema; esta consulta evita incluso intentar el INSERT.
-        existing = self._root.messages.get_by_provider_message_id(incoming.message_id)
+        existing = self._messages.get_by_provider_message_id(incoming.message_id)
         if existing is not None:
             return WebhookProcessingResult(
                 deduplicated=True, message_id=existing.id, conversation_id=None, inbox_job_id=None
             )
 
-        channel_number = self._root.numbers.get_by_external_id(incoming.phone_number_id)
+        channel_number = self._numbers.get_by_external_id(incoming.phone_number_id)
         if channel_number is None:
             raise ChannelNumberNotRegisteredError(
                 f"phone_number_id={incoming.phone_number_id!r} no está registrado en "
@@ -90,14 +95,14 @@ class WebhookProcessor:
                 "administración) antes de poder procesar mensajes para él."
             )
 
-        identity = self._root.identities.get_by_wa_id(incoming.from_number)
+        identity = self._identities.get_by_wa_id(incoming.from_number)
         if identity is None:
             identity = WhatsAppIdentity.create(wa_id=incoming.from_number, raw_phone=incoming.from_number)
         else:
             identity.touch()
-        self._root.identities.save(identity)
+        self._identities.save(identity)
 
-        conversation = self._root.conversations.get_open_for_identity(identity.id, channel_number.id)
+        conversation = self._conversations.get_open_for_identity(identity.id, channel_number.id)
         if conversation is None:
             conversation = WhatsAppConversation.open(
                 identity_id=identity.id,
@@ -105,7 +110,7 @@ class WebhookProcessor:
                 branch_id=channel_number.branch_id,
             )
         conversation.record_inbound_message()
-        self._root.conversations.save(conversation)
+        self._conversations.save(conversation)
 
         message = WhatsAppMessage.create(
             conversation_id=conversation.id,
@@ -113,10 +118,10 @@ class WebhookProcessor:
             message_type=_resolve_domain_message_type(incoming),
             provider_message_id=incoming.message_id,
         )
-        self._root.messages.save(message)
+        self._messages.save(message)
 
         job = InboundMessageJob.create(message_id=message.id)
-        self._root.inbox.save(job)
+        self._inbox.save(job)
 
         return WebhookProcessingResult(
             deduplicated=False,

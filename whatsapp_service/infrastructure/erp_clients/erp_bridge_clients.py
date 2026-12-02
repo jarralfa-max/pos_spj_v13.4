@@ -83,10 +83,13 @@ class ErpBridgeOrdersApiClient:
     async def create(
         self, *, items: List[Dict[str, Any]], customer_id: str, branch_id: str, **extra: Any
     ) -> OrderRef:
-        result = self._bridge.create(items=items, cliente_id=customer_id, sucursal_id=branch_id, **extra)
-        row = result if isinstance(result, dict) else {"id": result}
+        # SDLC-WA-003: operación explícita (antes `bridge.create`, definido dos
+        # veces: ganaba el de cotizaciones).
+        result = self._bridge.crear_pedido_wa(
+            items=items, cliente_id=customer_id, sucursal_id=branch_id, **extra)
+        row = result if isinstance(result, dict) else {"venta_id": result}
         return OrderRef(
-            external_id=_str_or_empty(row.get("id", result)),
+            external_id=_str_or_empty(row.get("venta_id")),
             status=row.get("estado", "pendiente_wa") or "pendiente_wa",
             folio=row.get("folio", "") or "",
         )
@@ -110,17 +113,17 @@ class ErpBridgeQuotesApiClient:
         self._bridge = bridge
 
     async def create(self, *, items: List[Dict[str, Any]], customer_id: str, **extra: Any) -> QuoteRef:
-        result = self._bridge.create(items=items, cliente_id=customer_id, **extra)
-        row = result if isinstance(result, dict) else {"id": result}
+        result = self._bridge.crear_cotizacion_wa(items=items, cliente_id=customer_id, **extra)
+        row = result if isinstance(result, dict) else {"cotizacion_id": result}
         # Nombres de campo de folio/vigencia no verificados de forma
         # independiente contra el shape real de retorno de `ERPBridge`
         # (no se llegó a inspeccionar esa parte en esta fase) — se leen
         # de forma tolerante, con cadena vacía como default seguro en vez
         # de asumir un nombre de clave incorrecto.
         return QuoteRef(
-            external_id=_str_or_empty(row.get("id", result)),
+            external_id=_str_or_empty(row.get("cotizacion_id")),
             folio=row.get("folio", "") or "",
-            valid_until=row.get("vigencia_hasta", row.get("fecha_vigencia", "")) or "",
+            valid_until=row.get("valid_until", "") or "",
         )
 
     async def convert_to_order(self, quote_id: str, user: str = "whatsapp") -> OrderRef:

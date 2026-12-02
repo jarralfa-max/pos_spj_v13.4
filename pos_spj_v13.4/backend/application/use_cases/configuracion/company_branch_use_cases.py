@@ -57,7 +57,7 @@ class SaveCompanyProfileUseCase:
         self, *, legal_name: str, default_currency: str, default_timezone: str, default_locale: str,
         commercial_name: str = "", tax_id: str = "", business_name: str = "",
         fiscal_regime_reference: str = "", address: str = "", phone: str = "", email: str = "",
-        website: str = "", logo_asset_id: str = "",
+        website: str = "", logo_asset_id: str = "", privacy_notice_url: str | None = None,
     ) -> CompanyProfile:
         self._authz.require(ConfiguracionPermissions.EMPRESA_EDITAR)
         existing = self._companies.list_active()
@@ -82,6 +82,9 @@ class SaveCompanyProfileUseCase:
             )
 
         profile.replace_logo(AssetReference.create(logo_asset_id) if logo_asset_id.strip() else None)
+        # SDLC-WA-034: el aviso simplificado de WhatsApp cita este enlace.
+        if privacy_notice_url is not None:
+            profile.set_privacy_notice_url(privacy_notice_url)
         self._companies.save(profile)
         self._conn.commit()
         return profile

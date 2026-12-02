@@ -54,16 +54,16 @@ class TestAssetPhysicalInventoryLine:
     def test_found_requires_asset_id(self):
         with pytest.raises(AssetDomainError):
             AssetPhysicalInventoryLine.create("count-1", "QR-001", AssetScanResult.FOUND,
-                                              "scanner-1")
+                                              "scanner-1", "op-scan-1")
 
     def test_unregistered_does_not_require_asset_id(self):
         line = AssetPhysicalInventoryLine.create("count-1", "QR-999", AssetScanResult.UNREGISTERED,
-                                                  "scanner-1")
+                                                  "scanner-1", "op-scan-1")
         assert line.asset_id is None
 
     def test_is_clean(self):
         line = AssetPhysicalInventoryLine.create("count-1", "QR-001", AssetScanResult.FOUND,
-                                                  "scanner-1", asset_id="asset-1")
+                                                  "scanner-1", "op-scan-1", asset_id="asset-1")
         assert line.is_clean() is True
 
 

@@ -6,12 +6,28 @@ import sqlite3
 from whatsapp_service.erp.pos_notifier import POSNotifier
 
 
+def _erp_tables(db):
+    """Tablas que crean las migraciones del ERP (050, 041/089). SDLC-WA-007: el
+    notificador del canal ya no las crea de respaldo."""
+    db.execute("CREATE TABLE wa_event_log (id TEXT NOT NULL PRIMARY KEY, event_type TEXT NOT NULL,"
+               " data_json TEXT, sucursal_id TEXT, prioridad INTEGER DEFAULT 5,"
+               " timestamp TEXT DEFAULT (datetime('now')))")
+    db.execute("CREATE TABLE notification_inbox (id TEXT NOT NULL PRIMARY KEY, empleado_id TEXT,"
+               " tipo TEXT NOT NULL, titulo TEXT NOT NULL, cuerpo TEXT DEFAULT '',"
+               " datos TEXT DEFAULT '{}', leido INTEGER DEFAULT 0, sucursal_id TEXT,"
+               " created_at TEXT DEFAULT (datetime('now')), leido_at TEXT, dedupe_key TEXT,"
+               " severity TEXT DEFAULT 'info')")
+    db.execute("CREATE UNIQUE INDEX idx_notification_inbox_dedupe_key ON notification_inbox(dedupe_key)"
+               " WHERE dedupe_key IS NOT NULL")
+    return db
+
+
 def _db():
     db = sqlite3.connect(":memory:")
     db.row_factory = sqlite3.Row
     db.execute("CREATE TABLE usuarios (id INTEGER PRIMARY KEY, usuario TEXT, nombre TEXT, rol TEXT, sucursal_id INTEGER, activo INTEGER)")
     db.execute("INSERT INTO usuarios(id,usuario,nombre,rol,sucursal_id,activo) VALUES (1,'admin','Admin','admin',1,1)")
-    return db
+    return _erp_tables(db)
 
 
 def _db_two_branches_no_roles():
@@ -20,7 +36,7 @@ def _db_two_branches_no_roles():
     db.execute("CREATE TABLE usuarios (id INTEGER PRIMARY KEY, usuario TEXT, nombre TEXT, rol TEXT, sucursal_id INTEGER, activo INTEGER)")
     db.execute("INSERT INTO usuarios(id,usuario,nombre,rol,sucursal_id,activo) VALUES (1,'u1','U1','',1,1)")
     db.execute("INSERT INTO usuarios(id,usuario,nombre,rol,sucursal_id,activo) VALUES (2,'u2','U2','',2,1)")
-    return db
+    return _erp_tables(db)
 
 
 def test_pos_notifier_uses_dedupe_key_per_recipient():

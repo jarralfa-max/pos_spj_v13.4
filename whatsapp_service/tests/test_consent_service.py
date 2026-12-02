@@ -13,6 +13,7 @@ import pytest
 
 from whatsapp_service.application.consent_service import ConsentService
 from backend.infrastructure.db.schema.customers_crm_schema import create_customers_crm_schema
+from _wa_test_runtime import wire
 
 
 class _FakeConsentClient:
@@ -59,7 +60,7 @@ def _run(coro):
 class TestLegacyBridging:
     def test_grant_resolves_legacy_id_to_customer_master_id(self, conn):
         consent = _FakeConsentClient()
-        service = ConsentService(_FakeRoot(conn, consent=consent))
+        service = wire(ConsentService, _FakeRoot(conn, consent=consent))
 
         _run(service.record_opt_in(customer_external_id="legacy-1", evidence_reference="checkbox WA"))
 
@@ -76,7 +77,7 @@ class TestLegacyBridging:
 
     def test_same_legacy_customer_resolves_to_the_same_bridged_id_twice(self, conn):
         consent = _FakeConsentClient()
-        service = ConsentService(_FakeRoot(conn, consent=consent))
+        service = wire(ConsentService, _FakeRoot(conn, consent=consent))
 
         _run(service.record_opt_in(customer_external_id="legacy-1", evidence_reference="a"))
         _run(service.record_opt_out(customer_external_id="legacy-1", reason="b"))
@@ -89,7 +90,7 @@ class TestLegacyBridging:
 class TestOptOutAndStatus:
     def test_is_opted_out_reflects_withdrawn_status(self, conn):
         consent = _FakeConsentClient()
-        service = ConsentService(_FakeRoot(conn, consent=consent))
+        service = wire(ConsentService, _FakeRoot(conn, consent=consent))
 
         assert _run(service.is_opted_out(customer_external_id="legacy-1")) is False
         _run(service.record_opt_out(customer_external_id="legacy-1", reason="BAJA"))

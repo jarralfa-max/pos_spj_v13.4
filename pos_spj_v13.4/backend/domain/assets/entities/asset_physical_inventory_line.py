@@ -26,6 +26,7 @@ class AssetPhysicalInventoryLine:
     scanned_code: str
     result: AssetScanResult
     scanned_by: str
+    operation_id: str
     asset_id: str | None = None
     scanned_location_id: str | None = None
     notes: str = ""
@@ -33,7 +34,7 @@ class AssetPhysicalInventoryLine:
 
     @classmethod
     def create(cls, physical_inventory_id: str, scanned_code: str, result: AssetScanResult,
-               scanned_by: str, *, asset_id: str | None = None,
+               scanned_by: str, operation_id: str, *, asset_id: str | None = None,
                scanned_location_id: str | None = None,
                notes: str = "") -> "AssetPhysicalInventoryLine":
         if not physical_inventory_id:
@@ -42,11 +43,15 @@ class AssetPhysicalInventoryLine:
             raise AssetDomainError("AssetPhysicalInventoryLine.scanned_code is required")
         if not scanned_by:
             raise AssetDomainError("AssetPhysicalInventoryLine.scanned_by is required")
+        if not operation_id:
+            # SDLC-ASSET-009: un escaneo repetido (misma operación) no debe contar doble.
+            raise AssetDomainError("AssetPhysicalInventoryLine.operation_id is required")
         if result is not AssetScanResult.UNREGISTERED and not asset_id:
             raise AssetDomainError(
                 "AssetPhysicalInventoryLine requires asset_id unless result is UNREGISTERED")
         return cls(id=new_uuid(), physical_inventory_id=physical_inventory_id,
                     scanned_code=scanned_code, result=result, scanned_by=scanned_by,
+                    operation_id=operation_id,
                     asset_id=asset_id, scanned_location_id=scanned_location_id, notes=notes)
 
     def is_clean(self) -> bool:

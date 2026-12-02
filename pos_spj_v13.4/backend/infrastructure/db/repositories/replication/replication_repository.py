@@ -77,12 +77,16 @@ class ReplicationRepository:
 
     def finish_cycle(self, *, station_id: str, status: str, now: str,
                      error: str | None = None) -> None:
+        """`last_synced_sequence`: hasta dónde no queda nada por entregar. Un sobre
+        MUERTO es la lápida de su número (motivo en `last_error`, reencolable): explica
+        el hueco y no detiene el avance (SDLC-SYNC-004)."""
         self._conn.execute(
             """UPDATE replication_stations SET sync_status=?, last_error=?, last_sync_at=?,
                updated_at=?,
                last_synced_sequence = COALESCE((
                    SELECT MIN(sequence_no) - 1 FROM replication_envelopes
-                   WHERE station_id = replication_stations.id AND state <> 'SYNCED'),
+                   WHERE station_id = replication_stations.id
+                     AND state NOT IN ('SYNCED', 'DEAD')),
                    local_sequence)
                WHERE id=?""", (status, error, now, now, station_id))
 
@@ -160,6 +164,16 @@ class ReplicationRepository:
         self._conn.execute(
             """UPDATE replication_envelopes SET state='RETRY', next_attempt_at=?, last_error=?,
                claimed_at=NULL WHERE id=? AND state='IN_FLIGHT'""",
+            (next_attempt_at, error[:500], envelope_id))
+
+    def release_undelivered(self, *, envelope_id: str, next_attempt_at: str,
+                            error: str) -> None:
+        """El transporte no entregó el lote: vuelve a RETRY devolviendo el intento
+        que `claim_ready` sumó (SDLC-SYNC-005)."""
+        self._conn.execute(
+            """UPDATE replication_envelopes SET state='RETRY', next_attempt_at=?, last_error=?,
+               claimed_at=NULL, attempt_count=MAX(attempt_count - 1, 0)
+               WHERE id=? AND state='IN_FLIGHT'""",
             (next_attempt_at, error[:500], envelope_id))
 
     def mark_conflict(self, *, envelope_id: str, remote_revision: str, error: str,

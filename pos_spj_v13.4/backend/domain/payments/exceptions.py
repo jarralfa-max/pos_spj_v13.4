@@ -11,3 +11,7 @@ class PaymentIntentTransitionError(PaymentDomainError):
 
 class PaymentConfirmationMismatchError(PaymentDomainError):
     """Provider confirmation does not match the persisted intent."""
+
+
+class PaymentIntentConcurrencyError(PaymentDomainError):
+    """Otra sesión guardó la intención en medio (versión distinta)."""

@@ -3,7 +3,7 @@ from decimal import Decimal
 from whatsapp_service.domain.money import HUNDRED, ZERO, quantize_money, to_decimal
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Dict, List
 
 logger = logging.getLogger("wa.confirm_order")
@@ -27,6 +27,34 @@ class ConfirmWhatsAppOrderResult:
     total: Decimal
     anticipo_requerido: bool
     anticipo_monto: Decimal
+    # SDLC-WA-021: líneas tarifadas por el ERP y si el total difiere del que
+    # vio el cliente en la conversación (precio cambiado entre consulta y
+    # confirmación).
+    items: List[Dict] = field(default_factory=list)
+    precio_actualizado: bool = False
+
+
+def _conversation_total(items: List[Dict]) -> Decimal:
+    return quantize_money(sum(
+        (to_decimal(i.get("cantidad", 0) or 0) * to_decimal(i.get("precio_unitario", 0) or 0)
+         for i in items), ZERO))
+
+
+def confirmed_order_summary(result: "ConfirmWhatsAppOrderResult",
+                            conversation_items: List[Dict]) -> str:
+    """Resumen del pedido con lo que registró el ERP (no con el precio guardado
+    en la conversación). Avisa si el precio cambió desde la consulta."""
+    nombres = {str(i.get("producto_id")): i for i in conversation_items}
+    lines = []
+    if result.precio_actualizado:
+        lines.append("⚠️ El precio cambió desde tu consulta: tu pedido quedó al precio vigente.\n")
+    for it in result.items or []:
+        conv = nombres.get(str(it.get("producto_id")), {})
+        subtotal = quantize_money(to_decimal(it.get("subtotal", 0) or 0))
+        lines.append(f"• {conv.get('nombre', '')}: {it.get('cantidad')} "
+                     f"{conv.get('unidad', '')} — ${subtotal:.2f}".replace("  ", " "))
+    lines.append(f"\n*Total: ${quantize_money(result.total):.2f}*")
+    return "\n".join(lines)
 
 
 class ConfirmWhatsAppOrderUseCase:
@@ -50,8 +78,12 @@ class ConfirmWhatsAppOrderUseCase:
         self.orchestrator = orchestrator
 
     def execute(self, cmd: ConfirmWhatsAppOrderCommand) -> ConfirmWhatsAppOrderResult:
+        # SDLC-WA-021: al ERP sólo van referencias (producto, cantidad, unidad);
+        # el precio lo pone el dueño al registrar.
+        referencias = [{k: it[k] for k in ("producto_id", "nombre", "cantidad", "unidad")
+                        if k in it} for it in cmd.items]
         order = self.erp.crear_pedido_wa(
-            items=cmd.items,
+            items=referencias,
             cliente_id=cmd.cliente_id,
             sucursal_id=cmd.sucursal_id,
             tipo_entrega=cmd.tipo_entrega,
@@ -88,6 +120,8 @@ class ConfirmWhatsAppOrderUseCase:
             total=total,
             anticipo_requerido=anticipo_requerido,
             anticipo_monto=anticipo_monto,
+            items=list(order.get("items") or []),
+            precio_actualizado=quantize_money(total) != _conversation_total(cmd.items),
         )
 
     def _evaluate_advance_policy(self, cmd: ConfirmWhatsAppOrderCommand, total: Decimal) -> Dict[str, Any]:

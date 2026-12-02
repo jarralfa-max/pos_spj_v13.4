@@ -109,6 +109,8 @@ def build_authentication_coordinator(
             complete_recovery_use_case=CompleteAccountRecoveryUseCase(recovery_service),
             installation_summary_query=InstallationSummaryQueryService(connection),
             workstation_id=workstation_id or current_terminal_id(connection),
+            # SDLC-ARQ-SCOPE-001: selector «Sucursal» para perfiles transversales.
+            session_branch_choice=ApplicationContextBuilder(connection).session_branch_choice,
         )
 
     return AuthenticationCoordinator(

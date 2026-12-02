@@ -105,14 +105,14 @@ def test_mercadopago_payment_phone_is_compared_exactly(monkeypatch):
     conn.execute("CREATE TABLE ventas (id TEXT, folio TEXT, total TEXT, estado TEXT, cliente_id TEXT)")
     conn.execute("INSERT INTO clientes VALUES ('c-us', '+15512345678')")
     conn.execute("INSERT INTO ventas VALUES ('v-1', 'F-1', '100.00', 'pendiente_wa', 'c-us')")
-    monkeypatch.setattr(mp, "_erp_bridge", SimpleNamespace(db=conn))
+    bridge = SimpleNamespace(db=conn)
     from decimal import Decimal
 
-    sale, reason = mp._match_sale(f"v-1:{MX}", Decimal("100.00"), "MXN")
+    sale, reason = mp._match_sale(bridge, f"v-1:{MX}", Decimal("100.00"), "MXN")
     assert sale is None and reason == "teléfono no coincide"
 
     conn.execute("UPDATE clientes SET telefono='5512345678'")
-    sale, reason = mp._match_sale(f"v-1:{MX}", Decimal("100.00"), "MXN")
+    sale, reason = mp._match_sale(bridge, f"v-1:{MX}", Decimal("100.00"), "MXN")
     assert reason is None and sale["venta_id"] == "v-1"
 
 

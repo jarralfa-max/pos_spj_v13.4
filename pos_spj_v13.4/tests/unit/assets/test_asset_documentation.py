@@ -16,7 +16,7 @@ from backend.domain.finance.value_objects.money import Money
 class TestAssetDocument:
     def test_create_ok(self):
         doc = AssetDocument.create("asset-1", AssetDocumentType.INVOICE, "storage-ref-1",
-                                   "application/pdf", 2048, "sha256:abc", "u1", "op-1")
+                                   "application/pdf", 2048, "sha256:" + "ab" * 32, "u1", "op-1")
         assert doc.mime_type == "application/pdf"
 
     def test_oversized_document_fails(self):

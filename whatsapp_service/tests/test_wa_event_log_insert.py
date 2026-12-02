@@ -87,7 +87,7 @@ def test_emit_logs_warning_instead_of_silently_swallowing_insert_failure(tmp_pat
 def test_ensure_tables_schema_matches_migration_050(tmp_path):
     conn = sqlite3.connect(str(tmp_path / "fresh.db"))
     emitter = WAEventEmitter(db_conn=conn)
-    emitter.ensure_tables()
+    emitter.validate_tables()
 
     cols = {r[1]: r for r in conn.execute("PRAGMA table_info(wa_event_log)").fetchall()}
     assert cols["id"][2].upper() == "TEXT"

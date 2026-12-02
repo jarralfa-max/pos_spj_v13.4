@@ -18,15 +18,16 @@ from whatsapp_service.domain.whatsapp.entities.outbox_message import OutboxMessa
 
 
 class OutboundMessageService:
-    def __init__(self, root) -> None:
-        self._root = root
+    def __init__(self, *, outbox) -> None:
+        # SDLC-WA-016: dependencias explícitas, no el CompositionRoot.
+        self._outbox = outbox
 
     def enqueue_text(
         self, *, destination_phone: str, body: str, conversation_id: Optional[str] = None,
         channel_number_id: Optional[str] = None, operation_id: Optional[str] = None,
     ) -> OutboxMessage:
         if operation_id:
-            existing = self._root.outbox.get_by_operation_id(operation_id)
+            existing = self._outbox.get_by_operation_id(operation_id)
             if existing is not None:
                 return existing
 
@@ -34,7 +35,7 @@ class OutboundMessageService:
             destination_phone=destination_phone, body=body, conversation_id=conversation_id,
             channel_number_id=channel_number_id, operation_id=operation_id,
         )
-        self._root.outbox.save(message)
+        self._outbox.save(message)
         return message
 
     def enqueue_template(
@@ -43,7 +44,7 @@ class OutboundMessageService:
         channel_number_id: Optional[str] = None, operation_id: Optional[str] = None,
     ) -> OutboxMessage:
         if operation_id:
-            existing = self._root.outbox.get_by_operation_id(operation_id)
+            existing = self._outbox.get_by_operation_id(operation_id)
             if existing is not None:
                 return existing
 
@@ -52,5 +53,5 @@ class OutboundMessageService:
             parameters=parameters, conversation_id=conversation_id, channel_number_id=channel_number_id,
             operation_id=operation_id,
         )
-        self._root.outbox.save(message)
+        self._outbox.save(message)
         return message

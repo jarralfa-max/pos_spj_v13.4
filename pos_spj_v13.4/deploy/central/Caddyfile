@@ -1,0 +1,16 @@
+# Proxy TLS del servidor central SPJ (ADR-001; SDLC-ARQ-HYB-003).
+# Instalar en /etc/caddy/Caddyfile. Caddy obtiene y renueva el certificado solo.
+# Cambie el dominio por el del servidor (registro DNS apuntando a la VM).
+# No reescriba la ruta: las estaciones firman la ruta exacta (/api/v1/...).
+
+central.example.com {
+	encode gzip
+	# Lotes de sincronización: el API acepta hasta 8 MiB por solicitud.
+	request_body {
+		max_size 9MB
+	}
+	reverse_proxy 127.0.0.1:8100
+	log {
+		output file /var/log/caddy/spj-central.log
+	}
+}

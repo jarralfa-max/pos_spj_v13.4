@@ -68,6 +68,14 @@ class SqliteTerminalIdentityRepository(SettingsRepositoryBase):
             return str(activas[0]["id"])
         return None
 
+    def workstation_type(self, terminal_id: str) -> str:
+        """El tipo que Configuración → Estaciones le dio a esta terminal (SDLC-ARQ-SCOPE-001)."""
+        if not self.available():
+            return ""
+        fila = self._query_one("SELECT workstation_type FROM workstations WHERE id=?",
+                               (terminal_id,))
+        return str(fila["workstation_type"] or "") if fila else ""
+
     def register(self, *, terminal_id: str, branch_id: str, hostname: str,
                  workstation_type: str, operating_system: str, app_version: str,
                  schema_version: str, protocol_version: str, now: str) -> None:

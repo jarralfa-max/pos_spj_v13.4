@@ -27,7 +27,8 @@ class TestAssetDisposalRequestCreate:
     def test_loss_with_last_known_location_ok(self):
         req = AssetDisposalRequest.create("asset-1", AssetDisposalReason.LOSS, "u1",
                                           "no se encuentra", "op-1",
-                                          last_known_location_id="loc-1")
+                                          last_known_location_id="loc-1",
+                                          evidence_reference="acta-1")
         assert req.status is AssetDisposalRequestStatus.REQUESTED
 
     def test_theft_requires_evidence(self):

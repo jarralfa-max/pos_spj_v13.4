@@ -16,6 +16,7 @@ from whatsapp_service.domain.whatsapp.enums import ConversationState
 from whatsapp_service.infrastructure.persistence.sqlite_handoff_request_repository import (
     SqliteWhatsAppHandoffRequestRepository,
 )
+from _wa_test_runtime import wire
 
 
 class _FakeStaffDirectory:
@@ -75,7 +76,7 @@ class TestRequestHandoff:
     def test_notifies_manager_first_when_available(self, conn):
         staff = _FakeStaffDirectory(phones_by_role={"gerente": ["+525511111111"]})
         gateway = _FakeProviderGateway()
-        service = HandoffCoordinator(_FakeRoot(conn, staff_directory=staff, provider_gateway=gateway))
+        service = wire(HandoffCoordinator, _FakeRoot(conn, staff_directory=staff, provider_gateway=gateway))
 
         request = _run(service.request_handoff(
             _conversation(), customer_phone="+525599999999", reason="No entendió", branch_id="branch-1",
@@ -89,7 +90,7 @@ class TestRequestHandoff:
 
     def test_falls_back_to_any_staff_when_no_manager(self, conn):
         staff = _FakeStaffDirectory(phones_by_role={"": ["+525522222222"]})
-        service = HandoffCoordinator(_FakeRoot(conn, staff_directory=staff))
+        service = wire(HandoffCoordinator, _FakeRoot(conn, staff_directory=staff))
 
         request = _run(service.request_handoff(
             _conversation(), customer_phone="+525599999999", reason="motivo", branch_id="branch-1",
@@ -105,7 +106,7 @@ class TestRequestHandoff:
         staff = _FakeStaffDirectory(phones_by_role={"gerente": ["+525511111111"]})
         gateway = _FakeProviderGateway()
         root = _FakeRoot(conn, staff_directory=staff, provider_gateway=gateway)
-        service = HandoffCoordinator(root)
+        service = wire(HandoffCoordinator, root)
         conversation = _conversation()
 
         first = _run(service.request_handoff(
@@ -120,7 +121,7 @@ class TestRequestHandoff:
 
     def test_transitions_conversation_via_conversation_engine(self, conn):
         engine = _FakeConversationEngine()
-        service = HandoffCoordinator(_FakeRoot(conn, conversation_engine=engine))
+        service = wire(HandoffCoordinator, _FakeRoot(conn, conversation_engine=engine))
         conversation = _conversation()
 
         _run(service.request_handoff(conversation, customer_phone="+525599999999", reason="motivo"))
@@ -130,7 +131,7 @@ class TestRequestHandoff:
 
     def test_no_staff_available_still_notifies_customer_and_leaves_unassigned(self, conn):
         gateway = _FakeProviderGateway()
-        service = HandoffCoordinator(_FakeRoot(conn, provider_gateway=gateway))
+        service = wire(HandoffCoordinator, _FakeRoot(conn, provider_gateway=gateway))
 
         request = _run(service.request_handoff(
             _conversation(), customer_phone="+525599999999", reason="motivo",
@@ -143,7 +144,7 @@ class TestRequestHandoff:
 
 class TestResolve:
     def test_resolve_marks_request_resolved(self, conn):
-        service = HandoffCoordinator(_FakeRoot(conn))
+        service = wire(HandoffCoordinator, _FakeRoot(conn))
         conversation = _conversation()
         request = _run(service.request_handoff(conversation, customer_phone="+525599999999", reason="motivo"))
 
@@ -152,6 +153,6 @@ class TestResolve:
         assert resolved.status.value == "RESOLVED"
 
     def test_resolve_unknown_request_raises(self, conn):
-        service = HandoffCoordinator(_FakeRoot(conn))
+        service = wire(HandoffCoordinator, _FakeRoot(conn))
         with pytest.raises(ValueError):
             service.resolve("does-not-exist")

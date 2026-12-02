@@ -35,6 +35,9 @@ from backend.application.assets.queries.dto import (
 from frontend.desktop.modules.assets.capability_resolver import resolve_assets_capabilities
 from frontend.desktop.modules.assets.view_models import AssetsCapabilities
 
+#: Valor del filtro de sucursal del directorio que lista todas las del alcance.
+ALL_BRANCHES = "*"
+
 
 class AssetsPresenter:
     def __init__(self, *, session_context, query_services: dict[str, object] | None = None,
@@ -75,14 +78,48 @@ class AssetsPresenter:
         return service.kpis(branch_id=branch_id or self.current_branch_id() or None,
                             scope=self.scope(AssetPermissions.DASHBOARD_VIEW))
 
-    def directory(self, *, branch_id: str | None = None, search: str = "",
-                  status: str | None = None) -> list[AssetSummaryDTO]:
+    def _directory_rows(self, branch_id: str | None) -> list[AssetSummaryDTO]:
         service = self.query_service("directory")
         if service is None:
             return []
-        results = service.list_by_branch(branch_id or self.current_branch_id(),
-                                         scope=self.scope(AssetPermissions.VIEW))
-        return self._filtered(results, search=search, status=status)
+        scope = self.scope(AssetPermissions.VIEW)
+        target = self.current_branch_id() if branch_id is None else branch_id
+        if target and target != ALL_BRANCHES:
+            return service.list_by_branch(target, scope=scope)
+        return service.list_all(scope=scope)
+
+    def directory(self, *, branch_id: str | None = None, search: str = "",
+                  status: str | None = None, condition: str | None = None,
+                  criticality: str | None = None, category_id: str | None = None,
+                  location_id: str | None = None, custodian_user_id: str | None = None,
+                  warranty_status: str | None = None) -> list[AssetSummaryDTO]:
+        """Directorio de §93. ``branch_id`` None = sucursal de la sesión;
+        ``ALL_BRANCHES`` = todas las del alcance."""
+        return self._filtered(
+            self._directory_rows(branch_id), search=search, status=status,
+            condition=condition, criticality=criticality, category_id=category_id,
+            location_id=location_id, custodian_user_id=custodian_user_id,
+            warranty_status=warranty_status)
+
+    def directory_options(self) -> dict[str, list[tuple[str, str]]]:
+        """Opciones de los filtros de catálogo (categoría, sucursal, ubicación,
+        custodio) a partir de los activos que el usuario alcanza."""
+        rows = self._directory_rows(ALL_BRANCHES)
+
+        def _pairs(id_attr: str, name_attr: str) -> list[tuple[str, str]]:
+            found: dict[str, str] = {}
+            for row in rows:
+                key = getattr(row, id_attr, None)
+                if key and key not in found:
+                    found[key] = getattr(row, name_attr, None) or "—"
+            return sorted(found.items(), key=lambda pair: pair[1].lower())
+
+        return {
+            "categories": _pairs("category_id", "category_name"),
+            "branches": _pairs("branch_id", "branch_name"),
+            "locations": _pairs("location_id", "location_name"),
+            "custodians": _pairs("custodian_user_id", "custodian_name"),
+        }
 
     def detail(self, asset_id: str) -> AssetDetailDTO | None:
         service = self.query_service("detail")
@@ -98,15 +135,31 @@ class AssetsPresenter:
                                      scope=self.scope(AssetPermissions.WORK_ORDER_VIEW))
 
     @staticmethod
-    def _filtered(items: list[AssetSummaryDTO], *, search: str,
-                  status: str | None) -> list[AssetSummaryDTO]:
+    def _filtered(items: list[AssetSummaryDTO], *, search: str, status: str | None = None,
+                  condition: str | None = None, criticality: str | None = None,
+                  category_id: str | None = None, location_id: str | None = None,
+                  custodian_user_id: str | None = None,
+                  warranty_status: str | None = None) -> list[AssetSummaryDTO]:
+        def _value(member) -> str | None:
+            return getattr(member, "value", member)
+
         result = items
-        if status:
-            result = [i for i in result if i.status.value == status]
+        for attr, wanted, as_enum in (
+            ("status", status, True), ("condition", condition, True),
+            ("criticality", criticality, True), ("warranty_status", warranty_status, True),
+            ("category_id", category_id, False), ("location_id", location_id, False),
+            ("custodian_user_id", custodian_user_id, False),
+        ):
+            if wanted:
+                result = [i for i in result
+                          if (_value(getattr(i, attr, None)) if as_enum
+                              else getattr(i, attr, None)) == wanted]
         needle = search.strip().lower()
         if needle:
             result = [
                 i for i in result
-                if needle in i.name.lower() or needle in i.asset_number.lower()
+                if any(needle in (text or "").lower() for text in (
+                    i.name, i.asset_number, getattr(i, "serial_number", None),
+                    getattr(i, "tag_number", None)))
             ]
         return result

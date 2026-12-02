@@ -71,10 +71,12 @@ class TestAssetLifecycle:
         assert a.condition is AssetCondition.FAIR
         assert a.criticality is AssetCriticality.HIGH
 
-    def test_relocate_updates_branch_and_location(self):
+    def test_relocate_updates_location_within_branch(self):
+        # SDLC-ASSET-008: cambiar de sucursal sólo por transferencia
+        # (ver test_asset_domain_sod_and_flow.py).
         a = _asset()
-        a.relocate("br-2", "loc-9")
-        assert a.current_branch_id == "br-2"
+        a.relocate("br-1", "loc-9")
+        assert a.current_branch_id == "br-1"
         assert a.current_location_id == "loc-9"
 
     def test_is_available_for_assignment(self):

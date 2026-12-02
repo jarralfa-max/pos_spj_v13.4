@@ -277,6 +277,61 @@ SETTINGS_CATALOG: tuple[SettingSpec, ...] = (
         "contraseña del mismo usuario. La caja y el turno siguen abiertos.",
         validation_schema={"min": 1, "max": 480},
         allowed_scopes=frozenset({_G, ScopeType.WORKSTATION})),
+    # ── Activos: fotos y documentos (SDLC-ASSET-009, decisión 2026-12-01) ─
+    SettingSpec(
+        "assets.files.photo_max_mb", "assets", "Archivos de activos",
+        "Tamaño máximo de una foto (MB)", ValueType.INTEGER, 10,
+        validation_schema={"min": 1, "max": 100},
+        allowed_scopes=frozenset({_G, ScopeType.COMPANY})),
+    SettingSpec(
+        "assets.files.document_max_mb", "assets", "Archivos de activos",
+        "Tamaño máximo de un documento (MB)", ValueType.INTEGER, 25,
+        validation_schema={"min": 1, "max": 100},
+        allowed_scopes=frozenset({_G, ScopeType.COMPANY})),
+    SettingSpec(
+        "assets.files.photo_types", "assets", "Archivos de activos",
+        "Tipos de foto permitidos", ValueType.MULTI_ENUM, ("jpg", "png", "webp", "heic"),
+        "El tipo se verifica por el contenido del archivo, no sólo por la extensión.",
+        allowed_values=("jpg", "png", "webp", "heic"),
+        allowed_scopes=frozenset({_G, ScopeType.COMPANY})),
+    SettingSpec(
+        "assets.files.document_types", "assets", "Archivos de activos",
+        "Tipos de documento permitidos", ValueType.MULTI_ENUM,
+        ("pdf", "jpg", "png", "docx", "xlsx"),
+        "Nunca se aceptan ejecutables, scripts, macros (.docm, .xlsm) ni dobles extensiones.",
+        allowed_values=("pdf", "jpg", "png", "docx", "xlsx"),
+        allowed_scopes=frozenset({_G, ScopeType.COMPANY})),
+    # ── Pagos: tarifa del procesador para la liquidación (SDLC-PAY-018) ──
+    # Fase C (2026-12-01): una tarifa por medio de cobro y plazo de liberación; sólo
+    # ESTIMA (la liquidación siempre captura la comisión real del reporte y la
+    # diferencia va en su propio asiento). Sin tarifa no hay estimación: nunca se
+    # inventa una comisión. Los porcentajes los captura el responsable.
+    SettingSpec(
+        "payments.processor_fee_tariffs", "payments", "Procesador de pagos",
+        "Tarifas por medio de cobro y plazo", ValueType.JSON_SCHEMA, {},
+        "Medio (POINT, PAYMENT_LINK, QR) → días de liberación (0 = al momento) → "
+        '{"percent": "3.49", "fixed": "0", "vat_percent": "16"}. Ejemplo: '
+        '{"POINT": {"0": {"percent": "3.49"}}, "QR": {"14": {"percent": "2.50"}}}.',
+        allowed_scopes=frozenset({_G, ScopeType.BRANCH})),
+    # Claves de la fase B: tarifa GENERAL de compatibilidad; sólo se usa si el medio
+    # y plazo de la liquidación no tienen tarifa propia.
+    SettingSpec(
+        "payments.processor_fee_percent", "payments", "Procesador de pagos",
+        "Comisión del procesador (%)", ValueType.DECIMAL, Decimal("0"),
+        "Tarifa general (compatibilidad): sólo estima cuando el medio de cobro y el "
+        "plazo no tienen tarifa propia en «Tarifas por medio de cobro y plazo».",
+        validation_schema={"min": 0, "max": 100},
+        allowed_scopes=frozenset({_G, ScopeType.BRANCH})),
+    SettingSpec(
+        "payments.processor_fee_fixed", "payments", "Procesador de pagos",
+        "Comisión fija por liquidación", ValueType.MONEY, Decimal("0"),
+        validation_schema={"min": 0}, allowed_scopes=frozenset({_G, ScopeType.BRANCH})),
+    SettingSpec(
+        "payments.processor_fee_vat_percent", "payments", "Procesador de pagos",
+        "IVA de la comisión (%)", ValueType.DECIMAL, Decimal("16"),
+        "Tasa de IVA acreditable que se aplica a la comisión del procesador.",
+        validation_schema={"min": 0, "max": 100},
+        allowed_scopes=frozenset({_G, ScopeType.BRANCH})),
 )
 
 CATALOG_BY_KEY: dict[str, SettingSpec] = {spec.key: spec for spec in SETTINGS_CATALOG}

@@ -10,7 +10,12 @@ def runtime(tmp_path, monkeypatch):
     from whatsapp_service.config import settings
     from whatsapp_service.main import app
     db = tmp_path / "erp.db"
-    sqlite3.connect(db).close()
+    # SDLC-WA-007: el esquema del canal lo crea el motor del ERP (442), no el
+    # microservicio al arrancar.
+    from migrations.whatsapp_runtime import migrate_channel_schema
+    conn = sqlite3.connect(db)
+    migrate_channel_schema(conn)
+    conn.close()
     monkeypatch.setenv("APP_ENV", "test")
     monkeypatch.setattr(settings, "ERP_DB_PATH", str(db))
     monkeypatch.setattr(settings, "CONTEXT_DB_PATH", str(tmp_path / "conversations.db"))
@@ -61,3 +66,19 @@ def test_future_schema_version_fails_explicitly(runtime):
     with pytest.raises(RuntimeError, match="schema version"):
         with TestClient(app):
             pass
+
+
+def test_unmigrated_database_fails_startup_without_ddl(runtime, monkeypatch, tmp_path):
+    """SDLC-WA-007: sin el esquema del canal el microservicio no arranca y no
+    crea nada en la base del ERP."""
+    from whatsapp_service.config import settings
+    app, _ = runtime
+    vacia = tmp_path / "vacia.db"
+    sqlite3.connect(vacia).close()
+    monkeypatch.setattr(settings, "ERP_DB_PATH", str(vacia))
+    with pytest.raises(RuntimeError, match="not migrated"):
+        with TestClient(app):
+            pass
+    conn = sqlite3.connect(vacia)
+    assert conn.execute("SELECT COUNT(*) FROM sqlite_master").fetchone()[0] == 0
+    conn.close()

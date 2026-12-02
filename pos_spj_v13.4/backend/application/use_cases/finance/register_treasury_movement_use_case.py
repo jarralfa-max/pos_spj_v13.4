@@ -9,6 +9,10 @@ y UN asiento balanceado contra una contrapartida explícita:
     Interés:   Dr Tesorería / Cr Intereses ganados        (perfil TREASURY)
 
 Depósito y retiro exigen la contrapartida; nunca se adivina por texto libre.
+
+SDLC-PAY-018: un depósito NUNCA va contra una cuenta de ingreso. El ingreso de
+una venta ya se reconoció al venderla (p. ej. contra la cuenta del procesador,
+PAY-004); asentar el depósito de la liquidación contra Ventas lo duplicaba.
 """
 
 from __future__ import annotations
@@ -26,6 +30,7 @@ from backend.application.use_cases.finance._support import (
 )
 from backend.domain.finance.entities.financial_document import FinancialDocument
 from backend.domain.finance.enums import (
+    AccountType,
     AuditAction,
     FinancialDocumentType,
     JournalType,
@@ -57,7 +62,12 @@ _SPEC = {
                                          "bank_interest_account_id"),
 }
 
-_LABEL = {TreasuryMovementKind.DEPOSIT: "Depósito", TreasuryMovementKind.WITHDRAWAL: "Retiro",
+#: Contrapartidas prohibidas para un depósito (SDLC-PAY-018).
+_INCOME_ACCOUNT_TYPES = frozenset({
+    AccountType.REVENUE, AccountType.OTHER_INCOME, AccountType.CONTRA_REVENUE,
+})
+
+_LABEL = {TreasuryMovementKind.DEPOSIT:"Depósito", TreasuryMovementKind.WITHDRAWAL: "Retiro",
           TreasuryMovementKind.BANK_CHARGE: "Cargo bancario",
           TreasuryMovementKind.BANK_INTEREST: "Interés bancario"}
 
@@ -96,6 +106,12 @@ class RegisterTreasuryMovementUseCase:
             account = uow.accounts.get(counterpart)
             if account is None:
                 raise AccountNotFoundError("La cuenta de contrapartida no existe")
+            if kind is TreasuryMovementKind.DEPOSIT and \
+                    AccountType(account.account_type) in _INCOME_ACCOUNT_TYPES:
+                raise FinanceDomainError(
+                    "Un depósito no se registra contra una cuenta de ingreso: el ingreso ya "
+                    "se reconoció en la venta. Usa la cuenta que se liquida (p. ej. la del "
+                    "procesador de pagos) o una partida por identificar.")
             if counterpart == treasury.ledger_account_id:
                 raise FinanceDomainError(
                     "La contrapartida no puede ser la misma cuenta de tesorería; "

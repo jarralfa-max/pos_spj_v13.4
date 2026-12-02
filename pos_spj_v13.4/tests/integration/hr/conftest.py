@@ -15,6 +15,10 @@ class _IntegrationPermissionChecker:
     def has_permission(self, user_id, permission_code):
         return True
 
+    def can_access_branch(self, user_id, branch_id):
+        # SDLC-SEC-003: sin este método la política niega toda sucursal.
+        return True
+
 
 @pytest.fixture(autouse=True)
 def compose_hr_authorization(monkeypatch):

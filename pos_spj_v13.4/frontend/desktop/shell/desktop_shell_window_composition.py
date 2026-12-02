@@ -207,6 +207,8 @@ LOYALTY_SALES_INTERVAL_MS = 2 * 60 * 1000
 #: SDLC-ARQ-SESS-001: el menú sigue a las concesiones vigentes al mismo ritmo con
 #: que la sesión las consulta (`SessionGrantRefresher`, 3 s).
 SESSION_GRANTS_INTERVAL_MS = 3 * 1000
+#: SDLC-SYNC-005: replicación de la estación hacia el servidor central.
+REPLICATION_INTERVAL_MS = 60 * 1000
 
 
 def _build_background_services(*, context: ApplicationContext, connection,
@@ -291,6 +293,12 @@ def _build_background_services(*, context: ApplicationContext, connection,
     supervisor.bind("finance.cycle", PeriodicTaskService(
         _finance_cycle_tick(connection), interval_ms=FINANCE_CYCLE_INTERVAL_MS,
         name="ciclo de Finanzas"))
+    # SDLC-SYNC-005: antes nadie replicaba sin el clic manual de Caja.
+    registry.register(BackgroundServiceDescriptor(
+        "sync.replication", "Sincronización con el servidor central"))
+    supervisor.bind("sync.replication", PeriodicTaskService(
+        _replication_tick(connection), interval_ms=REPLICATION_INTERVAL_MS,
+        name="sincronización con el servidor central"))
     registry.register(BackgroundServiceDescriptor(
         "software_updates.maintenance_window", "Actualización en la ventana de mantenimiento"))
     supervisor.bind("software_updates.maintenance_window", PeriodicTaskService(
@@ -341,13 +349,17 @@ def _orders_delivery_outbox_tick(connection):
     return tick
 
 
+def _background_ticks():
+    """Las pasadas que necesitan infraestructura, compuestas en
+    `backend/infrastructure/desktop` (un solo punto de importación)."""
+    from backend.infrastructure.desktop import background_ticks
+    return background_ticks
+
+
 def _orders_delivery_notices_tick(connection):
     """Reintenta los avisos al cliente de Pedidos (idempotente por mensaje)."""
     def tick():
-        from backend.infrastructure.integrations.orders_delivery_notice_outbox import (
-            OrdersDeliveryNoticeOutbox,
-        )
-        return OrdersDeliveryNoticeOutbox(connection).drain()
+        return _background_ticks().drain_orders_delivery_notices(connection)
     return tick
 
 
@@ -366,6 +378,13 @@ def _finance_cycle_tick(connection):
         from backend.application.finance.wiring import finance_periodic_tick
         from backend.shared.events.application_bus import get_bus
         return finance_periodic_tick(connection, get_bus())
+    return tick
+
+
+def _replication_tick(connection):
+    """Una pasada de replicación (sin vinculación al central no hace nada)."""
+    def tick():
+        return _background_ticks().run_station_replication_pass(connection)
     return tick
 
 

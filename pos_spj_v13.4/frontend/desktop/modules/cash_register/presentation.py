@@ -84,6 +84,7 @@ STATUS_LABELS = {
     "CONFLICT": "Conflicto",
     "ONLINE": "En linea",
     "OFFLINE": "Sin conexion",
+    "NOT_CONFIGURED": "Sin servidor central configurado",
     "SHORTAGE": "Faltante",
     "OVERAGE": "Sobrante",
     "WITHIN_TOLERANCE": "Dentro de tolerancia",

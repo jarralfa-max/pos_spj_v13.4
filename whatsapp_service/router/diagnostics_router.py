@@ -9,16 +9,15 @@ mensajes, colas), así que no es público.
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends
 
+from whatsapp_service.bootstrap.channel_runtime import ChannelRuntime
 from whatsapp_service.middleware.service_auth import require_service_auth
+from whatsapp_service.webhook.dependencies import get_runtime
 
 router = APIRouter(tags=["diagnostics"], dependencies=[Depends(require_service_auth)])
 
 
 @router.get("/diagnostics")
-async def diagnostics(request: Request):
-    root = getattr(request.app.state, "composition_root", None)
-    if root is None:
-        raise HTTPException(status_code=503, detail="CompositionRoot no disponible todavía")
-    return root.diagnostics_service.get_metrics()
+async def diagnostics(runtime: ChannelRuntime = Depends(get_runtime)):
+    return runtime.composition_root.diagnostics_service.get_metrics()

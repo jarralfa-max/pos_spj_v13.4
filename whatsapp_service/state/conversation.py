@@ -75,6 +75,7 @@ class ConversationStore:
             ctx._producto_temp = data.get("_producto_temp")
             ctx.failed_intents = data.get("failed_intents", 0)
             ctx.numero_tipo = data.get("numero_tipo", "")
+            ctx.invitado = bool(data.get("invitado", False))
         except Exception as e:
             logger.warning("Error parsing context data: %s", e)
 
@@ -95,6 +96,7 @@ class ConversationStore:
             "_producto_temp": ctx._producto_temp,
             "failed_intents": ctx.failed_intents,
             "numero_tipo": ctx.numero_tipo,
+            "invitado": ctx.invitado,
         }
         self.db.execute("""
             INSERT INTO conversations (phone, state, sucursal_id, sucursal_nombre,

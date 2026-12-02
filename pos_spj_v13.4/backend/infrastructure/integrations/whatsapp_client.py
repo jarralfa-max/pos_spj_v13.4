@@ -85,6 +85,23 @@ def sign_request(service_id: str, timestamp: str, nonce: str, body: bytes, secre
     return hmac.new(secret.encode("utf-8"), signed.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
+class _LazySecretGateway:
+    def __init__(self, client) -> None:
+        self._client = client
+
+    def _gateway(self):
+        if self._client._secret_gateway is None:
+            from backend.security.secrets.default_secret_store import build_default_secret_store
+            self._client._secret_gateway = build_default_secret_store()
+        return self._client._secret_gateway
+
+    def describe(self, name):
+        return self._gateway().describe(name)
+
+    def get_secret(self, name):
+        return self._gateway().get_secret(name)
+
+
 class WhatsAppClient:
     def __init__(
         self, *, connection=None, base_url: str = "", internal_key: str = "",
@@ -113,10 +130,9 @@ class WhatsAppClient:
         """
         if self._connection is not None:
             from backend.infrastructure.integrations.whatsapp_credential_resolver import read_whatsapp_setting
-            if self._secret_gateway is None:
-                from backend.security.secrets.default_secret_store import build_default_secret_store
-                self._secret_gateway = build_default_secret_store()
-            value = read_whatsapp_setting(self._connection, key, self._secret_gateway,
+            # El almacén del sistema se abre sólo si hay una credencial que leer
+            # (SDLC-WA-038: ahora Pedidos siempre pasa conexión).
+            value = read_whatsapp_setting(self._connection, key, _LazySecretGateway(self),
                                          instance_id=self._instance_id)
             if value is not None:
                 return value

@@ -47,12 +47,16 @@ def _fingerprint(draft: OrderDraft) -> str:
 
 
 class OrderDraftService:
-    def __init__(self, root) -> None:
-        self._root = root
+    def __init__(self, *, order_drafts, catalog, idempotency, orders) -> None:
+        # SDLC-WA-016: dependencias explícitas, no el CompositionRoot.
+        self._order_drafts = order_drafts
+        self._catalog = catalog
+        self._idempotency = idempotency
+        self._orders = orders
 
     def start_draft(self, *, conversation_id: str, branch_id: Optional[str] = None) -> OrderDraft:
         draft = OrderDraft.start(conversation_id=conversation_id, branch_id=branch_id)
-        self._root.order_drafts.save(draft)
+        self._order_drafts.save(draft)
         return draft
 
     async def add_product_by_search(
@@ -62,7 +66,7 @@ class OrderDraftService:
         (WA-9) y agrega la primera coincidencia — el desambiguar entre
         varias coincidencias es responsabilidad de la capa conversacional
         (WA-7/8), no de este servicio."""
-        results = await self._root.catalog.search(query, max_results=1)
+        results = await self._catalog.search(query, max_results=1)
         if not results:
             raise ProductNotFoundError(f"Sin coincidencias de catálogo para {query!r}")
         return self.add_product(draft, product=results[0], quantity=quantity)
@@ -72,12 +76,12 @@ class OrderDraftService:
             product_external_id=product.external_id, product_name=product.name,
             quantity=quantity, unit=product.unit, unit_price=product.price,
         )
-        self._root.order_drafts.save(draft)
+        self._order_drafts.save(draft)
         return line
 
     def set_delivery_method(self, draft: OrderDraft, method: DeliveryMethod) -> OrderDraft:
         draft.set_delivery_method(method)
-        self._root.order_drafts.save(draft)
+        self._order_drafts.save(draft)
         return draft
 
     async def confirm(self, draft: OrderDraft, *, customer_external_id: str) -> ConfirmOrderResult:
@@ -92,12 +96,12 @@ class OrderDraftService:
         contenido."""
         fingerprint = _fingerprint(draft)
 
-        existing = self._root.idempotency.get_by_fingerprint(fingerprint)
+        existing = self._idempotency.get_by_fingerprint(fingerprint)
         if existing is not None and existing.result_reference:
             if draft.status != OrderDraftStatus.CONFIRMED:
                 draft.set_customer(customer_external_id)
                 draft.confirm()
-                self._root.order_drafts.save(draft)
+                self._order_drafts.save(draft)
             return ConfirmOrderResult(
                 order=OrderRef(external_id=existing.result_reference, status="pendiente_wa"),
                 deduplicated=True,
@@ -109,7 +113,7 @@ class OrderDraftService:
             aggregate_id=draft.id, fingerprint=fingerprint,
         )
         if existing is None:
-            self._root.idempotency.save(record)
+            self._idempotency.save(record)
 
         items = [
             {
@@ -119,18 +123,18 @@ class OrderDraftService:
             for line in draft.lines
         ]
         try:
-            order_ref = await self._root.orders.create(
+            order_ref = await self._orders.create(
                 items=items, customer_id=customer_external_id, branch_id=draft.branch_id or "",
                 canal="whatsapp", tipo_entrega=(draft.delivery_method.value if draft.delivery_method else ""),
             )
         except Exception:
             record.fail()
-            self._root.idempotency.save(record)
+            self._idempotency.save(record)
             raise
 
         record.complete(result_reference=order_ref.external_id)
-        self._root.idempotency.save(record)
+        self._idempotency.save(record)
 
         draft.confirm()
-        self._root.order_drafts.save(draft)
+        self._order_drafts.save(draft)
         return ConfirmOrderResult(order=order_ref, deduplicated=False)

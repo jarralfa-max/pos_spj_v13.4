@@ -166,3 +166,64 @@ def test_login_button_re_enabled_after_attempt(services):
 def test_forgot_password_button_exists(services):
     win = _window(services)
     assert hasattr(win, "_on_forgot_password")
+
+
+# ── SDLC-ARQ-SCOPE-001 fase C: selector «Sucursal» ─────────────────────────────
+from backend.domain.organization.branchless_session import (  # noqa: E402
+    ALL_BRANCHES_LABEL,
+    HIDDEN_CHOICE,
+    SessionBranchChoice,
+    SessionBranchOption,
+)
+
+_OPCIONES = (SessionBranchOption("b1", "Centro"), SessionBranchOption("b2", "Norte"),
+             SessionBranchOption("", ALL_BRANCHES_LABEL))
+
+
+def _login(win):
+    win._username_input.setText("jarralfa")
+    win._password_input.setText(PASSWORD)
+    win._on_login()
+
+
+def test_branch_selector_hidden_when_application_says_so(services):
+    win = _window(services, session_branch_choice=lambda _auth: HIDDEN_CHOICE)
+    assert win._branch_combo.isHidden() and win._branch_label.isHidden()
+    _login(win)
+    assert win.result() == win.Accepted
+    assert win.session_branch_selection is None
+    assert win._branch_combo.isHidden()
+
+
+def test_branch_selector_shows_options_with_anchor_preselected(services):
+    pedidas = []
+
+    def eleccion(auth):
+        pedidas.append(auth.credentials.username)
+        return SessionBranchChoice(visible=True, options=_OPCIONES, initial_branch_id="b2")
+
+    win = _window(services, session_branch_choice=eleccion)
+    _login(win)
+    assert pedidas == ["jarralfa"]                       # se pregunta tras autenticar
+    assert not win._branch_combo.isHidden()
+    assert [win._branch_combo.itemText(i) for i in range(win._branch_combo.count())] == [
+        "Centro", "Norte", ALL_BRANCHES_LABEL]
+    assert win._branch_combo.currentText() == "Norte"
+    assert win.result() != win.Accepted                  # espera la confirmación
+    assert not win._username_input.isEnabled()
+    win._on_login()
+    assert win.result() == win.Accepted
+    assert win.session_branch_selection == SessionBranchOption("b2", "Norte")
+
+
+def test_branchless_is_never_preselected_and_must_be_chosen(services):
+    win = _window(services, session_branch_choice=lambda _auth: SessionBranchChoice(
+        visible=True, options=_OPCIONES, initial_branch_id=None))
+    _login(win)
+    assert win._branch_combo.currentIndex() == -1
+    win._on_login()                                      # sin elegir: no entra
+    assert win.result() != win.Accepted
+    assert win._error_label.text()
+    win._branch_combo.setCurrentIndex(2)
+    win._on_login()
+    assert win.session_branch_selection.branchless

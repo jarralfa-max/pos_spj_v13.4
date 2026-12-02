@@ -5,6 +5,132 @@ documentarse aquí antes del commit.
 
 ---
 
+## 484 — tarifas del procesador por medio de cobro y plazo (SDLC-PAY-018, fase C) — 2026-12-01
+
+- Respuesta del responsable (2026-12-01): una tarifa por medio de cobro (Point, enlace de pago, QR) y
+  plazo de liberación (al momento = 0 días, o N días), capturada en Parámetros; sólo ESTIMA. Cada
+  liquidación captura la comisión real del reporte y la diferencia contra lo estimado va en su propio
+  asiento (perfil `PROCESSOR_SETTLEMENT` + espejo 1115; sin cuenta nueva).
+- Sincroniza el catálogo gobernado: `payments.processor_fee_tariffs` (JSON, omisión `{}` = ninguna
+  tarifa inventada; ámbitos GLOBAL y BRANCH). Las claves de la 482 (`payments.processor_fee_percent`,
+  `_fixed`, `_vat_percent`) se conservan como tarifa general de compatibilidad. Sin esquema.
+- Idempotente. Probada en `tests/integration/finance/test_processor_settlement.py` (dos corridas) y con
+  el motor oficial sobre bases temporales (ver bitácora de la integración ronda 3, fase C).
+- Reversa: revertir el commit (la definición queda sin uso).
+
+## p007 (carril PostgreSQL central) — capacidades de las estaciones enroladas (SDLC-SEC-003) — 2026-12-01
+
+- Decisión del responsable (2026-12-01): capacidades derivadas del tipo de estación (POS, WAREHOUSE,
+  PRODUCTION, LOGISTICS, BACK_OFFICE, ADMIN, KIOSK); las estaciones ya enroladas reciben las de su tipo y
+  queda registro (`central_device_events.CAPABILITIES_ASSIGNED`). Sin tipo no se les asigna ninguna: sus
+  hechos van a cuarentena (conflicto `CAPABILITY_NOT_ALLOWED`, no se borran) y el administrador los ve.
+- Sin DDL: sólo `UPDATE sync_stations.capabilities` donde está vacío + el evento. Idempotente. Es del
+  carril `pg` (no usa el rango 480–489 del SQLite): sólo corre contra PostgreSQL; no se pudo correr aquí
+  (sin `SPJ_TEST_PG_DSN`), queda para el job `central-postgres` de CI.
+- Reversa: `UPDATE sync_stations SET capabilities='{}'` para las filas con el evento p007.
+
+## 483 — límites de archivos de activos por empresa (SDLC-ASSET-009) — 2026-12-01
+
+- Decisión del responsable (2026-12-01): fotos JPG/PNG/WEBP/HEIC hasta 10 MB; documentos
+  PDF/JPG/PNG/DOCX/XLSX hasta 25 MB; configurables por empresa. Sincroniza el catálogo gobernado
+  (`assets.files.photo_max_mb`, `document_max_mb`, `photo_types`, `document_types`; ámbitos GLOBAL y
+  COMPANY; los tipos son MULTI_ENUM limitados a lo que el sistema reconoce por contenido). Sin esquema.
+- Idempotente. Probada con el motor completo en `tests/unit/assets/test_asset_file_policy.py`.
+- Reversa: revertir el commit (las definiciones quedan sin uso).
+
+## 482 — liquidación del procesador y cobros de la 1120 a la 1115 (SDLC-PAY-004 → SDLC-PAY-018) — 2026-12-01
+
+- Decisión del responsable (2026-12-01): liquidación Debe 6140 comisión (tarifa configurada), Debe 1170
+  IVA de la comisión, Debe 1110 depósito neto; Haber 1115 bruto. Antes se unifican en la 1115 los cobros
+  con procesador que quedaron en la 1120.
+- Evidencia de la unificación: desde `4fb14341` la venta (`sale_completed_handler.py:116-119`), la
+  devolución (`sale_returned_handler.py:111`) y la compra con Mercado Pago
+  (`procurement_immediate_payment_bridge.py:64`) usan el espejo de LA cuenta de procesadores (1115); ningún
+  otro manejador asienta `CARD`/`PAYMENT_PROCESSOR` (búsqueda de `SettlementType` y de la 1120).
+- La migración: (1) agrega el perfil `PROCESSOR_SETTLEMENT` (`expense_account_id`=6140,
+  `tax_account_id`=1170) a catálogos ya sembrados (`finance_bootstrap` lo siembra en los nuevos);
+  (2) sincroniza el catálogo gobernado (`payments.processor_fee_percent`, `_fixed`, `_vat_percent`;
+  omisión 0, 0 y 16: sin tarifa la liquidación exige la comisión conocida); (3) traslada los cobros
+  con procesador que quedaron en la 1120 (renglones con la descripción de los manejadores anteriores)
+  con UN asiento de ajuste balanceado por sucursal y moneda (`ReclassifyProcessorClearingUseCase`),
+  sin tocar los renglones originales. En desarrollo no hay datos: no asienta nada (la 385 midió 0 en
+  la copia de la base real).
+- Probada en `tests/integration/finance/test_processor_settlement.py` (traslado simulado con el
+  manejador anterior, segunda corrida sin cambios, perfil recreado) y con el motor completo.
+- Reversa: revertir el commit; borrar el perfil `PROCESSOR_SETTLEMENT`; un traslado asentado se revierte
+  con su asiento inverso.
+
+## 481 — baja de promociones por WhatsApp (SDLC-WA-035) — 2026-12-01
+
+- Decisión del responsable (2026-12-01): la baja es sólo de marketing. Suma a la identidad
+  `whatsapp-channel` `CLIENTES.consentimiento.retirar` y `CLIENTES.consentimiento.ver`: el canal
+  registra la baja/alta por `OptOutConsentUseCase`/`CaptureConsentUseCase` (consentimiento
+  `MARKETING`, auditado) y consulta el estado antes de mandar marketing. Sin esquema nuevo.
+- Idempotente; sin la identidad no hace nada. Probada con el motor completo en
+  `tests/integration/test_wa035_marketing_opt_out.py`.
+- Reversa: revertir el commit y quitar los dos códigos del `permissions_json`.
+
+## 480 — registro por WhatsApp con aviso de privacidad aceptado (SDLC-WA-034) — 2026-12-01
+
+- Decisión del responsable (2026-12-01): aviso simplificado `AP-WA-v1` (vigente desde 2026-12-01) con
+  enlace al integral; la razón social y el enlace vienen de la empresa. Agrega
+  `company_profiles.privacy_notice_url` (se captura en Configuración → Empresa) y suma a la identidad de
+  servicio `whatsapp-channel` `CLIENTES.crear`, `CLIENTES.direccion.crear` y
+  `CLIENTES.consentimiento.capturar`: el canal ya no inserta en `clientes`, el ERP registra con los
+  casos de uso de Clientes y Privacidad y vincula `whatsapp_identities`.
+- ALTER con verificación previa de la columna; idempotente; sin la tabla o sin la identidad no hace
+  esa parte. Probada con el motor completo sobre bases temporales
+  (`tests/integration/test_wa034_privacy_notice_registration.py`).
+- Reversa: revertir el commit; la columna queda sin uso y se quitan los tres códigos del
+  `permissions_json` de la identidad.
+
+## Pago mixto con porción electrónica, sin migración (SDLC-PAY-016) — 2026-12-01
+
+`SalePaymentPolicy.ensure_fully_paid` compara al centavo con `ROUND_HALF_UP` (`to_cents`);
+`NumericInput.decimal_value()` lee el texto mostrado en vez de `value()` (float) y cuantiza a sus
+decimales; un pago MERCADO_PAGO cuya referencia es el `provider_payment_id` de una intención
+APROBADA no se anula ni se borra al cancelar la venta (se reembolsa con una devolución). Si la
+porción electrónica falla, la venta no se completa y lo ya cobrado se compensa con las acciones
+explícitas existentes (anular pago con la instrucción de devolución, o cancelar). Sin cambio de
+esquema.
+
+## 461 — inbox durable de notificaciones de pago (SDLC-PAY-010) — 2026-12-01
+
+Crea `payment_provider_events`: una fila por notificación con firma válida, guardada antes de
+responder 200, `UNIQUE(provider, notification_id)` para deduplicar reenvíos, `status`
+RECEIVED/PROCESSED/IGNORED/DEAD, `attempts`, `next_attempt_at` (backoff) y `last_error`. La llena
+`POST /api/v1/payments/webhooks/mercadopago` (`backend/api/routers/payment_webhooks.py`, montado en
+`backend/api/main.py`; 503 mientras no se configure `app.state.payment_webhook_receiver`) y la
+vacía `ProcessProviderNotificationsUseCase`, que sólo consulta al proveedor. El verificador
+`x-signature` ahora exige ventana de `ts`, toma `data.id` del query y no distingue mayúsculas en
+cabeceras. DDL en la propia migración. Sólo agrega; idempotente. Reversa: quitar la tabla y sus
+índices junto con revertir el código. Probada sólo sobre bases en memoria
+(`tests/integration/payments/test_payment_webhook_inbox.py`).
+
+## Venta en espera del pago electrónico, sin migración (SDLC-PAY-008) — 2026-12-01
+
+`PAYMENT_PENDING` deja de ser un estado muerto. `StartSaleElectronicPaymentUseCase` pasa la venta
+en cobro a PAYMENT_PENDING, reserva su mercancía y crea la intención (tabla de la 460); no registra
+pago ni emite `SALE_COMPLETED` (sin Caja, asiento ni puntos). `ResolveSaleElectronicPaymentUseCase`
+consulta al proveedor: aprobado → vuelve a cobro, registra el pago MERCADO_PAGO con el id del
+proveedor y completa por `CheckoutSaleUseCase`; rechazado/cancelado/expirado/en revisión → vuelve a
+cobro sin efectos y la reserva sigue. Cambio de dominio: desde PAYMENT_PENDING la única transición
+es volver a CHECKOUT_PENDING (se quitaron PAYMENT_PENDING→COMPLETED/ACTIVE/CANCELLED, que nadie
+usaba) y ya no se paga, anula ni canjea en ese estado. Sin cambio de esquema.
+
+## 460 — intenciones de pago y flag `pagos.mercado_pago` (SDLC-PAY-007) — 2026-12-01
+
+Crea `payment_intents` (UUIDv7 que también es la referencia externa opaca, `operation_id` e
+`idempotency_key` únicos, importe TEXT Decimal, moneda, estado interno, ids del proveedor tal cual,
+`version` para concurrencia optimista). Índices parciales: una intención viva
+(CREATED/PENDING/UNKNOWN) por venta/pedido; un `provider_payment_id` y un `provider_order_id` por
+proveedor. Siembra el flag `pagos.mercado_pago` APAGADO (`INSERT OR IGNORE`): se enciende por
+sucursal con una regla de ámbito Sucursal y `CreatePaymentIntentUseCase` lo verifica. El DDL vive
+en la propia migración (no en un módulo de esquema), así que no amplía la lista blanca de DDL fuera
+de migraciones. Sólo agrega; idempotente. Reversa: quitar la tabla, sus índices y el flag junto con
+revertir el código. Probada sólo sobre bases en memoria
+(`tests/integration/payments/test_payment_intent_use_cases.py`).
+
 ## 411 — se retira la tabla legacy `whatsapp_numeros` (SDLC-WA-013) — 2026-11-21
 
 El registro vivo de números de WhatsApp pasa a `whatsapp_channel_numbers`, por decisión del responsable
@@ -5706,6 +5832,54 @@ Solo agrega; no renombra ni borra nada, y es idempotente.
 - **No verificado aquí:** el SQL de PostgreSQL (`pending_facts`, `last_projected_event`); su prueba
   corre en el job `central-postgres`.
 
+### Recuperación de equipo con huecos de secuencia (2026-12-01, SDLC-SYNC-004, sin migración)
+
+- La invitación de RECUPERACIÓN devuelve como `resume_sequence` la secuencia **máxima** recibida de la
+  estación (`max_station_sequence`, `MAX(sequence_no)` de `sync_inbox`), no el `last_sequence` contiguo.
+  Antes, un número sin hecho (sobre MUERTO en la estación, o rechazado) detenía el contador y el equipo
+  recuperado reutilizaba números ya recibidos: cada envío era CONFLICT `SEQUENCE_REUSED`.
+- La estación sigue tomando el mayor entre ése y el suyo (`adopt_identity`).
+- En la estación, un sobre MUERTO es la lápida de su número (motivo en `last_error`, reencolable) y ya no
+  detiene `last_synced_sequence`.
+- `sync_stations.last_sequence` conserva su significado (última contigua); el central no recibe lápidas.
+- **No verificado aquí:** el SQL de PostgreSQL de `max_station_sequence`; su prueba corre en el job
+  `central-postgres`.
+
+### Transporte de replicación y ciclo periódico (2026-12-01, SDLC-SYNC-005, sin migración)
+
+- El motor ya no toma sobres con `MissingReplicationTransport` (`configured = False`): el ciclo prepara,
+  pero no consume intentos. La estación queda en `ERROR` con `TRANSPORT_NOT_CONFIGURED: <motivo>`.
+- Un `TransportUnavailable` (red, 5xx, 429, credencial rechazada) devuelve el lote a RETRY **sin contar
+  el intento** (`release_undelivered`). Antes, con un ciclo periódico, ~2 h sin red mataban la cola.
+  Una excepción cualquiera del transporte, o un sobre sin acuse, sigue contando como antes.
+- Configuración: `backend/infrastructure/sync/station_transport.py`.
+  - Lee la vinculación vigente (`device_enrollment`, 354, `status='ENROLLED'`).
+  - Lee la llave privada del equipo del almacén de secretos (`sync.device_private_key.<station_id>`).
+  - Exige HTTPS y compone `HttpReplicationTransport` firmado.
+  - Sin vinculación, llave o HTTPS: `MissingReplicationTransport` con el motivo.
+  - Caja lo usa si nadie inyecta `cash_sync_transport`.
+- Ciclo periódico: servicio de fondo del shell `sync.replication`, cada 60 s, espera de red de 5 s
+  (corre en el hilo de la interfaz).
+- **Pendiente, no hecho:** quien escribe `device_enrollment` y guarda la llave es el enrolamiento
+  (SDLC-ARQ-TERM-005). Hasta entonces ningún equipo real tiene transporte y la pasada no hace nada.
+  Hoy tampoco hay servidor central (respuesta del 2026-11-02).
+
+### Central: salud real, respaldo y despliegue (2026-12-01, SDLC-ARQ-HYB-003, sin migración)
+
+- `/health` del central consulta la base (`SELECT 1`) y compara `schema_migrations` con `PG_MIGRATIONS`.
+  Responde `ok` (200), `degraded` con las migraciones pendientes (503) o `error` (503, sin detalle: el
+  error va al log). Sin configurar responde `unconfigured` con 503; antes era 200.
+- Respaldo: `scripts/central_backup.py backup|verify|restore`.
+  - `pg_dump --format=custom` con archivo `.partial` que se renombra sólo si es legible.
+  - La contraseña va en `PGPASSWORD`, nunca en la línea de comandos.
+  - La restauración va siempre a otra base (`SPJ_RESTORE_PG_DSN`), en una sola transacción.
+- Despliegue versionado en `deploy/central/`: `Caddyfile`, `spj-central.service`,
+  `spj-central-backup.service`/`.timer` (diario, conserva 14) y `central.env.example`. Ninguno lleva secretos.
+- CI (`central-postgres`) instala `postgresql-client`. La prueba de ida y vuelta es
+  `tests/integration/central_pg/test_central_backup_pg.py`.
+- **No verificado aquí** (no hay PostgreSQL local): esa prueba y los artefactos sobre una VM real.
+- **Pendiente (ADR-007):** cifrar los respaldos y copiarlos fuera de la VM; métricas.
+
 ### Conflictos entre estaciones en el central (2026-11-09, SDLC-ARQ-SYNC-001, parcial, sin migración)
 
 - La proyección registra en `sync_conflicts` (OPEN) dos invariantes:
@@ -5910,3 +6084,60 @@ Se agrega `backend/domain/payments` con `PaymentIntent`, catálogos de canal/mé
 - Probada dos veces sobre una copia de la base real en el directorio temporal: antes ningún rol,
   después `admin`, `gerente`, `system_owner`; `integrity_check` ok.
 - Reversa: revertir el commit y borrar las filas `DELIVERY`/`alertas.ver` de `rol_permisos`.
+
+### 440 — Identidades de servicio, llaves, nonces persistentes y su rastro (2026-11-30, SDLC-WA-009)
+
+- Decisión del responsable (2026-11-02): la identidad de servicio del canal vive en tabla propia,
+  no en `usuarios`. `service_identities` (id UUIDv7, `service_code` único, ACTIVE/REVOKED, lista
+  explícita de permisos mínimos), `service_identity_keys` (`kid` único, referencia al almacén de
+  secretos —nunca el secreto—, varias ACTIVE para rotar), `service_request_nonces` (nonces de un
+  solo uso que sobreviven a reinicios) y `service_identity_events` (autenticaciones y gestión de
+  llaves con `correlation_id`).
+- Siembra `whatsapp-channel` con `DELIVERY.pedido.crear`, `DELIVERY.pedido.editar_borrador` y
+  `COTIZACIONES.crear`, sin llaves: el secreto se emite con `scripts/service_identities.py issue`.
+- Probada sobre una base temporal nacida con `scripts/bootstrap_db.py` y dos veces (idempotente) en
+  `tests/unit/test_wa009_service_identity.py`. Sólo crea tablas nuevas.
+- Reversa: revertir el commit y borrar las cuatro tablas y la versión 440.
+
+### 441 — El canal registra la respuesta del cliente a un ajuste de peso (2026-12-01, SDLC-WA-029)
+
+- Agrega `DELIVERY.aprobacion_cliente.registrar` (código nuevo de `orders_delivery/permissions.py`)
+  a los permisos mínimos de la identidad `whatsapp-channel` (440). No se otorga a roles: es la
+  respuesta del PROPIO cliente; la sobrescritura del empleado sigue siendo
+  `DELIVERY.aprobacion_cliente.sobrescribir`.
+- El tope de autoaprobación (decisión 2026-11-02: 500, configurable) no necesita esquema: clave
+  `customer_adjustment_self_approval_max` en `orders_delivery_settings` (422); sin fila vale 500.
+- Probada en `tests/integration/test_wa029_customer_adjustment_response.py` (base nacida con todo el
+  motor). Idempotente; sin identidad o revocada no hace nada.
+- Reversa: revertir el commit y quitar el código del `permissions_json` de la identidad.
+
+### 442 — El esquema del canal WhatsApp lo crea el motor del ERP (2026-12-01, SDLC-WA-007)
+
+- Antes el microservicio corría `migrate_channel_schema` sobre la base del ERP en cada arranque.
+  `wa_horarios_sucursal`, `ai_intent_log`, `wa_business_idempotency` y `whatsapp_runtime_schema`
+  sólo nacían así. La migración llama al mismo `migrations/whatsapp_runtime.migrate_channel_schema`
+  (DDL idéntico, valida identidad TEXT, no convierte datos).
+- El microservicio ahora sólo valida (`validate_channel_schema`): sin el esquema no arranca y no
+  crea nada.
+- Probada en `whatsapp_service/tests/test_wa007_no_erp_ddl.py` (base vacía → 442 → validación) y
+  con todo el motor en `tests/integration/test_wa003_whatsapp_channel_api.py`.
+- Reversa: revertir el commit; las tablas quedan (son del canal y ya existían en bases donde el
+  microservicio arrancó).
+
+### 450 — persistencia base del EAM de Activos (2026-12-01, SDLC-ASSET-010)
+
+- Esquema born-clean en `backend/infrastructure/db/schema/assets_schema.py` (sólo lo llama la 450):
+  `asset_categories`, `asset_locations`, `asset_registry` (el activo; `assets` es nombre legacy retirado
+  por la 414), `asset_tags` y `asset_number_settings`. Ids UUIDv7 TEXT NOT NULL con CHECK, enums con
+  CHECK, sin REAL (no hay dinero en estas tablas).
+- §88: `UNIQUE(operation_id)` en activo y etiqueta, `UNIQUE(asset_number)`, `UNIQUE(tag_number)`,
+  `UNIQUE(qr_public_token)` e índice único parcial de `serial_number` cuando hay serie.
+- Ubicación raíz COMPANY sin sucursal ni padre (CHECK); código único por sucursal y, en la raíz, global.
+- Seed configurable de §15 (10 categorías, `INSERT OR IGNORE` por código).
+- Folio por sucursal (decisión 2026-11-02; lo configura el gerente): `asset_number_settings` guarda
+  prefijo, dígitos y si lleva el código de sucursal, con quién lo cambió. Sin fila: `ACT`, 6 dígitos y
+  código de `branch_profiles`. El consecutivo usa `document_number_sequences` (216) en filas propias
+  `ACTIVOS:<serie>`, para no compartir contador con otro documento aunque el prefijo coincida.
+- Probada sobre bases temporales en memoria (cadena completa m000 + motor, y re-ejecución idempotente);
+  no se probó sobre una copia de la base real (fuera del worktree del lote).
+- Reversa: borrar las cinco tablas, las filas `ACTIVOS:*` de `document_number_sequences` y la versión 450.

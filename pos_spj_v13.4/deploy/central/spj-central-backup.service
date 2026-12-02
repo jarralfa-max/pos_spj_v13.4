@@ -1,0 +1,22 @@
+# Respaldo diario del PostgreSQL central (ADR-007; SDLC-ARQ-HYB-003).
+# Lo dispara spj-central-backup.timer. Deja <base>-<fecha>.dump en
+# /var/backups/spj y conserva los 14 más recientes.
+# Pendiente del operador (ADR-007): cifrar y copiar los respaldos fuera de la VM.
+# Restaurar (siempre a una base nueva y explícita, nunca encima de la viva):
+#   SPJ_RESTORE_PG_DSN=... python scripts/central_backup.py restore --file <archivo>
+
+[Unit]
+Description=SPJ respaldo del PostgreSQL central
+After=postgresql.service
+
+[Service]
+Type=oneshot
+User=spj
+Group=spj
+WorkingDirectory=/opt/spj/pos_spj_v13.4
+EnvironmentFile=/etc/spj/central.env
+ExecStart=/opt/spj/venv/bin/python scripts/central_backup.py backup --dir /var/backups/spj --keep 14
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/backups/spj

@@ -3,8 +3,9 @@
 Never change an asset's branch via a plain UPDATE (§20) — every relocation
 across branches goes through this guarded state machine:
 REQUESTED -> APPROVED -> PREPARED -> IN_TRANSIT -> RECEIVED
-                                                  -> REJECTED (before shipping)
-any non-terminal -> CANCELLED
+REQUESTED | APPROVED | IN_TRANSIT -> REJECTED (in transit: rejected on receipt,
+                                               the asset returns to source)
+any non-terminal except IN_TRANSIT -> CANCELLED
 """
 
 from __future__ import annotations
@@ -46,6 +47,9 @@ class AssetTransfer:
     approved_at: str | None = None
     shipped_at: str | None = None
     received_at: str | None = None
+    rejected_by: str | None = None
+    rejected_at: str | None = None
+    returns_to_source: bool = False
 
     @classmethod
     def create(cls, asset_id: str, source_branch_id: str, destination_branch_id: str,
@@ -77,6 +81,10 @@ class AssetTransfer:
         self._assert_status(AssetTransferStatus.REQUESTED)
         if not approved_by:
             raise AssetDomainError("AssetTransfer.approve requires an approver")
+        if approved_by == self.requested_by:
+            # §84 (SDLC-ASSET-008): quien solicita no aprueba su propia transferencia.
+            raise SegregationOfDutiesError(
+                "Quien solicitó la transferencia no puede aprobarla")
         self.approved_by = approved_by
         self.status = AssetTransferStatus.APPROVED
         self.approved_at = _utcnow()
@@ -107,16 +115,44 @@ class AssetTransfer:
         self.status = AssetTransferStatus.RECEIVED
         self.received_at = _utcnow()
 
-    def reject(self, reason: str = "") -> None:
-        self._assert_status(AssetTransferStatus.REQUESTED, AssetTransferStatus.APPROVED)
+    def reject(self, reason: str = "", *, rejected_by: str | None = None) -> None:
+        """Rechaza antes de enviar, o al recibir (IN_TRANSIT).
+
+        Decisión 2026-11-02 (SDLC-ASSET-008): una transferencia en tránsito no
+        se cancela; sólo se rechaza al recibir y el activo regresa a la
+        sucursal de origen de donde salió (``returns_to_source``).
+        """
+        self._assert_status(AssetTransferStatus.REQUESTED, AssetTransferStatus.APPROVED,
+                            AssetTransferStatus.IN_TRANSIT)
+        if self.status is AssetTransferStatus.IN_TRANSIT:
+            if not rejected_by:
+                raise AssetTransferNotAllowedError(
+                    "Rechazar una transferencia al recibir requiere quién la rechaza")
+            if rejected_by == self.requested_by:
+                # §84: el solicitante no actúa como receptor de su propia transferencia.
+                raise SegregationOfDutiesError(
+                    "Quien solicitó la transferencia no puede rechazarla al recibir")
+            self.returns_to_source = True
+        self.rejected_by = rejected_by
+        self.rejected_at = _utcnow()
         self.status = AssetTransferStatus.REJECTED
         if reason:
             self.notes = f"{self.notes}\n[REJECTED] {reason}".strip()
+
+    def resulting_branch_id(self) -> str:
+        """Sucursal donde queda el activo según el desenlace de la transferencia."""
+        if self.status is AssetTransferStatus.RECEIVED:
+            return self.destination_branch_id
+        return self.source_branch_id
 
     def cancel(self, reason: str = "") -> None:
         if self.status in _TERMINAL:
             raise AssetTransferNotAllowedError(
                 f"No se puede cancelar una transferencia en estado {self.status.value}")
+        if self.status is AssetTransferStatus.IN_TRANSIT:
+            # Decisión 2026-11-02: en tránsito sólo se rechaza al recibir.
+            raise AssetTransferNotAllowedError(
+                "Una transferencia en tránsito no se cancela; recházala al recibir")
         self.status = AssetTransferStatus.CANCELLED
         if reason:
             self.notes = f"{self.notes}\n[CANCELLED] {reason}".strip()

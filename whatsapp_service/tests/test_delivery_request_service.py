@@ -15,6 +15,7 @@ from whatsapp_service.infrastructure.persistence.sqlite_delivery_request_reposit
     SqliteWhatsAppDeliveryRequestRepository,
 )
 from whatsapp_service.infrastructure.persistence.sqlite_idempotency_repository import SqliteWhatsAppIdempotencyRepository
+from _wa_test_runtime import wire
 
 
 class _FakeDelivery:
@@ -54,7 +55,7 @@ def _run(coro):
 class TestRequestDelivery:
     def test_schedules_successfully(self, conn):
         delivery = _FakeDelivery(results=[True])
-        service = DeliveryRequestService(_FakeRoot(conn, delivery=delivery))
+        service = wire(DeliveryRequestService, _FakeRoot(conn, delivery=delivery))
 
         result = _run(service.request_delivery(
             conversation_id="conv-1", order_external_id="order-1", address="Calle 1 #23",
@@ -70,7 +71,7 @@ class TestRequestDelivery:
         segunda NO debe volver a llamar a `DeliveryApiClient.schedule()`."""
         delivery = _FakeDelivery(results=[True])
         root = _FakeRoot(conn, delivery=delivery)
-        service = DeliveryRequestService(root)
+        service = wire(DeliveryRequestService, root)
 
         first = _run(service.request_delivery(
             conversation_id="conv-1", order_external_id="order-1", address="Calle 1 #23",
@@ -86,7 +87,7 @@ class TestRequestDelivery:
 
     def test_different_address_is_not_deduplicated(self, conn):
         delivery = _FakeDelivery(results=[True, True])
-        service = DeliveryRequestService(_FakeRoot(conn, delivery=delivery))
+        service = wire(DeliveryRequestService, _FakeRoot(conn, delivery=delivery))
 
         _run(service.request_delivery(
             conversation_id="conv-1", order_external_id="order-1", address="Calle 1 #23",
@@ -100,7 +101,7 @@ class TestRequestDelivery:
 
     def test_erp_returning_false_marks_failed(self, conn):
         delivery = _FakeDelivery(results=[False])
-        service = DeliveryRequestService(_FakeRoot(conn, delivery=delivery))
+        service = wire(DeliveryRequestService, _FakeRoot(conn, delivery=delivery))
 
         result = _run(service.request_delivery(
             conversation_id="conv-1", order_external_id="order-1", address="Calle 1 #23",
@@ -117,7 +118,7 @@ class TestRequestDelivery:
         siempre."""
         delivery = _FakeDelivery(results=[False, True])
         root = _FakeRoot(conn, delivery=delivery)
-        service = DeliveryRequestService(root)
+        service = wire(DeliveryRequestService, root)
 
         first = _run(service.request_delivery(
             conversation_id="conv-1", order_external_id="order-1", address="Calle 1 #23",
@@ -133,7 +134,7 @@ class TestRequestDelivery:
 
     def test_exception_marks_request_failed_and_reraises(self, conn):
         delivery = _FakeDelivery(results=[RuntimeError("ERP no disponible")])
-        service = DeliveryRequestService(_FakeRoot(conn, delivery=delivery))
+        service = wire(DeliveryRequestService, _FakeRoot(conn, delivery=delivery))
 
         with pytest.raises(RuntimeError):
             _run(service.request_delivery(

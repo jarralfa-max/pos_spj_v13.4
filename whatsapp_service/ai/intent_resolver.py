@@ -33,18 +33,13 @@ class IntentResolver:
                 pass
         return os.getenv(key.upper(), default)
 
+    #: SDLC-WA-007: último motivo de respaldo local, en memoria del proceso.
+    #: Antes se hacía UPSERT a `configuraciones` del ERP en cada mensaje.
+    last_error: str = ""
+
     def _set_cfg(self, key: str, value: str) -> None:
-        if self.db is None:
-            return
-        try:
-            self.db.execute(
-                "INSERT INTO configuraciones(clave,valor) VALUES(?,?) "
-                "ON CONFLICT(clave) DO UPDATE SET valor=excluded.valor",
-                (key, value),
-            )
-            self.db.commit()
-        except Exception:
-            pass
+        if key == "ai_last_error":
+            self.last_error = value
 
     async def resolve(self, msg, ctx):
         enabled = (self._get_cfg("ai_intent_enabled", "0") or "0").lower() in ("1", "true", "yes", "on")

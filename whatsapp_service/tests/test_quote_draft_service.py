@@ -13,6 +13,7 @@ from whatsapp_service.domain.whatsapp.enums import IdempotencyStatus, QuoteDraft
 from whatsapp_service.domain.whatsapp.erp_ports import OrderRef, ProductRef, QuoteRef
 from whatsapp_service.infrastructure.persistence.sqlite_idempotency_repository import SqliteWhatsAppIdempotencyRepository
 from whatsapp_service.infrastructure.persistence.sqlite_quote_draft_repository import SqliteWhatsAppQuoteDraftRepository
+from _wa_test_runtime import wire
 
 
 class _FakeCatalog:
@@ -69,20 +70,20 @@ def _run(coro):
 
 class TestCaptureAndCreate:
     def test_start_draft_persists(self, conn):
-        service = QuoteDraftService(_FakeRoot(conn))
+        service = wire(QuoteDraftService, _FakeRoot(conn))
         draft = service.start_draft(conversation_id="conv-1")
         assert draft.status == QuoteDraftStatus.CAPTURING
 
     def test_add_product_by_search(self, conn):
         root = _FakeRoot(conn)
-        service = QuoteDraftService(root)
+        service = wire(QuoteDraftService, root)
         draft = service.start_draft(conversation_id="conv-1")
         _run(service.add_product_by_search(draft, query="bistec", quantity=2))
         assert draft.total == 360.0
 
     def test_add_product_by_search_raises_when_not_found(self, conn):
         root = _FakeRoot(conn, catalog=_FakeCatalog(results=[]))
-        service = QuoteDraftService(root)
+        service = wire(QuoteDraftService, root)
         draft = service.start_draft(conversation_id="conv-1")
         with pytest.raises(ProductNotFoundError):
             _run(service.add_product_by_search(draft, query="nada", quantity=1))
@@ -90,7 +91,7 @@ class TestCaptureAndCreate:
     def test_create_quote_sets_folio_from_erp(self, conn):
         quotes = _FakeQuotes()
         root = _FakeRoot(conn, quotes=quotes)
-        service = QuoteDraftService(root)
+        service = wire(QuoteDraftService, root)
         draft = service.start_draft(conversation_id="conv-1")
         _run(service.add_product_by_search(draft, query="bistec", quantity=1))
 
@@ -103,7 +104,7 @@ class TestCaptureAndCreate:
         assert len(quotes.create_calls) == 1
 
     def test_create_quote_on_empty_draft_raises(self, conn):
-        service = QuoteDraftService(_FakeRoot(conn))
+        service = wire(QuoteDraftService, _FakeRoot(conn))
         draft = service.start_draft(conversation_id="conv-1")
         with pytest.raises(EmptyQuoteDraftError):
             _run(service.create_quote(draft, customer_external_id="cust-1"))
@@ -111,7 +112,7 @@ class TestCaptureAndCreate:
     def test_second_create_attempt_with_same_content_is_deduplicated(self, conn):
         quotes = _FakeQuotes()
         root = _FakeRoot(conn, quotes=quotes)
-        service = QuoteDraftService(root)
+        service = wire(QuoteDraftService, root)
 
         first = QuoteDraft.start(conversation_id="conv-1")
         first.add_line(product_external_id="p1", product_name="Bistec", quantity=2, unit="kg", unit_price=180.0)
@@ -129,7 +130,7 @@ class TestCaptureAndCreate:
 
     def test_failed_creation_marks_idempotency_failed(self, conn):
         root = _FakeRoot(conn, quotes=_FakeQuotes(create_should_fail=True))
-        service = QuoteDraftService(root)
+        service = wire(QuoteDraftService, root)
         draft = service.start_draft(conversation_id="conv-1")
         _run(service.add_product_by_search(draft, query="bistec", quantity=1))
 
@@ -149,7 +150,7 @@ class TestAcceptReject:
     def test_accept_converts_to_order(self, conn):
         quotes = _FakeQuotes()
         root = _FakeRoot(conn, quotes=quotes)
-        service = QuoteDraftService(root)
+        service = wire(QuoteDraftService, root)
         draft = self._created_draft(root, service)
 
         result = _run(service.accept(draft))
@@ -164,7 +165,7 @@ class TestAcceptReject:
         de aceptar es a través de `QuotesApiClient.convert_to_order()`."""
         quotes = _FakeQuotes()
         root = _FakeRoot(conn, quotes=quotes)
-        service = QuoteDraftService(root)
+        service = wire(QuoteDraftService, root)
         draft = self._created_draft(root, service)
         _run(service.accept(draft))
         assert len(quotes.convert_calls) == 1
@@ -172,7 +173,7 @@ class TestAcceptReject:
     def test_double_accept_is_deduplicated(self, conn):
         quotes = _FakeQuotes()
         root = _FakeRoot(conn, quotes=quotes)
-        service = QuoteDraftService(root)
+        service = wire(QuoteDraftService, root)
         draft = self._created_draft(root, service)
 
         first = _run(service.accept(draft))
@@ -183,14 +184,14 @@ class TestAcceptReject:
 
     def test_reject_sets_rejected_status(self, conn):
         root = _FakeRoot(conn)
-        service = QuoteDraftService(root)
+        service = wire(QuoteDraftService, root)
         draft = self._created_draft(root, service)
         service.reject(draft)
         assert draft.status == QuoteDraftStatus.REJECTED
 
     def test_failed_conversion_marks_idempotency_failed_and_reraises(self, conn):
         root = _FakeRoot(conn, quotes=_FakeQuotes(convert_should_fail=True))
-        service = QuoteDraftService(root)
+        service = wire(QuoteDraftService, root)
         draft = self._created_draft(root, service)
 
         with pytest.raises(RuntimeError):

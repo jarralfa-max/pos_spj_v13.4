@@ -36,6 +36,9 @@ USER_SESSION_EXPIRED = "USER_SESSION_EXPIRED"
 # Bloqueo de pantalla (SDLC-ARQ-SESS-002): la sesión sigue, sólo se oculta.
 USER_SESSION_LOCKED = "USER_SESSION_LOCKED"
 USER_SESSION_UNLOCKED = "USER_SESSION_UNLOCKED"
+# Selector «Sucursal» del inicio de sesión (SDLC-ARQ-SCOPE-001): sesión sin
+# sucursal u otra sucursal elegida a propósito por un perfil transversal.
+USER_SESSION_BRANCH_SELECTED = "USER_SESSION_BRANCH_SELECTED"
 
 # ── Secretos ─────────────────────────────────────────────────────────────────
 RECOVERY_CODES_ROTATED = "RECOVERY_CODES_ROTATED"
@@ -58,6 +61,7 @@ ALL_SECURITY_EVENTS = frozenset(
         USER_SESSION_EXPIRED,
         USER_SESSION_LOCKED,
         USER_SESSION_UNLOCKED,
+        USER_SESSION_BRANCH_SELECTED,
         RECOVERY_CODES_ROTATED,
     }
 )

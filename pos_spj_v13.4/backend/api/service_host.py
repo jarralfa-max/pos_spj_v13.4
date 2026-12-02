@@ -159,6 +159,9 @@ def build_app(connection=None, *, secret_store=None, photos_dir: Path | None = N
     app.state.origin_purchase_workflow = MobileOriginPurchaseWorkflow(
         connection, logistics, qr,
         FilePhotoGateway(photos_dir or (_paths().user_data_dir / "logistics_photos")))
+    # SDLC-WA-003: escrituras del canal WhatsApp por el contrato del ERP.
+    from backend.application.whatsapp_channel.workflow import WhatsAppChannelWorkflow
+    app.state.whatsapp_channel_workflow = WhatsAppChannelWorkflow(connection, secret_store)
     return app
 
 
@@ -261,6 +264,8 @@ def _configure_logging() -> None:
     logging.basicConfig(
         filename=str(paths.logs_dir / "mobile_api.log"), level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s", encoding="utf-8")
+    from backend.security.audit.sensitive_data_redaction import install_redaction_filter
+    install_redaction_filter()   # SDLC-SEC-006
 
 
 def run_foreground() -> int:

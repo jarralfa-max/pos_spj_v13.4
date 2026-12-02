@@ -1,0 +1,29 @@
+# API del servidor central SPJ (FastAPI + uvicorn), detrás de Caddy (ADR-001).
+# Instalar en /etc/systemd/system/spj-central.service y luego:
+#   sudo systemctl daemon-reload && sudo systemctl enable --now spj-central
+# La cadena de conexión (SPJ_PG_DSN) vive en /etc/spj/central.env (permisos 600,
+# dueño root) y NUNCA en este archivo ni en el repositorio. Ejemplo:
+# deploy/central/central.env.example.
+# Antes de arrancar una versión nueva: python scripts/central_stations.py migrate
+
+[Unit]
+Description=SPJ servidor central (API de sincronización)
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=spj
+Group=spj
+WorkingDirectory=/opt/spj/pos_spj_v13.4
+EnvironmentFile=/etc/spj/central.env
+ExecStart=/opt/spj/venv/bin/uvicorn backend.api.central_app:app --host 127.0.0.1 --port 8100 --proxy-headers --forwarded-allow-ips 127.0.0.1
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

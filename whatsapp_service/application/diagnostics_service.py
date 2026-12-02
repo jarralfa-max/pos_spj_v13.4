@@ -37,8 +37,9 @@ def _age_seconds(oldest_iso: Optional[str]) -> Optional[int]:
 
 
 class DiagnosticsService:
-    def __init__(self, root) -> None:
-        self._root = root
+    def __init__(self, *, connection) -> None:
+        # SDLC-WA-016: dependencias explícitas, no el CompositionRoot.
+        self._connection = connection
 
     def get_metrics(self) -> Dict[str, Any]:
         return {
@@ -58,7 +59,7 @@ class DiagnosticsService:
     # ── Helpers ──────────────────────────────────────────────────────────────
 
     def _conn(self):
-        return self._root.registry.get("whatsapp_db_connection")
+        return self._connection
 
     def _scalar(self, sql: str, params: tuple = (), default: Any = 0) -> Any:
         try:

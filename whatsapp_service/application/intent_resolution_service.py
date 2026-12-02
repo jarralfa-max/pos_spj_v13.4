@@ -59,7 +59,6 @@ _INTERACTIVE_ID_TO_INTENT: Dict[str, Intent] = {
 # Coincidencia simple por subcadena en minúsculas — deliberadamente
 # acotado: no intenta ser el clasificador (eso son las capas 4-5).
 _RULE_KEYWORDS: Tuple[Tuple[Intent, Tuple[str, ...]], ...] = (
-    (Intent.OPT_OUT, ("baja", "stop", "cancelar promociones", "no mas mensajes", "no más mensajes")),
     (Intent.HUMAN_HANDOFF, ("hablar con alguien", "hablar con una persona", "agente humano", "asesor")),
     (Intent.HELP, ("ayuda", "help", "no entiendo", "no entendi")),
     (Intent.GREETING, ("hola", "buenas", "buenos dias", "buenos días", "buenas tardes", "buenas noches")),
@@ -119,6 +118,16 @@ class IntentResolutionService:
                 pass  # expected_intent no es un Intent válido — sigue a las demás capas.
 
         text = (incoming.text or "").strip().lower()
+
+        # SDLC-WA-035: la baja es la frase EXACTA del catálogo (nunca por
+        # subcadena ni «cancelar» sola), la misma regla que el camino vivo.
+        from whatsapp_service.domain.whatsapp.marketing_consent import (
+            OPT_OUT as _BAJA,
+            classify_marketing_command,
+        )
+        if classify_marketing_command(incoming.text or "") == _BAJA:
+            return IntentResolution(intent=Intent.OPT_OUT, confidence=Decimal("0.9"),
+                                    source=IntentResolutionSource.RULE)
 
         # Capa 3 — reglas/regex.
         if text:

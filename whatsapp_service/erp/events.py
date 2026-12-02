@@ -94,7 +94,8 @@ class WAEventEmitter:
         self.db.commit()
         logger.info("Channel event persisted: %s (%s)", event_type, event_id)
 
-    def ensure_tables(self):
-        """Validate the migration-owned journal without changing its schema."""
+    def validate_tables(self):
+        """Valida el diario que crea la migración del ERP; no cambia el esquema
+        (SDLC-WA-016: antes se llamaba `ensure_tables`, nombre engañoso)."""
         if self.db is not None:
             self.db.execute("SELECT id,event_type,data_json FROM wa_event_log LIMIT 0")

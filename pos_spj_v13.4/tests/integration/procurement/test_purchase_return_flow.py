@@ -33,6 +33,9 @@ class _Checker:
     def has_permission(self, user_id, permission_code):
         return permission_code not in self._denied
 
+    def can_access_branch(self, user_id, branch_id):
+        return True  # SDLC-SEC-003: el alcance se declara explícito
+
 
 @pytest.fixture
 def return_conn():

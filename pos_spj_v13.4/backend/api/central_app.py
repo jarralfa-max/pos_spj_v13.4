@@ -7,11 +7,13 @@ propia conexión a PostgreSQL y la cierra al terminar. Las estaciones se
 autentican firmando con su llave Ed25519 (o, en transición, con el secreto del
 Slice 4); el servidor nunca entrega credenciales de PostgreSQL.
 
-En el servidor (systemd + Caddy con TLS, ADR-001):
+En el servidor (systemd + Caddy con TLS, ADR-001; artefactos versionados en
+`deploy/central/`, SDLC-ARQ-HYB-003):
 
     SPJ_PG_DSN=... uvicorn backend.api.central_app:app --host 127.0.0.1 --port 8100
 
 TLS lo termina Caddy delante de uvicorn; uvicorn escucha sólo en localhost.
+`/health` consulta la base y la versión de esquema (503 si algo falla).
 """
 
 from __future__ import annotations
@@ -19,7 +21,7 @@ from __future__ import annotations
 import os
 from typing import Callable
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
 
 from backend.api.routers.devices import router as devices_router
 from backend.api.routers.sync import StationRateLimiter, router as sync_router
@@ -39,6 +41,10 @@ class CentralSyncWorkflow:
         self._repository = repository_factory
         self._projection = projection_factory
         self._nonces = nonces or NonceCache()
+
+    @property
+    def connection_factory(self) -> Callable:
+        return self._connect
 
     def handle(self, *, station_id, secret, envelopes, signed=None) -> list[dict]:
         """`signed`: `(método, ruta, encabezados, cuerpo)` cuando la solicitud viene
@@ -143,7 +149,8 @@ class CentralDeviceWorkflow:
 def create_central_app(workflow: CentralSyncWorkflow | None = None, *,
                        requests_per_minute: int = 60,
                        device_workflow: CentralDeviceWorkflow | None = None,
-                       enrollments_per_minute: int = 10) -> FastAPI:
+                       enrollments_per_minute: int = 10,
+                       health_probe: Callable[[], tuple[bool, dict]] | None = None) -> FastAPI:
     app = FastAPI(title=API_TITLE, version=API_VERSION)
     app.state.sync_workflow = workflow
     app.state.sync_rate_limiter = StationRateLimiter(requests_per_minute)
@@ -152,9 +159,22 @@ def create_central_app(workflow: CentralSyncWorkflow | None = None, *,
     app.include_router(sync_router, prefix="/api")
     app.include_router(devices_router, prefix="/api")
 
+    if health_probe is None and workflow is not None:
+        from backend.infrastructure.central.health import probe_central_database
+
+        def health_probe():
+            return probe_central_database(workflow.connection_factory)
+
     @app.get("/health", tags=["health"])
-    def health() -> dict[str, str]:
-        return {"status": "ok" if app.state.sync_workflow is not None else "unconfigured"}
+    def health(response: Response) -> dict:
+        # SDLC-ARQ-HYB-003: antes «ok» sin consultar la base.
+        if app.state.sync_workflow is None or health_probe is None:
+            response.status_code = 503
+            return {"status": "unconfigured"}
+        sano, cuerpo = health_probe()
+        if not sano:
+            response.status_code = 503
+        return {**cuerpo, "api_version": API_VERSION}
 
     return app
 
@@ -163,7 +183,10 @@ def _from_environment() -> FastAPI:
     """La app que arranca uvicorn: PostgreSQL desde `SPJ_PG_DSN`. Sin la variable
     la app arranca, responde 503 en `/sync` y `/health` dice `unconfigured`."""
     from backend.infrastructure.db.database import POSTGRES_DSN_ENV
+    from backend.security.audit.sensitive_data_redaction import install_redaction_filter
 
+    # uvicorn ya configuró sus manejadores al cargar la app (SDLC-SEC-006).
+    install_redaction_filter()
     if not os.environ.get(POSTGRES_DSN_ENV):
         return create_central_app(None)
     from backend.infrastructure.central.projection_repository import (

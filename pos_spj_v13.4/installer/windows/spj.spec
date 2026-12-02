@@ -53,7 +53,6 @@ HIDDEN = sorted(set(
     + collect_submodules("backend")
     + collect_submodules("frontend")
     + collect_submodules("migrations")
-    + collect_submodules("security")
     + collect_submodules("utils")
 ))
 # Fail the BUILD, not the till: the first local build (2026-10-15) shipped

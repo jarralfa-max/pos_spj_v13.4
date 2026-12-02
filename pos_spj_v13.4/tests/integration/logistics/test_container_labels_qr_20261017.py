@@ -46,6 +46,10 @@ class _Perms:
     def has_permission(self, user_id, permission):
         return True
 
+    def can_access_branch(self, user_id, branch_id):
+        # SDLC-ARQ-SCOPE-001: el doble declara su alcance (Logística falla cerrado).
+        return True
+
 
 class _Printer:
     def __init__(self):
