@@ -27,7 +27,7 @@ class RuntimeUnavailable(HTTPException):
     ese manejador FastAPI lo trata como cualquier `HTTPException` (503)."""
 
     def __init__(self) -> None:
-        super().__init__(status_code=503, detail=RUNTIME_UNAVAILABLE_BODY)
+        super().__init__(status_code=503, detail=dict(RUNTIME_UNAVAILABLE_BODY))
 
 
 async def runtime_unavailable_handler(_request: Request, _exc: RuntimeUnavailable) -> JSONResponse:
