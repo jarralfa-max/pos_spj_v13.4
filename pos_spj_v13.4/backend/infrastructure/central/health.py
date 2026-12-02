@@ -2,7 +2,7 @@
 
 Antes `/health` respondía «ok» sin consultar la base. Ahora abre una conexión,
 ejecuta `SELECT 1` y compara las migraciones aplicadas (`schema_migrations`) con
-el carril PostgreSQL de este código (`migrations.engine.PG_MIGRATIONS`):
+el carril PostgreSQL de este código (`backend.infrastructure.db.migrations.engine.PG_MIGRATIONS`):
 
 * base inalcanzable → `error` (el detalle sólo va al log: puede traer la cadena
   de conexión);
@@ -19,7 +19,7 @@ logger = logging.getLogger("spj.central.health")
 
 
 def _expected_versions() -> list[str]:
-    from migrations.engine import PG_MIGRATIONS
+    from backend.infrastructure.db.migrations.engine import PG_MIGRATIONS
     return [m.version for m in PG_MIGRATIONS]
 
 
