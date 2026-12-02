@@ -318,6 +318,11 @@ def posting_profiles(ids: dict[str, str], effective: date) -> list[PostingProfil
         _profile("DRIVER_CASH", "Efectivo en poder de repartidores", {
             "driver_cash_account_id": ids["1104"],
         }, effective),
+        # SDLC-PAY-018 (decisión 2026-12-01): comisión 6140 e IVA acreditable 1170.
+        _profile("PROCESSOR_SETTLEMENT", "Liquidación del procesador de pagos", {
+            "expense_account_id": ids["6140"],
+            "tax_account_id": ids["1170"],
+        }, effective),
         _profile("TREASURY", "Tesorería: transferencias, cargos e intereses", {
             "clearing_account_id": ids["1120"],
             "bank_charge_account_id": ids["6140"],

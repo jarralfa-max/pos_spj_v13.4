@@ -277,6 +277,26 @@ SETTINGS_CATALOG: tuple[SettingSpec, ...] = (
         "contraseña del mismo usuario. La caja y el turno siguen abiertos.",
         validation_schema={"min": 1, "max": 480},
         allowed_scopes=frozenset({_G, ScopeType.WORKSTATION})),
+    # ── Pagos: tarifa del procesador para la liquidación (SDLC-PAY-018) ──
+    # Sin tarifa (0 y 0) la liquidación exige la comisión conocida del reporte:
+    # nunca se inventa una comisión.
+    SettingSpec(
+        "payments.processor_fee_percent", "payments", "Procesador de pagos",
+        "Comisión del procesador (%)", ValueType.DECIMAL, Decimal("0"),
+        "Porcentaje sobre el bruto liquidado (p. ej. 3.49). Se usa para estimar la "
+        "comisión cuando no se captura la del reporte de liquidación.",
+        validation_schema={"min": 0, "max": 100},
+        allowed_scopes=frozenset({_G, ScopeType.BRANCH})),
+    SettingSpec(
+        "payments.processor_fee_fixed", "payments", "Procesador de pagos",
+        "Comisión fija por liquidación", ValueType.MONEY, Decimal("0"),
+        validation_schema={"min": 0}, allowed_scopes=frozenset({_G, ScopeType.BRANCH})),
+    SettingSpec(
+        "payments.processor_fee_vat_percent", "payments", "Procesador de pagos",
+        "IVA de la comisión (%)", ValueType.DECIMAL, Decimal("16"),
+        "Tasa de IVA acreditable que se aplica a la comisión del procesador.",
+        validation_schema={"min": 0, "max": 100},
+        allowed_scopes=frozenset({_G, ScopeType.BRANCH})),
 )
 
 CATALOG_BY_KEY: dict[str, SettingSpec] = {spec.key: spec for spec in SETTINGS_CATALOG}

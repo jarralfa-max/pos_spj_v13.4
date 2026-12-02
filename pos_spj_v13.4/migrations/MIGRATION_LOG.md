@@ -5,6 +5,28 @@ documentarse aquí antes del commit.
 
 ---
 
+## 482 — liquidación del procesador y cobros de la 1120 a la 1115 (SDLC-PAY-004 → SDLC-PAY-018) — 2026-12-01
+
+- Decisión del responsable (2026-12-01): liquidación Debe 6140 comisión (tarifa configurada), Debe 1170
+  IVA de la comisión, Debe 1110 depósito neto; Haber 1115 bruto. Antes se unifican en la 1115 los cobros
+  con procesador que quedaron en la 1120.
+- Evidencia de la unificación: desde `4fb14341` la venta (`sale_completed_handler.py:116-119`), la
+  devolución (`sale_returned_handler.py:111`) y la compra con Mercado Pago
+  (`procurement_immediate_payment_bridge.py:64`) usan el espejo de LA cuenta de procesadores (1115); ningún
+  otro manejador asienta `CARD`/`PAYMENT_PROCESSOR` (búsqueda de `SettlementType` y de la 1120).
+- La migración: (1) agrega el perfil `PROCESSOR_SETTLEMENT` (`expense_account_id`=6140,
+  `tax_account_id`=1170) a catálogos ya sembrados (`finance_bootstrap` lo siembra en los nuevos);
+  (2) sincroniza el catálogo gobernado (`payments.processor_fee_percent`, `_fixed`, `_vat_percent`;
+  omisión 0, 0 y 16: sin tarifa la liquidación exige la comisión conocida); (3) traslada los cobros
+  con procesador que quedaron en la 1120 (renglones con la descripción de los manejadores anteriores)
+  con UN asiento de ajuste balanceado por sucursal y moneda (`ReclassifyProcessorClearingUseCase`),
+  sin tocar los renglones originales. En desarrollo no hay datos: no asienta nada (la 385 midió 0 en
+  la copia de la base real).
+- Probada en `tests/integration/finance/test_processor_settlement.py` (traslado simulado con el
+  manejador anterior, segunda corrida sin cambios, perfil recreado) y con el motor completo.
+- Reversa: revertir el commit; borrar el perfil `PROCESSOR_SETTLEMENT`; un traslado asentado se revierte
+  con su asiento inverso.
+
 ## 481 — baja de promociones por WhatsApp (SDLC-WA-035) — 2026-12-01
 
 - Decisión del responsable (2026-12-01): la baja es sólo de marketing. Suma a la identidad
