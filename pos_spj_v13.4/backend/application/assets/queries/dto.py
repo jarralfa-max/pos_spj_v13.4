@@ -31,6 +31,14 @@ class AssetSummaryDTO:
     status: AssetStatus
     condition: AssetCondition
     criticality: AssetCriticality
+    # SDLC-ASSET-012: columnas y filtros del directorio de §93 que tienen dato.
+    serial_number: str | None = None
+    tag_number: str | None = None
+    category_id: str | None = None
+    location_id: str | None = None
+    branch_name: str | None = None
+    custodian_name: str | None = None
+    warranty_status: AssetWarrantyStatus | None = None
 
 
 @dataclass(frozen=True, slots=True)

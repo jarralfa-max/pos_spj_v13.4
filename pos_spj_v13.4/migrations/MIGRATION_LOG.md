@@ -5997,3 +5997,21 @@ Se agrega `backend/domain/payments` con `PaymentIntent`, catálogos de canal/mé
   con todo el motor en `tests/integration/test_wa003_whatsapp_channel_api.py`.
 - Reversa: revertir el commit; las tablas quedan (son del canal y ya existían en bases donde el
   microservicio arrancó).
+
+### 450 — persistencia base del EAM de Activos (2026-12-01, SDLC-ASSET-010)
+
+- Esquema born-clean en `backend/infrastructure/db/schema/assets_schema.py` (sólo lo llama la 450):
+  `asset_categories`, `asset_locations`, `asset_registry` (el activo; `assets` es nombre legacy retirado
+  por la 414), `asset_tags` y `asset_number_settings`. Ids UUIDv7 TEXT NOT NULL con CHECK, enums con
+  CHECK, sin REAL (no hay dinero en estas tablas).
+- §88: `UNIQUE(operation_id)` en activo y etiqueta, `UNIQUE(asset_number)`, `UNIQUE(tag_number)`,
+  `UNIQUE(qr_public_token)` e índice único parcial de `serial_number` cuando hay serie.
+- Ubicación raíz COMPANY sin sucursal ni padre (CHECK); código único por sucursal y, en la raíz, global.
+- Seed configurable de §15 (10 categorías, `INSERT OR IGNORE` por código).
+- Folio por sucursal (decisión 2026-11-02; lo configura el gerente): `asset_number_settings` guarda
+  prefijo, dígitos y si lleva el código de sucursal, con quién lo cambió. Sin fila: `ACT`, 6 dígitos y
+  código de `branch_profiles`. El consecutivo usa `document_number_sequences` (216) en filas propias
+  `ACTIVOS:<serie>`, para no compartir contador con otro documento aunque el prefijo coincida.
+- Probada sobre bases temporales en memoria (cadena completa m000 + motor, y re-ejecución idempotente);
+  no se probó sobre una copia de la base real (fuera del worktree del lote).
+- Reversa: borrar las cinco tablas, las filas `ACTIVOS:*` de `document_number_sequences` y la versión 450.

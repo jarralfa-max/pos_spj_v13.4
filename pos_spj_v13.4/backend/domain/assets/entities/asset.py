@@ -17,9 +17,15 @@ from backend.domain.assets.enums import (
     AssetCriticality,
     AssetOwnershipType,
     AssetStatus,
+    AssetTransferStatus,
     AssetWarrantyStatus,
 )
-from backend.domain.assets.exceptions import AssetDomainError, AssetStateInvalidError
+from backend.domain.assets.exceptions import (
+    AssetConditionInvalidError,
+    AssetDomainError,
+    AssetStateInvalidError,
+    AssetTransferNotAllowedError,
+)
 from backend.shared.ids import new_uuid
 
 _TERMINAL_STATUSES = frozenset({
@@ -96,6 +102,11 @@ class Asset:
             **extra,
         )
 
+    def _touch(self) -> None:
+        # SDLC-ASSET-008: version sirve para concurrencia optimista; sube en cada mutación.
+        self.version += 1
+        self.updated_at = _utcnow()
+
     def _assert_not_terminal(self) -> None:
         if self.status in _TERMINAL_STATUSES:
             raise AssetStateInvalidError(
@@ -108,7 +119,7 @@ class Asset:
         self.status = AssetStatus.AVAILABLE
         self.commissioned_at = _utcnow()
         self.operational_start_date = operational_start_date or date.today()
-        self.updated_at = _utcnow()
+        self._touch()
 
     def suspend(self, reason: str = "") -> None:
         self._assert_not_terminal()
@@ -118,32 +129,59 @@ class Asset:
         self.status = AssetStatus.OUT_OF_SERVICE
         if reason:
             self.notes = f"{self.notes}\n[SUSPEND] {reason}".strip()
-        self.updated_at = _utcnow()
+        self._touch()
 
     def reactivate(self) -> None:
         if self.status is not AssetStatus.OUT_OF_SERVICE:
             raise AssetStateInvalidError(
                 f"Solo un activo OUT_OF_SERVICE puede reactivarse (estado actual: {self.status.value})")
         self.status = AssetStatus.AVAILABLE
-        self.updated_at = _utcnow()
+        self._touch()
 
     def change_condition(self, new_condition: AssetCondition) -> None:
         self._assert_not_terminal()
+        if not isinstance(new_condition, AssetCondition):
+            raise AssetConditionInvalidError(f"Condición de activo inválida: {new_condition!r}")
         self.condition = new_condition
-        self.updated_at = _utcnow()
+        self._touch()
 
     def change_criticality(self, new_criticality: AssetCriticality) -> None:
         self._assert_not_terminal()
         self.criticality = new_criticality
-        self.updated_at = _utcnow()
+        self._touch()
 
     def relocate(self, branch_id: str, location_id: str | None) -> None:
+        """Cambia de ubicación dentro de la MISMA sucursal (§20, SDLC-ASSET-008).
+
+        Cambiar de sucursal sólo es posible con una transferencia recibida
+        (``apply_transfer``). La primera colocación de un activo sin sucursal
+        todavía se permite.
+        """
         self._assert_not_terminal()
         if not branch_id:
             raise AssetDomainError("Asset.relocate requires a branch_id")
+        if self.current_branch_id and branch_id != self.current_branch_id:
+            raise AssetTransferNotAllowedError(
+                "Cambiar de sucursal sólo es posible mediante una transferencia")
         self.current_branch_id = branch_id
         self.current_location_id = location_id
-        self.updated_at = _utcnow()
+        self._touch()
+
+    def apply_transfer(self, transfer) -> None:
+        """Aplica una ``AssetTransfer`` RECIBIDA: el activo pasa a la sucursal y
+        ubicación de destino (única vía para cambiar de sucursal, §20)."""
+        self._assert_not_terminal()
+        if transfer.asset_id != self.id:
+            raise AssetTransferNotAllowedError("La transferencia es de otro activo")
+        if transfer.status is not AssetTransferStatus.RECEIVED:
+            raise AssetTransferNotAllowedError(
+                f"Sólo una transferencia recibida mueve el activo (estado: {transfer.status.value})")
+        if self.current_branch_id and transfer.source_branch_id != self.current_branch_id:
+            raise AssetTransferNotAllowedError(
+                "La sucursal de origen de la transferencia no es la sucursal actual del activo")
+        self.current_branch_id = transfer.destination_branch_id
+        self.current_location_id = transfer.destination_location_id
+        self._touch()
 
     def is_available_for_assignment(self) -> bool:
         return self.status is AssetStatus.AVAILABLE

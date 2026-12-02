@@ -22,7 +22,7 @@ def _utcnow() -> str:
 @dataclass(slots=True)
 class AssetLocation:
     id: str
-    branch_id: str
+    branch_id: str | None
     code: str
     name: str
     location_type: AssetLocationType
@@ -32,16 +32,22 @@ class AssetLocation:
     updated_at: str = field(default_factory=_utcnow)
 
     @classmethod
-    def create(cls, branch_id: str, code: str, name: str,
+    def create(cls, branch_id: str | None, code: str, name: str,
                location_type: AssetLocationType, *,
                parent_location_id: str | None = None) -> "AssetLocation":
-        if not branch_id:
+        if location_type is AssetLocationType.COMPANY:
+            # SDLC-ASSET-009: la raíz de empresa no tiene padre ni sucursal.
+            if parent_location_id is not None:
+                raise AssetDomainError("AssetLocation COMPANY is the root and has no parent")
+            branch_id = None
+        elif not branch_id:
             raise AssetDomainError("AssetLocation.branch_id is required")
         if not code or not code.strip():
             raise AssetDomainError("AssetLocation.code is required")
         if not name or not name.strip():
             raise AssetDomainError("AssetLocation.name is required")
-        if location_type is not AssetLocationType.BRANCH and parent_location_id is None:
+        if location_type not in (AssetLocationType.BRANCH, AssetLocationType.COMPANY) \
+                and parent_location_id is None:
             raise AssetDomainError(
                 "AssetLocation below BRANCH level requires a parent_location_id")
         return cls(
