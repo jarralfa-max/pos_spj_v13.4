@@ -29,7 +29,8 @@ def _run(coro):
 def _runtime(**parts):
     """SDLC-WA-016: el webhook lee sus piezas del runtime de la app, no de
     globals del módulo."""
-    values = {"store": None, "number_router": None, "message_router": None}
+    values = {"store": None, "number_router": None, "message_router": None,
+              "composition_root": None}
     values.update(parts)
     return SimpleNamespace(**values)
 
@@ -66,7 +67,9 @@ class _Req:
 def test_webhook_invalid_signature_returns_403(monkeypatch):
     import webhook.whatsapp as wh
     monkeypatch.setattr("config.settings.WA_APP_SECRET", "secret", raising=False)
-    monkeypatch.setattr(wh, "verify_signature", lambda *_args, **_kwargs: False)
+    # SDLC-WA-016: la firma la verifica el WebhookAuthenticator.
+    monkeypatch.setattr("whatsapp_service.bootstrap.webhook_authenticator.verify_signature",
+                        lambda *_args, **_kwargs: False)
     req = _Req(_text_payload(), headers={"X-Hub-Signature-256": "sha256=bad"})
     resp = _run(wh.receive_message(req, _runtime()))
     assert getattr(resp, "status_code", None) == 403

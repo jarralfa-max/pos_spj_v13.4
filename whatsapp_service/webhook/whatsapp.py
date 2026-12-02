@@ -11,7 +11,7 @@ import hmac
 from fastapi import APIRouter, Depends, Request, Query, Response
 
 from whatsapp_service.bootstrap.channel_runtime import ChannelRuntime
-from whatsapp_service.middleware.hmac_validator import verify_signature
+from whatsapp_service.bootstrap.webhook_authenticator import SIGNATURE_HEADER, WebhookAuthenticator
 from whatsapp_service.models.message import IncomingMessage
 from whatsapp_service.middleware.rate_limiter import RateLimiter
 from whatsapp_service.webhook.dependencies import bind_sender, get_runtime
@@ -59,30 +59,15 @@ async def receive_message(request: Request,
                           runtime: ChannelRuntime = Depends(get_runtime),
                           _sender=Depends(bind_sender)):
     """Recibe mensajes entrantes de WhatsApp."""
-    from whatsapp_service.config.settings import (
-        allow_unsigned_webhooks,
-        get_app_secret,
-        unsigned_webhook_rejection,
-    )
     body = await request.body()
 
-    app_secret = get_app_secret()
-    if app_secret:
-        sig_header = request.headers.get("X-Hub-Signature-256", "")
-        if not verify_signature(body, sig_header, app_secret):
-            logger.warning("Firma HMAC inválida desde %s", request.client.host)
-            return Response(status_code=403)
-    elif allow_unsigned_webhooks():
-        logger.warning(
-            "WA_APP_SECRET no configurado; verificación de firma omitida por "
-            "WA_ALLOW_UNSIGNED_WEBHOOKS (sólo máquina de desarrollo)."
-        )
-    else:
-        # WA-1 / S4, SDLC-WA-002: sin WA_APP_SECRET no hay forma de verificar
-        # que el mensaje viene realmente de Meta. Fail-closed en cualquier
-        # entorno salvo el opt-in explícito de arriba.
-        logger.error(unsigned_webhook_rejection("WA_APP_SECRET"))
-        return Response(status_code=503)
+    # SDLC-WA-016: la firma la verifica el `WebhookAuthenticator` del root
+    # (403 firma mala/ausente, 503 sin secreto salvo el opt-in de desarrollo).
+    client_host = request.client.host if request.client else "?"
+    rejected = _authenticator(runtime).rejection_status(
+        body, request.headers.get(SIGNATURE_HEADER, ""), client_host)
+    if rejected is not None:
+        return Response(status_code=rejected)
 
     # Nota (WA-1): a diferencia de MercadoPago, el esquema
     # X-Hub-Signature-256 de Meta no incluye un timestamp firmado, así que no
@@ -113,6 +98,15 @@ async def receive_message(request: Request,
         # mensajes que sí se procesaron se descartan por su marca de visto.
         return Response(status_code=500)
     return {"status": "ok"}
+
+
+def _authenticator(runtime: ChannelRuntime) -> WebhookAuthenticator:
+    """El del CompositionRoot; una app sin root (un router suelto en una
+    prueba) usa el mismo autenticador con la configuración del proceso."""
+    root = runtime.composition_root
+    if root is not None:
+        return root.webhook_authenticator
+    return WebhookAuthenticator.from_settings()
 
 
 async def _process_incoming(msg: IncomingMessage, runtime: ChannelRuntime) -> bool:

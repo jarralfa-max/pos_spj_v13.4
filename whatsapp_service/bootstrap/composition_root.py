@@ -19,7 +19,6 @@ prompt maestro:
 
 | Servicio (§8)          | Fase dueña | Estado                                                          |
 |-------------------------|-----------|-------------------------------------------------------------------|
-| WebhookAuthenticator        | WA-6       | parcial — la verificación de firma sigue en `webhook/whatsapp.py` (WA-1), no extraída a un servicio propio |
 | TemplateRepository                   | futuro (§24) | pendiente — hoy `messaging/templates.py::TEMPLATES` es un diccionario Python |
 | AgentRepository                        | futuro | pendiente — `HandoffCoordinator` (WA-16) asigna por teléfono de staff (`StaffDirectoryApiClient`), sin un directorio de agentes/turnos propio |
 
@@ -42,6 +41,7 @@ from __future__ import annotations
 import sqlite3
 
 from whatsapp_service.bootstrap.service_registry import ServiceRegistry
+from whatsapp_service.bootstrap.webhook_authenticator import WebhookAuthenticator
 from whatsapp_service.domain.whatsapp.repository_ports import (
     WhatsAppAccountRepository,
     WhatsAppConversationRepository,
@@ -132,9 +132,10 @@ OUTBOUND_MESSAGE_SERVICE = "whatsapp_outbound_message_service"
 OUTBOUND_DISPATCHER = "whatsapp_outbound_dispatcher"
 NOTIFICATION_SERVICE = "whatsapp_notification_service"
 DIAGNOSTICS_SERVICE = "whatsapp_diagnostics_service"
+WEBHOOK_AUTHENTICATOR = "whatsapp_webhook_authenticator"
 
 # Todo lo que este root SÍ construye hoy — dependency_graph_validator.py
-# exige que las 41 estén presentes tras `_build()`.
+# exige que las 42 estén presentes tras `_build()`.
 REQUIRED_SERVICES = (
     DB_CONNECTION,
     SECRET_STORE,
@@ -177,6 +178,7 @@ REQUIRED_SERVICES = (
     OUTBOUND_DISPATCHER,
     NOTIFICATION_SERVICE,
     DIAGNOSTICS_SERVICE,
+    WEBHOOK_AUTHENTICATOR,
 )
 
 
@@ -243,6 +245,8 @@ class WhatsAppCompositionRoot:
         self.registry.register(OUTBOUND_DISPATCHER, OutboundDispatcher(self))
         self.registry.register(NOTIFICATION_SERVICE, NotificationService(self))
         self.registry.register(DIAGNOSTICS_SERVICE, DiagnosticsService(self))
+        # SDLC-WA-016: firma del webhook de Meta, extraída de webhook/whatsapp.py.
+        self.registry.register(WEBHOOK_AUTHENTICATOR, WebhookAuthenticator.from_settings())
 
     def _build_consent_client(self) -> None:
         """WA-14 — igual que `_build_erp_clients` (WA-9): degrada a
@@ -516,3 +520,7 @@ class WhatsAppCompositionRoot:
     @property
     def diagnostics_service(self) -> DiagnosticsService:
         return self.registry.get(DIAGNOSTICS_SERVICE)
+
+    @property
+    def webhook_authenticator(self) -> WebhookAuthenticator:
+        return self.registry.get(WEBHOOK_AUTHENTICATOR)
