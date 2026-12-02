@@ -8,27 +8,21 @@ from whatsapp_service.domain.money import loads_decimal
 import json
 import logging
 import hmac
-from fastapi import APIRouter, Request, Query, Response
+from fastapi import APIRouter, Depends, Request, Query, Response
 
+from whatsapp_service.bootstrap.channel_runtime import ChannelRuntime
 from whatsapp_service.middleware.hmac_validator import verify_signature
 from whatsapp_service.models.message import IncomingMessage
 from whatsapp_service.middleware.rate_limiter import RateLimiter
+from whatsapp_service.webhook.dependencies import bind_sender, get_runtime
 
 logger = logging.getLogger("wa.webhook")
 router = APIRouter()
 
-# Estas se inyectan desde main.py al arrancar
-_message_router = None
-_number_router = None
-_conversation_store = None
+# SDLC-WA-016: el router de mensajes, el de números y el almacén ya no se
+# inyectan en globals; cada solicitud los lee del runtime de su app
+# (`Depends(get_runtime)`).
 _rate_limiter = RateLimiter()
-
-
-def init_webhook(message_router, number_router, conversation_store):
-    global _message_router, _number_router, _conversation_store
-    _message_router = message_router
-    _number_router = number_router
-    _conversation_store = conversation_store
 
 @router.get("/webhook")
 async def verify_webhook(
@@ -61,7 +55,9 @@ async def verify_webhook(
     return Response(status_code=403)
 
 @router.post("/webhook")
-async def receive_message(request: Request):
+async def receive_message(request: Request,
+                          runtime: ChannelRuntime = Depends(get_runtime),
+                          _sender=Depends(bind_sender)):
     """Recibe mensajes entrantes de WhatsApp."""
     from whatsapp_service.config.settings import (
         allow_unsigned_webhooks,
@@ -109,7 +105,7 @@ async def receive_message(request: Request):
     # SDLC-WA-006: se procesan TODOS los mensajes del lote, no sólo el primero.
     failed = False
     for msg in IncomingMessage.from_webhook_batch(data):
-        if not await _process_incoming(msg):
+        if not await _process_incoming(msg, runtime):
             failed = True
 
     if failed:
@@ -119,10 +115,13 @@ async def receive_message(request: Request):
     return {"status": "ok"}
 
 
-async def _process_incoming(msg: IncomingMessage) -> bool:
+async def _process_incoming(msg: IncomingMessage, runtime: ChannelRuntime) -> bool:
     """Procesa un mensaje. Devuelve False si falló y debe reentregarse."""
+    store = runtime.store
+    number_router = runtime.number_router
+    message_router = runtime.message_router
     # Idempotencia: no procesar duplicados
-    if _conversation_store and _conversation_store.is_duplicate(msg.message_id):
+    if store and store.is_duplicate(msg.message_id):
         logger.debug("Duplicado ignorado: %s", msg.message_id)
         return True
 
@@ -133,8 +132,8 @@ async def _process_incoming(msg: IncomingMessage) -> bool:
 
     # Registrar mensaje: el INSERT con message_id UNIQUE es el reclamo. Si otro
     # proceso lo ganó entre la consulta de arriba y aquí, no se procesa dos veces.
-    if _conversation_store:
-        claimed = _conversation_store.log_message(
+    if store:
+        claimed = store.log_message(
             msg.message_id, msg.from_number, "in",
             msg.text or msg.interactive_id or msg.type.value)
         if claimed is False:
@@ -143,15 +142,15 @@ async def _process_incoming(msg: IncomingMessage) -> bool:
 
     try:
         # Routing por número
-        numero_cfg = _number_router.route(msg) if _number_router else None
+        numero_cfg = number_router.route(msg) if number_router else None
 
         # Procesar mensaje
-        if _message_router and numero_cfg:
-            await _message_router.route(msg, numero_cfg)
+        if message_router and numero_cfg:
+            await message_router.route(msg, numero_cfg)
     except Exception as e:
         logger.error("Error procesando mensaje de %s: %s; queda para reentrega",
                      msg.from_number, e, exc_info=True)
-        if _conversation_store and hasattr(_conversation_store, "forget_message"):
-            _conversation_store.forget_message(msg.message_id)
+        if store and hasattr(store, "forget_message"):
+            store.forget_message(msg.message_id)
         return False
     return True

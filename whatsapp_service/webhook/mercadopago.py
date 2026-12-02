@@ -15,10 +15,12 @@ from decimal import Decimal
 from whatsapp_service.domain.money import loads_decimal
 from whatsapp_service.domain.money import to_decimal
 import logging
-from fastapi import APIRouter, Query, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from backend.shared.ids import new_uuid
 from whatsapp_service.middleware.hmac_validator import verify_mp_signature
+from whatsapp_service.bootstrap.channel_runtime import ChannelRuntime
 from whatsapp_service.state.business_idempotency import BusinessIdempotencyService
+from whatsapp_service.webhook.dependencies import bind_sender, get_runtime
 
 logger = logging.getLogger("wa.webhook.mp")
 router = APIRouter()
@@ -28,20 +30,13 @@ _PAYMENT_ACTIONS = frozenset({"payment.created", "payment.updated"})
 _EXPECTED_CURRENCY = "MXN"
 _CENTS = Decimal("0.01")
 
-_erp_bridge = None
-_events = None
-
-
-def init_mp_webhook(erp_bridge, events):
-    global _erp_bridge, _events
-    _erp_bridge = erp_bridge
-    _events = events
-
 
 @router.post("/webhook/mercadopago")
 async def mp_notification(
     request: Request,
     data_id: str = Query(None, alias="data.id"),
+    runtime: ChannelRuntime = Depends(get_runtime),
+    _sender=Depends(bind_sender),
 ):
     """Recibe notificación de pago de MercadoPago."""
     from whatsapp_service.config.settings import (
@@ -101,7 +96,8 @@ async def mp_notification(
 
     from whatsapp_service.config.settings import get_mp_access_token
     mp_access_token = get_mp_access_token()
-    if not mp_access_token or _erp_bridge is None:
+    erp_bridge, events = runtime.erp, runtime.events
+    if not mp_access_token or erp_bridge is None:
         logger.error(
             "Pago MercadoPago %s sin procesar: falta MP_ACCESS_TOKEN o la conexión "
             "al ERP; se pide reintento.", payment_id)
@@ -128,7 +124,7 @@ async def mp_notification(
         return {"status": "ok"}
 
     try:
-        applied = _settle_approved_payment(payment_id, payment)
+        applied = _settle_approved_payment(erp_bridge, events, payment_id, payment)
     except _RetryLater:
         return Response(status_code=503)
     except Exception:
@@ -151,13 +147,13 @@ class _RetryLater(Exception):
     """Otro intento del mismo pago sigue en curso."""
 
 
-def _match_sale(external_ref: str, amount: Decimal, currency: str):
+def _match_sale(erp_bridge, external_ref: str, amount: Decimal, currency: str):
     """Devuelve `(venta, None)` si el pago casa, o `(None, motivo)`."""
     sale_ref, separator, ref_phone = str(external_ref or "").partition(":")
     sale_ref = sale_ref.strip()
     if not separator or not sale_ref:
         return None, "referencia sin venta"
-    row = _erp_bridge.db.execute(
+    row = erp_bridge.db.execute(
         "SELECT v.id, v.folio, v.total, v.estado, c.telefono FROM ventas v "
         "LEFT JOIN clientes c ON c.id = v.cliente_id WHERE v.id = ?",
         (sale_ref,),
@@ -179,8 +175,9 @@ def _match_sale(external_ref: str, amount: Decimal, currency: str):
     return {"venta_id": sale_id, "folio": folio or "", "telefono": ref_phone.strip()}, None
 
 
-def _record_unmatched(payment_id: str, payment: dict, amount: Decimal, reason: str) -> None:
-    _erp_bridge.db.execute(
+def _record_unmatched(erp_bridge, payment_id: str, payment: dict, amount: Decimal,
+                      reason: str) -> None:
+    erp_bridge.db.execute(
         "INSERT OR IGNORE INTO whatsapp_unmatched_payments "
         "(id, provider, provider_payment_id, external_reference, amount, currency, "
         "provider_status, reason, created_at) VALUES (?, 'MERCADOPAGO', ?, ?, ?, ?, ?, ?, ?)",
@@ -191,36 +188,36 @@ def _record_unmatched(payment_id: str, payment: dict, amount: Decimal, reason: s
             datetime.now(timezone.utc).isoformat(),
         ),
     )
-    _erp_bridge.db.commit()
+    erp_bridge.db.commit()
     logger.warning("Pago MercadoPago %s sin asignar: %s", payment_id, reason)
 
 
-def _settle_approved_payment(payment_id: str, payment: dict):
+def _settle_approved_payment(erp_bridge, events, payment_id: str, payment: dict):
     """Aplica un pago aprobado. Devuelve `(teléfono, monto)` sólo la primera vez
     que se aplica; `None` si ya estaba aplicado o quedó en la bandeja."""
     amount = to_decimal(payment.get("transaction_amount")).quantize(_CENTS)
-    idem = BusinessIdempotencyService(_erp_bridge.db)
+    idem = BusinessIdempotencyService(erp_bridge.db)
     action_key = f"mp_payment:{payment_id}"
     previous = idem.get(action_key)
     if previous is not None:
         if previous.status == "completed":
             return None
         if previous.status == "failed":
-            _record_unmatched(payment_id, payment, amount,
+            _record_unmatched(erp_bridge, payment_id, payment, amount,
                               "confirmación falló en un intento anterior")
             return None
         raise _RetryLater()
 
     sale, reason = _match_sale(
-        payment.get("external_reference", ""), amount, str(payment.get("currency_id") or ""))
+        erp_bridge, payment.get("external_reference", ""), amount, str(payment.get("currency_id") or ""))
     if reason:
-        _record_unmatched(payment_id, payment, amount, reason)
+        _record_unmatched(erp_bridge, payment_id, payment, amount, reason)
         return None
 
     applied = {}
 
     def _confirm_payment() -> dict:
-        confirmed = _erp_bridge.confirmar_pago_anticipo(
+        confirmed = erp_bridge.confirmar_pago_anticipo(
             venta_id=sale["venta_id"],
             monto=amount,
             referencia=f"MP-{payment_id}",
@@ -228,9 +225,9 @@ def _settle_approved_payment(payment_id: str, payment: dict):
         )
         if not confirmed:
             raise RuntimeError(f"el ERP no confirmó la venta {sale['venta_id']}")
-        if _events:
+        if events:
             from whatsapp_service.erp.events import WA_ANTICIPO_PAGADO, PAYMENT_RECEIVED
-            _events.emit(PAYMENT_RECEIVED, {
+            events.emit(PAYMENT_RECEIVED, {
                 "venta_id": sale["venta_id"],
                 "folio": sale["folio"],
                 "monto": amount,
@@ -238,7 +235,7 @@ def _settle_approved_payment(payment_id: str, payment: dict):
                 "referencia": payment_id,
                 "telefono": sale["telefono"],
             })
-            _events.emit(WA_ANTICIPO_PAGADO, {
+            events.emit(WA_ANTICIPO_PAGADO, {
                 "payment_id": payment_id,
                 "monto": amount,
                 "telefono": sale["telefono"],

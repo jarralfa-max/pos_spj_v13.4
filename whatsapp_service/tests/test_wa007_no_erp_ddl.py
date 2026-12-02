@@ -38,7 +38,7 @@ def test_no_uuid4_and_no_configuraciones_writes():
 
 
 def test_startup_validates_instead_of_migrating():
-    main = (_SERVICE / "main.py").read_text(encoding="utf-8")
+    main = (_SERVICE / "bootstrap" / "lifecycle.py").read_text(encoding="utf-8")
     assert "migrate_channel_schema" not in main
     assert "validate_channel_schema" in main
 

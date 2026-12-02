@@ -1,53 +1,96 @@
-# bootstrap/application_factory.py — WA-4 (§7 del prompt maestro)
+# bootstrap/application_factory.py — WA-4; entrypoint real desde SDLC-WA-016
 """
-WhatsAppApplicationFactory — construye una app FastAPI mínima a partir del
-CompositionRoot (§7: "main.py debe limitarse a: crear FastAPI, invocar
-ApplicationFactory, registrar lifespan, registrar routers canónicos").
+`WhatsAppApplicationFactory(settings=None).create()` arma la app completa del
+microservicio: lifespan (`bootstrap/lifecycle.py`), routers, `/health` y `/`.
+`main.py` sólo configura el logging y hace `app = create_app()`.
 
-**Todavía NO es el entrypoint real del microservicio.** `whatsapp_service/main.py`
-sigue siendo la app en producción — expone el webhook oficial de Meta, el
-webhook de MercadoPago, y los routers `notify`/`delivery` que WA-1 ya
-aseguró, todos construidos sobre piezas (ERPBridge, MessageRouter,
-IntentParser, flows/) que las fases WA-5 a WA-9 todavía no reemplazan. Esta
-factory expone hoy únicamente lo que WA-2/WA-3/WA-4 ya construyeron: salud
-del canal. Cuando WA-5 (Provider Gateway), WA-6 (Webhook) y las fases
-siguientes existan, `main.py` se reducirá a llamar
-`WhatsAppApplicationFactory().create()` y esta se volverá el entrypoint
-real — hasta entonces, coexisten (mismo patrón "nuevo en paralelo, sin
-cortar lo viejo" que domain/schema ya establecieron en WA-2/WA-3).
+Cada app tiene su propio runtime en `app.state.runtime`: dos apps en el mismo
+proceso (p. ej. en pruebas) no comparten nada. Con `settings=None` las rutas
+de la base se leen del entorno (`config/settings.py`) al arrancar.
 """
 from __future__ import annotations
 
-from contextlib import asynccontextmanager
+from functools import partial
+from typing import Optional
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 
-from whatsapp_service.bootstrap.health_checks import build_health_response
-from whatsapp_service.bootstrap.lifecycle import start_composition_root, stop_composition_root
+from whatsapp_service.bootstrap.channel_runtime import ChannelSettings
+from whatsapp_service.bootstrap.lifecycle import lifespan
+from whatsapp_service.webhook.dependencies import RuntimeUnavailable, runtime_unavailable_handler
+
+
+def channel_routers():
+    """Routers montados, cada uno con su motivo (D1 a: sin flag)."""
+    from whatsapp_service.router.delivery_router import router as delivery_router
+    from whatsapp_service.router.diagnostics_router import router as diagnostics_router
+    from whatsapp_service.router.notify_dispatch_router import router as notify_dispatch_router
+    from whatsapp_service.router.notify_router import router as notify_router
+    from whatsapp_service.webhook.mercadopago import router as mp_router
+    from whatsapp_service.webhook.whatsapp import router as wa_router
+
+    return [
+        # Webhook legacy de Meta (flows/): es el vivo hasta su corte al
+        # pipeline canónico en SDLC-WA-019.
+        wa_router,
+        # Confirmación de pagos de Mercado Pago.
+        mp_router,
+        # /api/notify/* legacy: lo llama hoy el ERP
+        # (backend/infrastructure/integrations/whatsapp_client.py); su retiro
+        # va con SDLC-WA-019.
+        notify_router,
+        # WA-18: /api/notify/v2, en paralelo al legacy, sin colisión de prefijo.
+        notify_dispatch_router,
+        # Pedidos WhatsApp que consulta Delivery del ERP.
+        delivery_router,
+        # WA-20: GET /diagnostics — métricas de operación, complementa /health.
+        diagnostics_router,
+    ]
 
 
 class WhatsAppApplicationFactory:
-    def __init__(self, db_path: str) -> None:
-        self._db_path = db_path
+    def __init__(self, settings: Optional[ChannelSettings] = None) -> None:
+        self._settings = settings
 
     def create(self) -> FastAPI:
-        db_path = self._db_path
-
-        @asynccontextmanager
-        async def lifespan(app: FastAPI):
-            root = start_composition_root(db_path)
-            app.state.composition_root = root
-            yield
-            stop_composition_root(root)
-
         app = FastAPI(
-            title="SPJ POS — WhatsApp Channel (WA-4 bootstrap)",
-            version="0.1.0",
-            lifespan=lifespan,
+            title="SPJ POS — WhatsApp Service",
+            version="1.0.0",
+            description="Microservicio de WhatsApp para ERP SPJ POS v13.4",
+            lifespan=partial(lifespan, settings=self._settings),
         )
+        app.add_exception_handler(RuntimeUnavailable, runtime_unavailable_handler)
+        for router in channel_routers():
+            app.include_router(router)
 
         @app.get("/health")
-        async def health():
-            return build_health_response(app.state.composition_root)
+        async def health(request: Request):
+            """Health check real (WA-4): database/schema/secrets; lo que todavía
+            no existe se reporta UNKNOWN, nunca HEALTHY falso. `service` y
+            `erp_connected` se conservan para `WhatsAppClient.health_check()`."""
+            runtime = getattr(request.app.state, "runtime", None)
+            if runtime is None:
+                return {"status": "UNKNOWN", "service": "whatsapp-service",
+                        "erp_connected": False, "checks": []}
+
+            from whatsapp_service.bootstrap.health_checks import build_health_response
+
+            response = build_health_response(runtime.composition_root)
+            response["service"] = "whatsapp-service"
+            response["erp_connected"] = runtime.erp is not None
+            return response
+
+        @app.get("/")
+        async def root():
+            return {
+                "service": "SPJ POS WhatsApp Service",
+                "version": "1.0.0",
+                "docs": "/docs",
+            }
 
         return app
+
+
+def create_app(settings: Optional[ChannelSettings] = None) -> FastAPI:
+    """Atajo: la app con la configuración del entorno."""
+    return WhatsAppApplicationFactory(settings).create()

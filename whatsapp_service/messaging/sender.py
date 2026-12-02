@@ -42,15 +42,31 @@ def _normalize_phone(phone: str) -> str:
 # -----------------------------------------------------------------------------
 
 # SDLC-WA-013: el número que envía sale del registro canónico
-# (`whatsapp_channel_numbers`). `main.py` lo fija al arrancar; el router marca,
-# por mensaje, el número que lo recibió (`replying_from`).
-_number_registry = None
+# (`whatsapp_channel_numbers`). SDLC-WA-016 (D2 b): el registro ya no es un
+# global de módulo; lo fija, por contexto, la dependencia de cada solicitud y
+# el ciclo de los workers (`SenderScope.bound()`), con el mismo patrón que
+# `replying_from`, que marca por mensaje el número que lo recibió.
+_number_registry: ContextVar[Optional[object]] = ContextVar("wa_number_registry", default=None)
 _replying_from: ContextVar[Optional[str]] = ContextVar("wa_replying_from", default=None)
 
 
-def set_number_registry(registry) -> None:
-    global _number_registry
-    _number_registry = registry
+class SenderScope:
+    """Registro de números con el que salen los envíos de un runtime del canal.
+
+    Viaja en el `ChannelRuntime`; `bound()` lo fija para el contexto actual
+    (una solicitud o la tarea de los workers). Dos apps en el mismo proceso
+    tienen cada una el suyo y no se pisan."""
+
+    def __init__(self, number_registry) -> None:
+        self.number_registry = number_registry
+
+    @contextmanager
+    def bound(self):
+        token = _number_registry.set(self.number_registry)
+        try:
+            yield self
+        finally:
+            _number_registry.reset(token)
 
 
 @contextmanager
@@ -71,15 +87,16 @@ def _account_token(secret_reference_id: str) -> str:
 
 
 def _registered_sender(sucursal_id: Optional[str]):
-    if _number_registry is None:
+    registry = _number_registry.get()
+    if registry is None:
         return None
     inbound = _replying_from.get()
     if inbound:
-        number = _number_registry.get(inbound)
+        number = registry.get(inbound)
         if number is not None:
             return number
     if sucursal_id:
-        return _number_registry.get_for_sucursal(str(sucursal_id))
+        return registry.get_for_sucursal(str(sucursal_id))
     return None
 
 

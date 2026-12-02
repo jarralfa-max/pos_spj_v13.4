@@ -25,12 +25,13 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
 from whatsapp_service.middleware.service_auth import require_service_auth
+from whatsapp_service.webhook.dependencies import bind_sender, get_runtime
 
 logger = logging.getLogger("wa.notify_v2")
 router = APIRouter(
     prefix="/api/notify/v2",
     tags=["notify-v2"],
-    dependencies=[Depends(require_service_auth)],
+    dependencies=[Depends(require_service_auth), Depends(bind_sender)],
 )
 
 
@@ -58,10 +59,8 @@ class SendMessageRequest(BaseModel):
 
 
 def _notification_service(request: Request):
-    root = getattr(request.app.state, "composition_root", None)
-    if root is None:
-        raise HTTPException(status_code=503, detail="CompositionRoot no disponible todavía")
-    return root.notification_service
+    # SDLC-WA-016: sin runtime, `get_runtime` responde 503.
+    return get_runtime(request).composition_root.notification_service
 
 
 @router.post("/pedido-listo")

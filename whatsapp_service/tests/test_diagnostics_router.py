@@ -10,6 +10,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from _wa_test_runtime import fake_runtime
+
 from whatsapp_service.application.diagnostics_service import DiagnosticsService
 from backend.infrastructure.db.schema.whatsapp_schema import create_whatsapp_schema
 from whatsapp_service.middleware import service_auth
@@ -56,7 +58,7 @@ def client(monkeypatch):
 
     app = FastAPI()
     app.include_router(diagnostics_router)
-    app.state.composition_root = _FakeRoot(connection)
+    app.state.runtime = fake_runtime(composition_root=_FakeRoot(connection))
 
     with TestClient(app) as test_client:
         yield test_client

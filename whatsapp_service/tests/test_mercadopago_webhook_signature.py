@@ -20,6 +20,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from _wa_test_runtime import fake_runtime
+
 from whatsapp_service.middleware.hmac_validator import verify_mp_signature
 from whatsapp_service.webhook import mercadopago as mp_webhook
 
@@ -153,6 +155,7 @@ def test_verify_mp_signature_never_logs_the_secret(caplog):
 def app_client():
     app = FastAPI()
     app.include_router(mp_webhook.router)
+    app.state.runtime = fake_runtime()
     return TestClient(app)
 
 
