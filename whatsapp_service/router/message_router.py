@@ -66,6 +66,22 @@ class NotificationNumberGuard(MessageMiddleware):
         return False
 
 
+class MarketingConsentMiddleware(MessageMiddleware):
+    """SDLC-WA-035: baja/alta de promociones con la frase exacta o el botón."""
+
+    async def handle(self, rc: RouteContext) -> bool:
+        from whatsapp_service.domain.whatsapp.marketing_consent import (
+            classify_marketing_command,
+        )
+        msg = rc.msg
+        comando = classify_marketing_command(
+            getattr(msg, "text", "") or getattr(msg, "interactive_title", ""),
+            getattr(msg, "interactive_id", "") or "")
+        if comando is None:
+            return False
+        return await rc.router._handle_marketing_command(rc.msg, comando)
+
+
 class AdjustmentResponseMiddleware(MessageMiddleware):
     async def handle(self, rc: RouteContext) -> bool:
         return await rc.router._handle_adjustment_response(rc.msg)
@@ -217,6 +233,7 @@ class MessageRouter:
         self.pago_flow = PagoFlow(erp, events)
         self.pre_intent_pipeline = MessagePipeline([
             NotificationNumberGuard(),
+            MarketingConsentMiddleware(),
             AdjustmentResponseMiddleware(),
             NumberBranchAssignmentMiddleware(),
         ])
@@ -226,6 +243,34 @@ class MessageRouter:
             CustomerIdentificationMiddleware(),
         ])
         self.flow_registry = FlowRegistry(self)
+
+    async def _handle_marketing_command(self, msg: IncomingMessage, comando: str) -> bool:
+        from whatsapp_service.domain.whatsapp.marketing_consent import OPT_OUT
+        try:
+            if comando == OPT_OUT:
+                self.erp.baja_promociones(
+                    msg.from_number,
+                    origen=getattr(msg, "interactive_id", "") or (msg.text or "").strip())
+                await send_text(
+                    msg.from_number,
+                    "Listo, ya no te enviaremos promociones. Seguirás recibiendo los avisos de "
+                    "tus pedidos, pagos y cotizaciones. Si quieres volver a recibirlas, "
+                    "escribe ALTA.")
+                return True
+            resultado = self.erp.alta_promociones(msg.from_number,
+                                                  origen=(msg.text or "").strip() or "ALTA")
+            if resultado and resultado.get("registrado"):
+                await send_text(msg.from_number, "¡Listo! Volverás a recibir nuestras "
+                                                 "promociones. Para dejar de recibirlas escribe BAJA.")
+            else:
+                await send_text(msg.from_number, "Para recibir promociones primero necesitas "
+                                                 "registrarte. Escribe *hola* para empezar.")
+            return True
+        except Exception as exc:
+            logger.error("No se pudo registrar %s de promociones: %s", comando, exc)
+            await send_text(msg.from_number, "No pudimos registrar tu solicitud en este momento. "
+                                             "Intenta de nuevo en unos minutos.")
+            return True
 
     async def _handle_adjustment_response(self, msg: IncomingMessage) -> bool:
         raw = (msg.text or msg.interactive_title or "").strip().lower()

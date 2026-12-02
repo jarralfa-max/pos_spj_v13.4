@@ -145,3 +145,5 @@ class OutgoingMessage:
     list_button_text: str = "Ver opciones"
     header: str = ""
     footer: str = ""
+    # SDLC-WA-035: TRANSACTIONAL (llega aunque haya baja) o MARKETING.
+    category: str = "TRANSACTIONAL"

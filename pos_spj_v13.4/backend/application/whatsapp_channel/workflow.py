@@ -201,6 +201,93 @@ class WhatsAppChannelWorkflow:
         self._conn.commit()
         return {"cliente_id": cliente, "nombre": nombre, "aviso_version": vigente["version"]}
 
+    # ── promociones: baja, alta y estado (SDLC-WA-035) ───────────────────
+    def _customer_by_phone(self, telefono: str) -> str | None:
+        """El cliente del maestro para ese número: el vínculo del canal o el puente
+        de un cliente legacy con ese teléfono exacto. Sólo lectura."""
+        from backend.infrastructure.db.repositories.whatsapp_channel.identity_link_repository import (
+            SqliteWhatsAppIdentityLinkRepository,
+            normalized_phone,
+        )
+        cliente = SqliteWhatsAppIdentityLinkRepository(self._conn).customer_for_phone(telefono)
+        if cliente:
+            return cliente
+        digitos = normalized_phone(telefono)
+        for fila in self._conn.execute(
+                "SELECT c.id, l.telefono FROM customers c JOIN clientes l"
+                " ON l.id = c.legacy_customer_id WHERE l.telefono IS NOT NULL").fetchall():
+            if normalized_phone(fila[1]) == digitos:
+                return str(fila[0])
+        return None
+
+    def marketing_opt_out(self, actor: ServiceActor, payload: Mapping[str, Any]) -> dict:
+        """Baja SÓLO de marketing (decisión 2026-12-01): retira el consentimiento
+        MARKETING por el caso de uso de Privacidad, que audita. Los mensajes
+        transaccionales siguen llegando."""
+        from backend.application.customer_privacy.use_cases.consent_use_cases import (
+            OptOutConsentUseCase,
+        )
+        from backend.application.customers.authorization import CustomerAuthorizationPolicy
+
+        operation_id = _texto(payload, "operation_id")
+        telefono = _texto(payload, "telefono")
+        origen = _texto(payload, "origen") or "palabra de baja"
+        if not operation_id or not telefono:
+            raise ChannelRequestError("Faltan operation_id o telefono")
+        cliente = self._customer_by_phone(telefono)
+        if cliente is None:
+            # No registrado: no hay datos suyos que marcar y nunca recibe marketing
+            # (no tiene consentimiento); la baja se confirma igual.
+            return {"registrado": False, "marketing_permitido": False}
+        politica = CustomerAuthorizationPolicy(ServiceIdentityPermissionChecker(self._repo()))
+        resultado = OptOutConsentUseCase(politica).execute(
+            self._conn, actor_user_id=actor.identity_id, customer_id=cliente,
+            consent_type="MARKETING", reason=f"WhatsApp: {origen}",
+            operation_id=operation_id, channel="WHATSAPP")
+        if not resultado.success:
+            raise ChannelOperationRejected(resultado.error_code or "REJECTED", resultado.message)
+        return {"registrado": True, "marketing_permitido": False}
+
+    def marketing_opt_in(self, actor: ServiceActor, payload: Mapping[str, Any]) -> dict:
+        from backend.application.customer_privacy.use_cases.consent_use_cases import (
+            CaptureConsentUseCase,
+        )
+        from backend.application.customers.authorization import CustomerAuthorizationPolicy
+
+        operation_id = _texto(payload, "operation_id")
+        telefono = _texto(payload, "telefono")
+        if not operation_id or not telefono:
+            raise ChannelRequestError("Faltan operation_id o telefono")
+        cliente = self._customer_by_phone(telefono)
+        if cliente is None:
+            return {"registrado": False, "marketing_permitido": False}
+        politica = CustomerAuthorizationPolicy(ServiceIdentityPermissionChecker(self._repo()))
+        resultado = CaptureConsentUseCase(politica).execute(
+            self._conn, actor_user_id=actor.identity_id, customer_id=cliente,
+            consent_type="MARKETING", operation_id=operation_id, channel="WHATSAPP",
+            evidence_reference=f"whatsapp:{_texto(payload, 'origen') or 'ALTA'}")
+        if not resultado.success:
+            raise ChannelOperationRejected(resultado.error_code or "REJECTED", resultado.message)
+        return {"registrado": True, "marketing_permitido": True}
+
+    def marketing_status(self, telefono: str) -> dict:
+        """¿Se le puede mandar marketing? Sólo con MARKETING vigente y sin
+        WHATSAPP retirado. Sin cliente o sin registro: no."""
+        from backend.infrastructure.db.repositories.customer_privacy.customer_consent_repository import (
+            CustomerConsentRepository,
+        )
+        if not telefono:
+            raise ChannelRequestError("Falta telefono")
+        cliente = self._customer_by_phone(telefono)
+        if cliente is None:
+            return {"registrado": False, "marketing_permitido": False}
+        repo = CustomerConsentRepository(self._conn)
+        marketing = repo.get_latest(cliente, "MARKETING")
+        canal = repo.get_latest(cliente, "WHATSAPP")
+        permitido = bool(marketing and marketing.effective_status().value == "GRANTED"
+                         and not (canal and canal.status.value == "WITHDRAWN"))
+        return {"registrado": True, "marketing_permitido": permitido}
+
     # ── pedidos ──────────────────────────────────────────────────────────
     def create_order(self, actor: ServiceActor, payload: Mapping[str, Any]) -> dict:
         operation_id = _texto(payload, "operation_id")

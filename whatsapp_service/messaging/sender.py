@@ -177,6 +177,7 @@ def _is_whatsapp_opted_out(phone: str) -> bool:
     encontrado, paquete del ERP no importable, DB no disponible — degrada
     a "no retirado", nunca bloquea un envío por una falla de plomería.
     """
+    erp = None
     try:
         from whatsapp_service.erp.bridge import ERPBridge
         erp = ERPBridge(ERP_DB_PATH)
@@ -199,6 +200,33 @@ def _is_whatsapp_opted_out(phone: str) -> bool:
     except Exception as exc:
         logger.debug("Chequeo de consentimiento WhatsApp falló (envío continúa): %s", exc)
         return False
+    finally:
+        # SDLC-WA-035: antes cada envío abría una conexión del bridge y no la cerraba.
+        if erp is not None:
+            erp.close()
+
+
+def _marketing_allowed(phone: str) -> bool:
+    """SDLC-WA-035: el marketing sólo sale con consentimiento MARKETING vigente
+    (lo responde el ERP). Cualquier error, o no saberlo, NO envía: falla cerrado."""
+    erp = None
+    try:
+        from whatsapp_service.erp.bridge import ERPBridge
+        erp = ERPBridge(ERP_DB_PATH)
+        estado = erp.estado_promociones(phone)
+        return bool(estado and estado.get("marketing_permitido") is True)
+    except Exception as exc:
+        logger.warning("Consentimiento de marketing no verificable; no se envía: %s", exc)
+        return False
+    finally:
+        if erp is not None:
+            erp.close()
+
+
+def _blocked_by_consent(phone: str, category: str) -> bool:
+    if str(category or "").upper() != "TRANSACTIONAL":
+        return not _marketing_allowed(phone)
+    return _is_whatsapp_opted_out(phone)
 
 
 # -----------------------------------------------------------------------------
@@ -212,8 +240,9 @@ async def send_message(msg: OutgoingMessage, sucursal_id: Optional[int] = None) 
     - sucursal_id: opcional, si no se especifica se usa la primera sucursal activa
     """
     try:
-        if _is_whatsapp_opted_out(msg.to):
-            logger.warning("Envío bloqueado: número retiró su consentimiento de WhatsApp (CRM-31)")
+        if _blocked_by_consent(msg.to, msg.category):
+            logger.warning("Envío %s bloqueado por consentimiento (CRM-31/SDLC-WA-035)",
+                           msg.category)
             return False
 
         token, phone_id = _get_whatsapp_config(sucursal_id)
@@ -248,19 +277,22 @@ async def send_message(msg: OutgoingMessage, sucursal_id: Optional[int] = None) 
         return False
 
 
-async def send_text(to: str, text: str, sucursal_id: Optional[int] = None) -> bool:
+async def send_text(to: str, text: str, sucursal_id: Optional[int] = None,
+                    category: str = "TRANSACTIONAL") -> bool:
     """Shortcut para enviar texto simple."""
-    return await send_message(OutgoingMessage(to=to, text=text), sucursal_id=sucursal_id)
+    return await send_message(OutgoingMessage(to=to, text=text, category=category),
+                              sucursal_id=sucursal_id)
 
 
 async def send_buttons(to: str, body: str,
                        buttons: List[Dict[str, str]],
                        header: str = "", footer: str = "",
-                       sucursal_id: Optional[int] = None) -> bool:
+                       sucursal_id: Optional[int] = None,
+                       category: str = "TRANSACTIONAL") -> bool:
     """Shortcut para enviar botones (máx 3)."""
     return await send_message(OutgoingMessage(
         to=to, text=body, buttons=buttons[:3],
-        header=header, footer=footer), sucursal_id=sucursal_id)
+        header=header, footer=footer, category=category), sucursal_id=sucursal_id)
 
 
 async def send_list(to: str, body: str,
@@ -277,14 +309,16 @@ async def send_list(to: str, body: str,
 async def send_template(to: str, template_name: str,
                         language: str = "es_MX",
                         components: List[Dict] = None,
-                        sucursal_id: Optional[int] = None) -> bool:
+                        sucursal_id: Optional[int] = None,
+                        category: str = "TRANSACTIONAL") -> bool:
     """
     Envía un template pre-aprobado (para mensajes fuera de ventana 24h).
     """
     try:
         to = _normalize_phone(to)
-        if _is_whatsapp_opted_out(to):
-            logger.warning("Template bloqueado: número retiró su consentimiento de WhatsApp (CRM-31)")
+        if _blocked_by_consent(to, category):
+            logger.warning("Template %s bloqueado por consentimiento (CRM-31/SDLC-WA-035)",
+                           category)
             return False
 
         token, phone_id = _get_whatsapp_config(sucursal_id)

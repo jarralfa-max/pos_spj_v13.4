@@ -77,6 +77,29 @@ async def register_customer(request: Request, actor=Depends(channel_actor),
     return _run(lambda: workflow.register_customer(actor, payload))
 
 
+@router.post("/clientes/promociones/baja")
+async def marketing_opt_out(request: Request, actor=Depends(channel_actor),
+                            workflow=Depends(channel_workflow)) -> dict:
+    """SDLC-WA-035: baja sólo de marketing (palabra exacta o botón)."""
+    payload = await _json(request)
+    return _run(lambda: workflow.marketing_opt_out(actor, payload))
+
+
+@router.post("/clientes/promociones/alta")
+async def marketing_opt_in(request: Request, actor=Depends(channel_actor),
+                           workflow=Depends(channel_workflow)) -> dict:
+    """SDLC-WA-035: «ALTA» / «QUIERO PROMOCIONES»."""
+    payload = await _json(request)
+    return _run(lambda: workflow.marketing_opt_in(actor, payload))
+
+
+@router.get("/clientes/promociones/estado")
+async def marketing_status(telefono: str = "", actor=Depends(channel_actor),
+                           workflow=Depends(channel_workflow)) -> dict:
+    """SDLC-WA-035: el canal pregunta antes de enviar marketing."""
+    return _run(lambda: workflow.marketing_status(telefono))
+
+
 @router.post("/pedidos")
 async def create_order(request: Request, actor=Depends(channel_actor),
                        workflow=Depends(channel_workflow)) -> dict:

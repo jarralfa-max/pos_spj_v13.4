@@ -5,6 +5,16 @@ documentarse aquí antes del commit.
 
 ---
 
+## 481 — baja de promociones por WhatsApp (SDLC-WA-035) — 2026-12-01
+
+- Decisión del responsable (2026-12-01): la baja es sólo de marketing. Suma a la identidad
+  `whatsapp-channel` `CLIENTES.consentimiento.retirar` y `CLIENTES.consentimiento.ver`: el canal
+  registra la baja/alta por `OptOutConsentUseCase`/`CaptureConsentUseCase` (consentimiento
+  `MARKETING`, auditado) y consulta el estado antes de mandar marketing. Sin esquema nuevo.
+- Idempotente; sin la identidad no hace nada. Probada con el motor completo en
+  `tests/integration/test_wa035_marketing_opt_out.py`.
+- Reversa: revertir el commit y quitar los dos códigos del `permissions_json`.
+
 ## 480 — registro por WhatsApp con aviso de privacidad aceptado (SDLC-WA-034) — 2026-12-01
 
 - Decisión del responsable (2026-12-01): aviso simplificado `AP-WA-v1` (vigente desde 2026-12-01) con

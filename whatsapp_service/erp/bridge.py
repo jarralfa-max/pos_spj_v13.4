@@ -429,6 +429,47 @@ class ERPBridge(CustomerGateway, OrderGateway, QuoteGateway,
             "nombre": nombre, "direccion": direccion, "aviso_version": aviso_version,
             "acepta_aviso": True})
 
+    # ── Promociones: baja/alta/estado (SDLC-WA-035) ───────────────────────────
+
+    def baja_promociones(self, telefono: str, origen: str = "palabra de baja",
+                         operation_id: str = "") -> Dict:
+        """Baja SÓLO de marketing por el caso de uso de Privacidad del ERP.
+        Sin contrato con el ERP lanza: la baja nunca se confirma sin registrarse."""
+        if not self._use_api:
+            raise RuntimeError("[baja_promociones] Sin contrato del ERP (ERP_API_URL).")
+        from backend.shared.ids import new_uuid
+        return self._api_post("/api/v1/clientes/promociones/baja", {
+            "operation_id": operation_id or new_uuid(), "telefono": telefono,
+            "origen": origen})
+
+    def alta_promociones(self, telefono: str, origen: str = "ALTA",
+                         operation_id: str = "") -> Dict:
+        if not self._use_api:
+            raise RuntimeError("[alta_promociones] Sin contrato del ERP (ERP_API_URL).")
+        from backend.shared.ids import new_uuid
+        return self._api_post("/api/v1/clientes/promociones/alta", {
+            "operation_id": operation_id or new_uuid(), "telefono": telefono,
+            "origen": origen})
+
+    def estado_promociones(self, telefono: str) -> Optional[Dict]:
+        """None sin contrato con el ERP: quien envía marketing lo toma como «no»."""
+        if not self._use_api:
+            return None
+        return self._api_get("/api/v1/clientes/promociones/estado", telefono=telefono)
+
+    def close(self) -> None:
+        """Cierra la conexión SQLite y el cliente HTTP si se abrieron."""
+        if self._conn is not None:
+            try:
+                self._conn.close()
+            finally:
+                self._conn = None
+        if self._http is not None:
+            try:
+                self._http.close()
+            finally:
+                self._http = None
+
     def get_crm_summary(self, cliente_id: str) -> Optional[Dict]:
         """CRM-21: loyalty tier/points + order-history summary from the
         Customer Master's read-side integration layer
