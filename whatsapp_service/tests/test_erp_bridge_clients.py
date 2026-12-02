@@ -32,9 +32,10 @@ class _FakeBridge:
         self.calls.append(("create_minimal", nombre, telefono))
         return "cust-new-1"
 
-    def create(self, **kwargs):
-        self.calls.append(("create", kwargs))
-        return {"id": "order-1", "estado": "pendiente_wa", "folio": "F-001"}
+    def crear_pedido_wa(self, **kwargs):
+        # SDLC-WA-003: forma real que devuelve el bridge (antes `create` -> {"id"}).
+        self.calls.append(("crear_pedido_wa", kwargs))
+        return {"venta_id": "order-1", "estado": "pendiente_wa", "folio": "F-001"}
 
     def update_status(self, order_id, status, notes=""):
         self.calls.append(("update_status", order_id, status, notes))
@@ -131,7 +132,7 @@ class TestErpBridgeOrdersApiClient:
         client = ErpBridgeOrdersApiClient(bridge)
         result = _run(client.create(items=[{"producto_id": "p1"}], customer_id="c1", branch_id="b1"))
         assert result == OrderRef(external_id="order-1", status="pendiente_wa", folio="F-001")
-        assert bridge.calls[0] == ("create", {"items": [{"producto_id": "p1"}], "cliente_id": "c1", "sucursal_id": "b1"})
+        assert bridge.calls[0] == ("crear_pedido_wa", {"items": [{"producto_id": "p1"}], "cliente_id": "c1", "sucursal_id": "b1"})
 
     def test_update_status(self):
         bridge = _FakeBridge()

@@ -32,3 +32,12 @@ class PaymentIntentStatus(str, Enum):
     EXPIRED = "EXPIRED"
     REFUNDED = "REFUNDED"
     REVIEW_REQUIRED = "REVIEW_REQUIRED"
+    #: Timeout o respuesta perdida del proveedor (SDLC-PAY-007): no es final;
+    #: se resuelve consultando el recurso remoto, nunca se supone aprobado.
+    UNKNOWN = "UNKNOWN"
+
+
+#: Estados en los que la intención todavía espera al proveedor.
+OPEN_INTENT_STATUSES = frozenset({
+    PaymentIntentStatus.CREATED, PaymentIntentStatus.PENDING, PaymentIntentStatus.UNKNOWN,
+})

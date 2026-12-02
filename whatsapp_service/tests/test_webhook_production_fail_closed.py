@@ -15,6 +15,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from _wa_test_runtime import fake_runtime
+
 from backend.shared.app_paths import LAYOUT_INSTALLED, LAYOUT_SOURCE, AppPaths
 from whatsapp_service.webhook import mercadopago as mp_webhook
 from whatsapp_service.webhook import whatsapp as wa_webhook
@@ -85,11 +87,10 @@ def meta(monkeypatch):
     monkeypatch.setattr("whatsapp_service.config.settings.get_app_secret", lambda: "")
     router = _RecordingRouter()
     store = _RecordingStore()
-    monkeypatch.setattr(wa_webhook, "_message_router", router)
-    monkeypatch.setattr(wa_webhook, "_number_router", _RecordingNumberRouter())
-    monkeypatch.setattr(wa_webhook, "_conversation_store", store)
     app = FastAPI()
     app.include_router(wa_webhook.router)
+    app.state.runtime = fake_runtime(
+        message_router=router, number_router=_RecordingNumberRouter(), store=store)
     client = TestClient(app)
     client.router_double = router
     client.store_double = store
@@ -103,6 +104,7 @@ def mp(monkeypatch):
     monkeypatch.setattr("httpx.AsyncClient", _ForbiddenHttpClient)
     app = FastAPI()
     app.include_router(mp_webhook.router)
+    app.state.runtime = fake_runtime()
     return TestClient(app)
 
 
@@ -156,7 +158,7 @@ def test_whatsapp_webhook_with_opt_in_reaches_the_router(meta, caplog, monkeypat
 def test_mercadopago_webhook_with_opt_in_queries_the_payment(mp, caplog, monkeypatch):
     """SDLC-WA-002, criterio 3: pasa de la firma y llega a la API de pagos."""
     monkeypatch.setenv("WA_ALLOW_UNSIGNED_WEBHOOKS", "1")
-    monkeypatch.setattr(mp_webhook, "_erp_bridge", object())
+    mp.app.state.runtime = fake_runtime(erp=object())
     with caplog.at_level(logging.WARNING, logger="wa.webhook.mp"):
         mp.post("/webhook/mercadopago", json=_MP_PAYMENT)
     assert _ForbiddenHttpClient.constructed == 1
@@ -204,6 +206,7 @@ def test_whatsapp_webhook_rejects_when_secret_missing_in_production(monkeypatch)
     monkeypatch.setattr("whatsapp_service.config.settings.is_production", lambda: True)
     app = FastAPI()
     app.include_router(wa_webhook.router)
+    app.state.runtime = fake_runtime()
     client = TestClient(app)
 
     resp = client.post("/webhook", json={"entry": []})
@@ -217,6 +220,7 @@ def test_whatsapp_webhook_allows_with_warning_outside_production(monkeypatch):
     monkeypatch.setenv("WA_ALLOW_UNSIGNED_WEBHOOKS", "1")
     app = FastAPI()
     app.include_router(wa_webhook.router)
+    app.state.runtime = fake_runtime()
     client = TestClient(app)
 
     resp = client.post("/webhook", json={"entry": []})
@@ -230,6 +234,7 @@ def test_mercadopago_webhook_rejects_when_secret_missing_in_production(monkeypat
     monkeypatch.setattr("whatsapp_service.config.settings.is_production", lambda: True)
     app = FastAPI()
     app.include_router(mp_webhook.router)
+    app.state.runtime = fake_runtime()
     client = TestClient(app)
 
     resp = client.post(
@@ -246,6 +251,7 @@ def test_mercadopago_webhook_allows_with_warning_outside_production(monkeypatch)
     monkeypatch.setenv("WA_ALLOW_UNSIGNED_WEBHOOKS", "1")
     app = FastAPI()
     app.include_router(mp_webhook.router)
+    app.state.runtime = fake_runtime()
     client = TestClient(app)
 
     resp = client.post(

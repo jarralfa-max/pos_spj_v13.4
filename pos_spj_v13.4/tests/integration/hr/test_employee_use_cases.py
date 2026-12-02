@@ -25,6 +25,9 @@ class _Checker:
     def has_permission(self, user_id: str, permission_code: str) -> bool:
         return permission_code in self._granted
 
+    def can_access_branch(self, user_id: str, branch_id: str) -> bool:
+        return True  # SDLC-SEC-003: el alcance se declara; aquí no se prueba
+
 
 def _create(conn, **overrides):
     payload = dict(actor_user_id=new_uuid(), employee_code="EMP-100",

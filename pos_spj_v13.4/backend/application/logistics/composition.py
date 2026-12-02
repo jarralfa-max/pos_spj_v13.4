@@ -30,6 +30,22 @@ class SessionLogisticsPermissionChecker:
         check = getattr(session, "tiene_permiso", None)
         return bool(callable(check) and check(permission_code))
 
+    def can_access_branch(self, user_id: str, branch_id: str) -> bool:
+        """SDLC-ARQ-SCOPE-001: la sucursal activa o una de las del alcance de la
+        sesión (toda la empresa ya viene expandida en `assigned_branch_ids`). Una
+        sesión sin sucursal sólo alcanza lo asignado."""
+        session = self._session
+        if session is None or not bool(getattr(session, "is_active", False)):
+            return False
+        if str(getattr(session, "user_id", "") or "").strip() != str(user_id or "").strip():
+            return False
+        pedida = str(branch_id or "").strip()
+        if not pedida:
+            return False
+        if pedida == str(getattr(session, "active_branch_id", "") or "").strip():
+            return True
+        return pedida in {str(b) for b in (getattr(session, "assigned_branch_ids", None) or ())}
+
 
 def qr_signing_secret(secret_store) -> bytes:
     """Secreto HMAC de los QR permanentes, en el almacén de secretos (§46).

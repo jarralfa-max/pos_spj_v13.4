@@ -384,6 +384,17 @@ MIGRATIONS = [
     _Migration("420",  "migrations.standalone.420_hr_supplier_schema_from_migrations"),
     _Migration("422",  "migrations.standalone.422_delivery_proof_and_driver_location"),
     _Migration("423",  "migrations.standalone.423_delivery_alerts_permission_grant"),
+    _Migration("440",  "migrations.standalone.440_service_identities"),
+    _Migration("441",  "migrations.standalone.441_whatsapp_channel_adjustment_response"),
+    _Migration("442",  "migrations.standalone.442_whatsapp_channel_runtime_schema"),
+    _Migration("450",  "migrations.standalone.450_assets_registry_schema"),
+    _Migration("460",  "migrations.standalone.460_payment_intents"),
+    _Migration("461",  "migrations.standalone.461_payment_provider_events"),
+    _Migration("480",  "migrations.standalone.480_whatsapp_privacy_notice_registration"),
+    _Migration("481",  "migrations.standalone.481_whatsapp_marketing_opt_out"),
+    _Migration("482",  "migrations.standalone.482_processor_settlement"),
+    _Migration("483",  "migrations.standalone.483_asset_file_limits"),
+    _Migration("484",  "migrations.standalone.484_processor_fee_tariffs"),
 ]
 
 def _ensure_tracking_table(conn):
@@ -506,6 +517,7 @@ PG_MIGRATIONS = [
     _Migration("p004", "migrations.pg.p004_central_cash_finance_credit_loyalty"),
     _Migration("p005", "migrations.pg.p005_central_org_units"),
     _Migration("p006", "migrations.pg.p006_device_provisioning"),
+    _Migration("p007", "migrations.pg.p007_station_capabilities"),
 ]
 
 #: Clave del bloqueo consultivo (constante arbitraria, estable entre versiones).

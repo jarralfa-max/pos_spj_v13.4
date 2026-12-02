@@ -109,6 +109,17 @@ def test_accepted_duplicate_and_contiguous_sequence(central):
     assert payload == {"total": "1250.50"}
 
 
+def test_max_sequence_ignores_gaps_for_recovery(central):
+    """SDLC-SYNC-004: el contador contiguo se detiene en el hueco; la recuperación
+    reanuda desde la máxima recibida."""
+    conn, repo, emitida = central
+    assert repo.max_station_sequence(emitida.station_id) == 0
+    _ingesta(repo, emitida, sobre(emitida, secuencia=1), sobre(emitida, secuencia=3))
+    assert _uno(conn, "SELECT last_sequence FROM sync_stations WHERE id=%s",
+                (emitida.station_id,))[0] == 1
+    assert repo.max_station_sequence(emitida.station_id) == 3
+
+
 def test_conflicts_are_recorded_never_overwritten(central):
     conn, repo, emitida = central
     original = sobre(emitida, secuencia=1)

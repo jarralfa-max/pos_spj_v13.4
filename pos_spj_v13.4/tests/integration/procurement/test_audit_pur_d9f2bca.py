@@ -72,6 +72,9 @@ class _Deny:
     def has_permission(self, user_id, code):
         return code not in self._denied
 
+    def can_access_branch(self, user_id, branch_id):
+        return True  # SDLC-SEC-003: el alcance se declara explícito
+
 
 def _order(conn, *, lines=None, supplier="s1", branch="br-1", currency="MXN", op=None,
            **header):

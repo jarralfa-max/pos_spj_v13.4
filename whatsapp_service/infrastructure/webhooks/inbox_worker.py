@@ -37,22 +37,23 @@ async def _noop_handler(job: InboundMessageJob) -> None:
 
 
 class InboxWorker:
-    def __init__(self, root, *, handler: Optional[InboxJobHandler] = None) -> None:
-        self._root = root
+    def __init__(self, *, inbox, handler: Optional[InboxJobHandler] = None) -> None:
+        # SDLC-WA-016: dependencias explícitas, no el CompositionRoot.
+        self._inbox = inbox
         self._handler = handler or _noop_handler
 
     async def run_once(self, *, limit: int = 10) -> int:
         """Reclama hasta `limit` jobs pendientes y los procesa. Retorna
         cuántos se reclamaron (no cuántos tuvieron éxito — ver logs para
         eso)."""
-        inbox = self._root.inbox
+        inbox = self._inbox
         jobs = inbox.claim_pending(limit=limit)
         for job in jobs:
             await self._process_one(job)
         return len(jobs)
 
     async def _process_one(self, job: InboundMessageJob) -> None:
-        inbox = self._root.inbox
+        inbox = self._inbox
         try:
             await self._handler(job)
         except Exception as exc:

@@ -65,6 +65,9 @@ class CompanyProfile:
     active: bool = True
     created_at: str = field(default_factory=_utcnow)
     updated_at: str = field(default_factory=_utcnow)
+    #: Enlace al aviso de privacidad integral (SDLC-WA-034): el aviso
+    #: simplificado de WhatsApp lo cita junto con la razón social.
+    privacy_notice_url: str | None = None
 
     # construction ------------------------------------------------------------
     @classmethod
@@ -142,6 +145,14 @@ class CompanyProfile:
             self.email = email.strip() or None
         if website is not None:
             self.website = website.strip() or None
+        self._touch()
+
+    def set_privacy_notice_url(self, url: str | None) -> None:
+        valor = (url or "").strip()
+        if valor and not valor.lower().startswith(("http://", "https://")):
+            raise ConfigurationInvalidValueError(
+                f"El enlace al aviso de privacidad debe iniciar con http:// o https://, recibido {url!r}")
+        self.privacy_notice_url = valor or None
         self._touch()
 
     def replace_logo(self, logo_asset: AssetReference | None) -> None:

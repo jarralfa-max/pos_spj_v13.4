@@ -66,6 +66,22 @@ class NotificationNumberGuard(MessageMiddleware):
         return False
 
 
+class MarketingConsentMiddleware(MessageMiddleware):
+    """SDLC-WA-035: baja/alta de promociones con la frase exacta o el botón."""
+
+    async def handle(self, rc: RouteContext) -> bool:
+        from whatsapp_service.domain.whatsapp.marketing_consent import (
+            classify_marketing_command,
+        )
+        msg = rc.msg
+        comando = classify_marketing_command(
+            getattr(msg, "text", "") or getattr(msg, "interactive_title", ""),
+            getattr(msg, "interactive_id", "") or "")
+        if comando is None:
+            return False
+        return await rc.router._handle_marketing_command(rc.msg, comando)
+
+
 class AdjustmentResponseMiddleware(MessageMiddleware):
     async def handle(self, rc: RouteContext) -> bool:
         return await rc.router._handle_adjustment_response(rc.msg)
@@ -103,6 +119,11 @@ class CancelFlowMiddleware(MessageMiddleware):
         return False
 
 
+#: Estados del registro con aviso de privacidad (SDLC-WA-034).
+REGISTRO_STATES = (FlowState.REGISTRO_AVISO, FlowState.REGISTRO_NOMBRE,
+                   FlowState.REGISTRO_CONFIRMACION, FlowState.REGISTRO_DIRECCION)
+
+
 class CustomerIdentificationMiddleware(MessageMiddleware):
     async def handle(self, rc: RouteContext) -> bool:
         if rc.ctx.cliente_id:
@@ -122,7 +143,10 @@ class CustomerIdentificationMiddleware(MessageMiddleware):
             rc.ctx.cliente_id = cliente["id"]
             rc.ctx.cliente_nombre = cliente["nombre"]
             return False
-        if rc.ctx.state not in (FlowState.REGISTRO_NOMBRE, FlowState.REGISTRO_CONFIRMACION):
+        if getattr(rc.ctx, "invitado", False):
+            # SDLC-WA-034: no aceptó el aviso; sigue como no registrado.
+            return False
+        if rc.ctx.state not in REGISTRO_STATES:
             await rc.router.registro_flow.iniciar(rc.ctx, rc.msg.contact_name)
             rc.router.store.save(rc.ctx)
             return True
@@ -147,7 +171,7 @@ class FlowRegistry:
     async def dispatch_active_flow(self, ctx, intent):
         if ctx.state == FlowState.SELECTING_BRANCH:
             return await self.router._handle_branch_selection(ctx, intent)
-        if ctx.state in (FlowState.REGISTRO_NOMBRE, FlowState.REGISTRO_CONFIRMACION):
+        if ctx.state in REGISTRO_STATES:
             return await self.router.registro_flow.handle(ctx, intent)
         if (ctx.state.value.startswith("pedido_") or ctx.state.value.startswith("cotizacion_"))                 and not ctx.sucursal_id:
             # SDLC-WA-013: sin sucursal resuelta no se inventa una; se pregunta
@@ -209,6 +233,7 @@ class MessageRouter:
         self.pago_flow = PagoFlow(erp, events)
         self.pre_intent_pipeline = MessagePipeline([
             NotificationNumberGuard(),
+            MarketingConsentMiddleware(),
             AdjustmentResponseMiddleware(),
             NumberBranchAssignmentMiddleware(),
         ])
@@ -218,6 +243,34 @@ class MessageRouter:
             CustomerIdentificationMiddleware(),
         ])
         self.flow_registry = FlowRegistry(self)
+
+    async def _handle_marketing_command(self, msg: IncomingMessage, comando: str) -> bool:
+        from whatsapp_service.domain.whatsapp.marketing_consent import OPT_OUT
+        try:
+            if comando == OPT_OUT:
+                self.erp.baja_promociones(
+                    msg.from_number,
+                    origen=getattr(msg, "interactive_id", "") or (msg.text or "").strip())
+                await send_text(
+                    msg.from_number,
+                    "Listo, ya no te enviaremos promociones. Seguirás recibiendo los avisos de "
+                    "tus pedidos, pagos y cotizaciones. Si quieres volver a recibirlas, "
+                    "escribe ALTA.")
+                return True
+            resultado = self.erp.alta_promociones(msg.from_number,
+                                                  origen=(msg.text or "").strip() or "ALTA")
+            if resultado and resultado.get("registrado"):
+                await send_text(msg.from_number, "¡Listo! Volverás a recibir nuestras "
+                                                 "promociones. Para dejar de recibirlas escribe BAJA.")
+            else:
+                await send_text(msg.from_number, "Para recibir promociones primero necesitas "
+                                                 "registrarte. Escribe *hola* para empezar.")
+            return True
+        except Exception as exc:
+            logger.error("No se pudo registrar %s de promociones: %s", comando, exc)
+            await send_text(msg.from_number, "No pudimos registrar tu solicitud en este momento. "
+                                             "Intenta de nuevo en unos minutos.")
+            return True
 
     async def _handle_adjustment_response(self, msg: IncomingMessage) -> bool:
         raw = (msg.text or msg.interactive_title or "").strip().lower()
@@ -231,15 +284,16 @@ class MessageRouter:
         if accepted is None:
             return False
         try:
-            from whatsapp_service.erp.adjustment_approval import AdjustmentApprovalService
-            svc = AdjustmentApprovalService(self.erp.db)
-            if not svc.has_pending_for_phone(msg.from_number):
+            # SDLC-WA-029: comando idempotente a Orders (antes UPDATE directo a
+            # `delivery_items`/`delivery_orders` legacy desde el canal).
+            # operation_id UUIDv7 lo genera el bridge; repetir «acepto» es
+            # inocuo (el dominio trata la aceptación repetida como no-op).
+            result = self.erp.responder_ajuste_peso(msg.from_number, accepted)
+            if not result:
                 return False
-            result = svc.respond_latest_for_phone(msg.from_number, accepted=accepted)
-            if not result.get("ok"):
-                await send_text(msg.from_number, "No encontré ajustes pendientes para este número.")
-                return True
-            if accepted:
+            if result.get("resultado") == "PENDING_STAFF_APPROVAL":
+                await send_text(msg.from_number, f"👍 Recibimos tu aceptación del ajuste de tu pedido *{result['folio']}*.\nPor el monto, la sucursal lo confirmará y te avisaremos.")
+            elif accepted:
                 await send_text(msg.from_number, f"✅ Ajuste aceptado para tu pedido *{result['folio']}*.\nTotal actualizado: *${to_decimal(result['total']):.2f}*.")
             else:
                 await send_text(msg.from_number, f"❌ Ajuste rechazado para tu pedido *{result['folio']}*.\nMantendremos el pedido con la cantidad original.")

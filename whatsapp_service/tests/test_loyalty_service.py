@@ -7,6 +7,7 @@ import pytest
 
 from whatsapp_service.application.loyalty_service import LoyaltyService
 from whatsapp_service.domain.whatsapp.erp_ports import LoyaltySummaryRef
+from _wa_test_runtime import wire
 
 
 class _FakeLoyalty:
@@ -32,7 +33,7 @@ class TestGetSummary:
     def test_delegates_to_loyalty_client_with_customer_external_id(self):
         summary = LoyaltySummaryRef(customer_id="cliente-1", enrolled=True, points=100, tier="Plata", visits=5)
         loyalty = _FakeLoyalty(summary)
-        service = LoyaltyService(_FakeRoot(loyalty))
+        service = wire(LoyaltyService, _FakeRoot(loyalty))
 
         result = _run(service.get_summary(customer_external_id="cliente-1"))
 

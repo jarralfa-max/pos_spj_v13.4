@@ -74,14 +74,23 @@ class ReplicationTransport(Protocol):
 
 
 class TransportUnavailable(Exception):
-    """El transporte no pudo entregar el lote (red, servidor caído)."""
+    """El transporte no pudo entregar el lote (red, servidor caído, credencial
+    rechazada). El lote vuelve a reintento SIN contar el intento: una caída larga
+    no debe matar la cola (SDLC-SYNC-005)."""
 
 
 class MissingReplicationTransport:
-    """Mientras no haya servidor central configurado: todo queda en cola local."""
+    """Mientras no haya servidor central configurado: todo queda en cola local.
+    El motor no toma sobres con él (`configured = False`): no consume intentos."""
+
+    configured = False
+
+    def __init__(self, reason: str = "Servidor central de sincronización no configurado"
+                 ) -> None:
+        self.reason = reason
 
     def push(self, *, station_id, branch_id, envelopes):
-        raise TransportUnavailable("Servidor central de sincronización no configurado")
+        raise TransportUnavailable(self.reason)
 
 
 @dataclass(frozen=True)
@@ -191,6 +200,16 @@ class ReplicationOutboxService:
                 conteo = uow.replication.counts(station_id)
                 return ReplicationCycleResult("OFFLINE", preparados, recuperados, 0, 0, 0,
                                               conteo["CONFLICT"], conteo["DEAD"])
+            if not getattr(self._transport, "configured", True):
+                # Sin servidor configurado no se toma nada: tomar suma un intento
+                # y tras MAX_ATTEMPTS mataría sobres que nunca salieron (SDLC-SYNC-005).
+                conteo = uow.replication.counts(station_id)
+                motivo = getattr(self._transport, "reason", "") or "sin servidor central"
+                uow.replication.finish_cycle(
+                    station_id=station_id, status="CONFLICT" if conteo["CONFLICT"] else "ERROR",
+                    now=instante, error=f"TRANSPORT_NOT_CONFIGURED: {motivo}"[:500])
+                return ReplicationCycleResult("NOT_CONFIGURED", preparados, recuperados, 0, 0,
+                                              0, conteo["CONFLICT"], conteo["DEAD"])
             tomados = uow.replication.claim_ready(station_id=station_id, now=instante,
                                                   limit=self._batch_size)
             if not tomados:
@@ -202,6 +221,7 @@ class ReplicationOutboxService:
         sobres = [ReplicationEnvelope.from_json(fila["envelope_json"]) for fila in tomados]
         acuses: dict[str, ReplicationAck] = {}
         error_transporte = ""
+        sin_entrega = False
         try:
             for acuse in self._transport.push(station_id=station_id,
                                               branch_id=estacion["branch_id"],
@@ -209,12 +229,14 @@ class ReplicationOutboxService:
                 acuses[acuse.event_id] = acuse
         except Exception as exc:   # la red nunca tumba al POS: todo vuelve a la cola
             error_transporte = f"TRANSPORT_UNAVAILABLE: {exc}"[:500]
+            sin_entrega = isinstance(exc, TransportUnavailable)
             logger.info("replicación: transporte no disponible (%s)", exc)
         return self._apply(connection, station_id, tomados, acuses, error_transporte,
-                           momento, preparados, recuperados)
+                           momento, preparados, recuperados, sin_entrega=sin_entrega)
 
     def _apply(self, connection, station_id, tomados, acuses, error_transporte, momento,
-               preparados, recuperados) -> ReplicationCycleResult:
+               preparados, recuperados, *, sin_entrega: bool = False
+               ) -> ReplicationCycleResult:
         instante = _iso(momento)
         sincronizados = reintentos = conflictos = muertos = 0
         with ReplicationUnitOfWork(connection) as uow:
@@ -234,6 +256,15 @@ class ReplicationOutboxService:
                     repo.mark_dead(envelope_id=fila["id"],
                                    error=f"{acuse.error_code}: {acuse.message}")
                     muertos += 1
+                elif sin_entrega:
+                    # El transporte dijo que no pudo entregar el lote: no cuenta como
+                    # intento (SDLC-SYNC-005). La espera usa los intentos reales.
+                    previos = fila["attempt_count"] - 1
+                    espera = self._retry.delay(previos, self._rng)
+                    repo.release_undelivered(envelope_id=fila["id"],
+                                             next_attempt_at=_iso(momento + espera),
+                                             error=error_transporte)
+                    reintentos += 1
                 else:
                     motivo = (f"{acuse.error_code}: {acuse.message}" if acuse is not None
                               else error_transporte or "NO_ACK")

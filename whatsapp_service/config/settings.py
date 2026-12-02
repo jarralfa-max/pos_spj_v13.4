@@ -148,6 +148,13 @@ def get_erp_api_key() -> str:
     (credencial `wa_erp_api_key`); `ERP_API_KEY` del entorno como respaldo."""
     return _secret_store.get("erp_api_key", os.getenv("ERP_API_KEY", "") or "")
 
+
+def get_erp_api_key_id() -> str:
+    """SDLC-WA-009: `kid` de la llave con que el canal firma sus llamadas al ERP
+    (dato de configuración `erp_api_key_id` de la instancia WHATSAPP; `ERP_API_KEY_ID`
+    del entorno como respaldo). El secreto es `get_erp_api_key()`."""
+    return _secret_store.get("erp_api_key_id", os.getenv("ERP_API_KEY_ID", "") or "")
+
 # ── Rate limiting ─────────────────────────────────────────────────────────────
 MAX_MESSAGES_PER_MINUTE = int(os.getenv("MAX_MESSAGES_PER_MINUTE", "15"))
 MAX_FAILED_INTENTS = int(os.getenv("MAX_FAILED_INTENTS", "3"))

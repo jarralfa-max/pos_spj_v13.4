@@ -23,6 +23,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from _wa_test_runtime import fake_runtime, wire
+
 from backend.infrastructure.db.schema.whatsapp_schema import create_whatsapp_schema
 from backend.shared.ids import new_uuid
 from whatsapp_service.application.outbound_message_service import OutboundMessageService
@@ -31,6 +33,7 @@ from whatsapp_service.infrastructure.persistence.sqlite_outbox_repository import
     SqliteWhatsAppOutboxRepository,
 )
 from whatsapp_service.infrastructure.webhooks.outbound_dispatcher import OutboundDispatcher
+from whatsapp_service.middleware.rate_limiter import RateLimiter
 from whatsapp_service.state.conversation import ConversationStore
 from whatsapp_service.webhook import whatsapp as wa_webhook
 
@@ -54,7 +57,7 @@ class _Root:
     def __init__(self, conn, gateway=None):
         self.outbox = SqliteWhatsAppOutboxRepository(conn)
         self.provider_gateway = gateway or _Gateway()
-        self.outbound_dispatcher = OutboundDispatcher(self)
+        self.outbound_dispatcher = wire(OutboundDispatcher, self)
 
 
 @pytest.fixture()
@@ -73,11 +76,11 @@ def test_channel_workers_drain_the_outbox_while_running(db_path):
 
     conn = sqlite3.connect(db_path)
     root = _Root(conn)
-    message = OutboundMessageService(root).enqueue_text(
+    message = wire(OutboundMessageService, root).enqueue_text(
         destination_phone="+525512345678", body="Hola")
 
     async def scenario():
-        workers = ChannelWorkers(root, interval_seconds=0.01)
+        workers = ChannelWorkers(dispatcher=root.outbound_dispatcher, interval_seconds=0.01)
         workers.start()
         assert workers.running
         for _ in range(200):
@@ -93,12 +96,17 @@ def test_channel_workers_drain_the_outbox_while_running(db_path):
 
 
 def test_lifespan_starts_and_stops_the_channel_workers():
-    """`main.lifespan` arranca los trabajadores y los detiene antes de cerrar la
-    conexión del ERP (los `callback` del `ExitStack` corren al final)."""
-    tree = ast.parse((_SERVICE_ROOT / "main.py").read_text(encoding="utf-8"))
+    """`lifecycle.lifespan` arranca los trabajadores y los detiene antes de cerrar
+    la conexión del ERP (los `callback` del `ExitStack` corren al final). Desde
+    SDLC-WA-016 los construye `build_channel_runtime`."""
+    tree = ast.parse((_SERVICE_ROOT / "bootstrap" / "lifecycle.py").read_text(encoding="utf-8"))
     lifespan = next(n for n in ast.walk(tree)
                     if isinstance(n, ast.AsyncFunctionDef) and n.name == "lifespan")
-    source = ast.unparse(lifespan)
+    runtime_tree = ast.parse(
+        (_SERVICE_ROOT / "bootstrap" / "channel_runtime.py").read_text(encoding="utf-8"))
+    builder = next(n for n in ast.walk(runtime_tree)
+                   if isinstance(n, ast.FunctionDef) and n.name == "build_channel_runtime")
+    source = ast.unparse(lifespan) + "\n" + ast.unparse(builder)
     assert "ChannelWorkers(" in source
     assert ".start()" in source
     finally_blocks = [n for n in ast.walk(lifespan) if isinstance(n, ast.Try) and n.finalbody]
@@ -109,7 +117,7 @@ def test_outbox_claim_is_exclusive_between_processes(db_path):
     a = sqlite3.connect(db_path)
     b = sqlite3.connect(db_path)
     root_a, root_b = _Root(a), _Root(b)
-    OutboundMessageService(root_a).enqueue_text(destination_phone="+525512345678", body="Hola")
+    wire(OutboundMessageService, root_a).enqueue_text(destination_phone="+525512345678", body="Hola")
 
     first = root_a.outbox.claim_due(limit=10)
     second = root_b.outbox.claim_due(limit=10)
@@ -169,20 +177,24 @@ def webhook(monkeypatch, tmp_path):
     monkeypatch.setattr("whatsapp_service.config.settings.get_app_secret", lambda: "")
     monkeypatch.setattr("whatsapp_service.config.settings.allow_unsigned_webhooks", lambda: True)
     store = ConversationStore(str(tmp_path / "conversaciones.sqlite"))
-    monkeypatch.setattr(wa_webhook, "_conversation_store", store)
-    monkeypatch.setattr(wa_webhook, "_number_router", _NumberRouter())
-    monkeypatch.setattr(wa_webhook, "_rate_limiter", type(wa_webhook._rate_limiter)())
     app = FastAPI()
     app.include_router(wa_webhook.router)
     client = TestClient(app)
     client.store = store
+
+    def use_router(message_router):
+        app.state.runtime = fake_runtime(
+            message_router=message_router, number_router=_NumberRouter(), store=store,
+            rate_limiter=RateLimiter())
+
+    client.use_router = use_router
     yield client
     store.db.close()
 
 
 def test_failed_processing_is_not_acknowledged_and_meta_redelivery_is_processed(webhook, monkeypatch):
     failing = _Router(fail_ids={"wamid-1"})
-    monkeypatch.setattr(wa_webhook, "_message_router", failing)
+    webhook.use_router(failing)
 
     resp = webhook.post("/webhook", json=_payload("wamid-1"))
 
@@ -190,7 +202,7 @@ def test_failed_processing_is_not_acknowledged_and_meta_redelivery_is_processed(
     assert not webhook.store.is_duplicate("wamid-1")
 
     healthy = _Router()
-    monkeypatch.setattr(wa_webhook, "_message_router", healthy)
+    webhook.use_router(healthy)
     resp = webhook.post("/webhook", json=_payload("wamid-1"))
 
     assert resp.status_code == 200
@@ -200,7 +212,7 @@ def test_failed_processing_is_not_acknowledged_and_meta_redelivery_is_processed(
 
 def test_every_message_of_a_batch_is_processed_and_duplicates_are_skipped(webhook, monkeypatch):
     router = _Router()
-    monkeypatch.setattr(wa_webhook, "_message_router", router)
+    webhook.use_router(router)
 
     assert webhook.post("/webhook", json=_payload("wamid-a", "wamid-b")).status_code == 200
     assert router.calls == ["wamid-a", "wamid-b"]
@@ -210,7 +222,7 @@ def test_every_message_of_a_batch_is_processed_and_duplicates_are_skipped(webhoo
 
 
 def test_one_failure_in_a_batch_only_releases_that_message(webhook, monkeypatch):
-    monkeypatch.setattr(wa_webhook, "_message_router", _Router(fail_ids={"wamid-y"}))
+    webhook.use_router(_Router(fail_ids={"wamid-y"}))
 
     assert webhook.post("/webhook", json=_payload("wamid-x", "wamid-y")).status_code == 500
     assert webhook.store.is_duplicate("wamid-x")

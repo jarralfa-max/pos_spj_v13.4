@@ -10,6 +10,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from _wa_test_runtime import fake_runtime, wire
+
 from whatsapp_service.application.diagnostics_service import DiagnosticsService
 from backend.infrastructure.db.schema.whatsapp_schema import create_whatsapp_schema
 from whatsapp_service.middleware import service_auth
@@ -30,7 +32,8 @@ class _FakeRegistry:
 class _FakeRoot:
     def __init__(self, conn):
         self.registry = _FakeRegistry(conn)
-        self.diagnostics_service = DiagnosticsService(self)
+        self.connection = conn  # SDLC-WA-016: DiagnosticsService recibe la conexión
+        self.diagnostics_service = wire(DiagnosticsService, self)
 
 
 @pytest.fixture(autouse=True)
@@ -56,7 +59,7 @@ def client(monkeypatch):
 
     app = FastAPI()
     app.include_router(diagnostics_router)
-    app.state.composition_root = _FakeRoot(connection)
+    app.state.runtime = fake_runtime(composition_root=_FakeRoot(connection))
 
     with TestClient(app) as test_client:
         yield test_client

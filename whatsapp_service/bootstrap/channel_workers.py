@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from contextlib import nullcontext
 from typing import Optional
 
 logger = logging.getLogger("wa.workers")
@@ -24,9 +25,18 @@ OUTBOX_BATCH_SIZE = 10
 
 
 class ChannelWorkers:
-    def __init__(self, root, *, interval_seconds=OUTBOX_POLL_SECONDS,
+    """Recibe sus dependencias explícitas (SDLC-WA-016), no el CompositionRoot.
+
+    `inbox_worker` se guarda para diagnóstico pero no se arranca (ver arriba).
+    `sender` es el `SenderScope` del runtime: cada pasada lo fija para que los
+    envíos salgan por el registro de números de ESTA app (D2 b)."""
+
+    def __init__(self, *, dispatcher, inbox_worker=None, sender=None,
+                 interval_seconds=OUTBOX_POLL_SECONDS,
                  batch_size: int = OUTBOX_BATCH_SIZE) -> None:
-        self._root = root
+        self._dispatcher = dispatcher
+        self.inbox_worker = inbox_worker
+        self._sender = sender
         self._interval = interval_seconds
         self._batch_size = batch_size
         self._task: Optional[asyncio.Task] = None
@@ -55,8 +65,10 @@ class ChannelWorkers:
 
     async def run_cycle(self) -> int:
         """Una pasada. Un error no detiene el ciclo: se registra y se reintenta."""
+        scope = self._sender.bound() if self._sender is not None else nullcontext()
         try:
-            return await self._root.outbound_dispatcher.run_once(limit=self._batch_size)
+            with scope:
+                return await self._dispatcher.run_once(limit=self._batch_size)
         except Exception as exc:  # noqa: BLE001 - el ciclo debe sobrevivir
             logger.error("Despachador de salida: la pasada falló: %s", exc, exc_info=True)
             return 0

@@ -88,13 +88,26 @@ class ActorAuthorizer(Protocol):
     def allows(self, envelope: ReplicationEnvelope, station: Mapping[str, Any]) -> bool: ...
 
 
-class StationScopedAuthorizer:
-    """Mientras el catálogo central no esté replicado (Slice 7): el sobre ya lo
-    autorizó la estación al ejecutar el caso de uso; aquí rige el alcance de la
-    estación (verificado aparte)."""
+class StationCapabilityAuthorizer:
+    """SDLC-SEC-003 (decisión 2026-12-01): la estación sólo envía hechos de las
+    capacidades de su tipo (o las guardadas). Sin capacidad, se niega.
+
+    La validación del PERMISO DEL USUARIO en el central necesita los usuarios y
+    permisos replicados (Slice 7, que no existe): hoy el permiso lo validó la
+    estación al ejecutar el caso de uso."""
 
     def allows(self, envelope, station) -> bool:
-        return True
+        from backend.domain.sync.station_capabilities import allows_fact, capabilities_for
+
+        capacidades = capabilities_for(station.get("workstation_type"),
+                                       station.get("capabilities"))
+        # Fase C (2026-12-01): un hecho de otra área sólo pasa como consecuencia de
+        # una operación permitida y con el identificador de esa operación.
+        return allows_fact(capacidades, envelope.aggregate_type, envelope.payload)
+
+
+#: Nombre anterior (se conserva para quien lo importe).
+StationScopedAuthorizer = StationCapabilityAuthorizer
 
 
 @dataclass(frozen=True)
@@ -109,7 +122,7 @@ class CentralIngestionService:
     def __init__(self, repository: CentralInboxRepository, *,
                  authorizer: ActorAuthorizer | None = None) -> None:
         self._repo = repository
-        self._authorizer = authorizer or StationScopedAuthorizer()
+        self._authorizer = authorizer or StationCapabilityAuthorizer()
 
     # ── autenticación ───────────────────────────────────────────────────
     def authenticate(self, station_id: str | None, secret: str | None) -> Mapping[str, Any]:
@@ -154,8 +167,7 @@ class CentralIngestionService:
             return self._ack(sobre.event_id, "REJECTED", "BRANCH_SCOPE",
                              "La estación no puede escribir en otra sucursal")
         if not self._authorizer.allows(sobre, station):
-            return self._ack(sobre.event_id, "REJECTED", "ACTOR_NOT_AUTHORIZED",
-                             "El usuario no tiene permiso para esta operación")
+            return self._quarantine(sobre, station, instante)
         try:
             with self._repo.savepoint():
                 return self._record(sobre, estacion_id, instante)
@@ -192,6 +204,48 @@ class CentralIngestionService:
         repo.advance_head(sobre, station_id=estacion_id, now=instante)
         return self._ack(sobre.event_id, "ACCEPTED")
 
+    def _quarantine(self, sobre: ReplicationEnvelope, station, instante) -> ReplicationAck:
+        """SDLC-SEC-003: un hecho que la estación no puede enviar NO se borra: queda
+        guardado como conflicto `CAPABILITY_NOT_ALLOWED` (cuarentena) y aparece en
+        la bandeja de conflictos del administrador."""
+        from backend.domain.sync.station_capabilities import (
+            allows_context, capabilities_for, origin_of,
+        )
+
+        estacion_id = str(station["id"])
+        capacidades = capabilities_for(station.get("workstation_type"),
+                                       station.get("capabilities"))
+        origen = origin_of(sobre.aggregate_type, sobre.payload)
+        detalle = {"station_id": estacion_id,
+                   "workstation_type": station.get("workstation_type"),
+                   "capabilities": list(station.get("capabilities") or ()),
+                   "aggregate_type": sobre.aggregate_type, "event_type": sobre.event_type,
+                   # Por qué: el área no es de la estación, o es una consecuencia sin
+                   # la operación de origen (o con una que la estación no tiene).
+                   "reason": ("CONSEQUENCE_WITHOUT_ALLOWED_ORIGIN"
+                              if allows_context(capacidades, sobre.aggregate_type)
+                              else "CONTEXT_NOT_ALLOWED"),
+                   "origin": ({"context": origen[0], "document_id": origen[1]}
+                              if origen else None)}
+        try:
+            with self._repo.savepoint():
+                if self._repo.fact_hash(sobre.event_id) is None and \
+                        self._repo.event_for_sequence(estacion_id, sobre.sequence_no) is None:
+                    self._repo.insert_fact(sobre, station_id=estacion_id, status="CONFLICT",
+                                           error_code="CAPABILITY_NOT_ALLOWED", now=instante)
+                    self._repo.add_conflict(event_id=sobre.event_id,
+                                            kind="CAPABILITY_NOT_ALLOWED", details=detalle,
+                                            now=instante)
+        except Exception as exc:
+            logger.exception("ingesta: no se pudo poner en cuarentena %s", sobre.event_id)
+            return self._ack(sobre.event_id, "RETRY", "STORAGE_ERROR", str(exc)[:200])
+        logger.warning("ingesta: %s en cuarentena: la estación %s (%s) no puede enviar %s",
+                       sobre.event_id, estacion_id, station.get("workstation_type"),
+                       sobre.aggregate_type)
+        return self._ack(sobre.event_id, "CONFLICT", "CAPABILITY_NOT_ALLOWED",
+                         "La estación no tiene la capacidad para este tipo de hecho; "
+                         "quedó en cuarentena para el administrador", conflict=detalle)
+
     def _already_known(self, sobre, huella, estacion_id, instante) -> ReplicationAck:
         if huella == sobre.content_hash:
             estado, codigo = self._repo.fact_status(sobre.event_id)
@@ -222,6 +276,6 @@ class CentralIngestionService:
 
 __all__ = [
     "ActorAuthorizer", "CentralInboxRepository", "CentralIngestionService", "IngestionResult",
-    "MAX_BATCH", "StationAuthenticationError", "StationNotAllowedError",
-    "StationScopedAuthorizer",
+    "MAX_BATCH", "StationAuthenticationError", "StationCapabilityAuthorizer",
+    "StationNotAllowedError", "StationScopedAuthorizer",
 ]

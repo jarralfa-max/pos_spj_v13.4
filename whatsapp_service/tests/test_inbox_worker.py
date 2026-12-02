@@ -11,6 +11,7 @@ from whatsapp_service.bootstrap.composition_root import WhatsAppCompositionRoot
 from whatsapp_service.domain.whatsapp.entities.inbox_job import InboundMessageJob
 from whatsapp_service.domain.whatsapp.enums import InboxStatus
 from whatsapp_service.infrastructure.webhooks.inbox_worker import MAX_ATTEMPTS, InboxWorker
+from _wa_test_runtime import wire
 
 
 @pytest.fixture()
@@ -31,13 +32,13 @@ def _seed_job(root, **overrides) -> InboundMessageJob:
 class TestInboxWorkerDefaultHandler:
     def test_run_once_completes_pending_jobs_with_noop_handler(self, root):
         job = _seed_job(root)
-        worker = InboxWorker(root)
+        worker = wire(InboxWorker, root)
         claimed = asyncio.run(worker.run_once())
         assert claimed == 1
         assert root.inbox.get_by_id(job.id).status == InboxStatus.COMPLETED
 
     def test_run_once_returns_zero_when_queue_empty(self, root):
-        worker = InboxWorker(root)
+        worker = wire(InboxWorker, root)
         assert asyncio.run(worker.run_once()) == 0
 
 
@@ -49,7 +50,7 @@ class TestInboxWorkerCustomHandler:
         async def handler(j):
             calls.append(j.id)
 
-        worker = InboxWorker(root, handler=handler)
+        worker = wire(InboxWorker, root, handler=handler)
         asyncio.run(worker.run_once())
         assert calls == [job.id]
         assert root.inbox.get_by_id(job.id).status == InboxStatus.COMPLETED
@@ -60,7 +61,7 @@ class TestInboxWorkerCustomHandler:
         async def handler(j):
             raise RuntimeError("boom")
 
-        worker = InboxWorker(root, handler=handler)
+        worker = wire(InboxWorker, root, handler=handler)
         asyncio.run(worker.run_once())
         fetched = root.inbox.get_by_id(job.id)
         assert fetched.status == InboxStatus.RETRY
@@ -72,7 +73,7 @@ class TestInboxWorkerCustomHandler:
         async def handler(j):
             raise RuntimeError("boom")
 
-        worker = InboxWorker(root, handler=handler)
+        worker = wire(InboxWorker, root, handler=handler)
         for _ in range(MAX_ATTEMPTS):
             asyncio.run(worker.run_once())
             fetched = root.inbox.get_by_id(job.id)
@@ -86,6 +87,6 @@ class TestInboxWorkerCustomHandler:
     def test_run_once_respects_limit(self, root):
         for i in range(5):
             _seed_job(root, message_id=f"msg-{i}")
-        worker = InboxWorker(root)
+        worker = wire(InboxWorker, root)
         claimed = asyncio.run(worker.run_once(limit=2))
         assert claimed == 2

@@ -107,6 +107,9 @@ class ApplicationContext:
     #: enterprise Fase 2): en una planta sin POS no hay punto de venta. `None` =
     #: sitio no gobernado (base sin estructura organizacional): no restringe.
     site_capabilities: frozenset[str] | None = None
+    #: Sesión sin sucursal de un perfil transversal (SDLC-ARQ-SCOPE-001): sólo
+    #: los módulos transversales; nunca Caja ni Punto de Venta.
+    branchless: bool = False
     locale: str = DEFAULT_LOCALE
     timezone: str = DEFAULT_TIMEZONE
     currency: str = DEFAULT_CURRENCY
@@ -117,6 +120,11 @@ class ApplicationContext:
         return any(role.lower() in _ADMIN_ROLES for role in self.roles)
 
     def site_allows_module(self, module_id: str) -> bool:
+        if self.branchless:
+            from backend.domain.organization.branchless_session import (
+                module_allowed_without_branch,
+            )
+            return module_allowed_without_branch(module_id, is_admin=self.is_admin())
         return module_allowed(module_id, self.site_capabilities)
 
     def site_blocks_permission(self, normalized_code: str) -> bool:

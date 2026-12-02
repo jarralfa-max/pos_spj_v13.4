@@ -32,7 +32,10 @@ class SaleLifecyclePolicy:
         (SaleStatus.ACTIVE, SaleStatus.CHECKOUT_PENDING),
         (SaleStatus.CHECKOUT_PENDING, SaleStatus.PAYMENT_PENDING),
         (SaleStatus.CHECKOUT_PENDING, SaleStatus.COMPLETED),
-        (SaleStatus.PAYMENT_PENDING, SaleStatus.COMPLETED),
+        # SDLC-PAY-008: esperando un pago electrónico, la ÚNICA salida es
+        # volver a cobro al resolverlo (aprobado → se registra y se completa
+        # desde cobro). Antes también se podía completar, cancelar o regresar
+        # al carrito sin saber si el proveedor aprobó.
         (SaleStatus.PAYMENT_PENDING, SaleStatus.CHECKOUT_PENDING),
         (SaleStatus.DRAFT, SaleStatus.CANCELLED),
         (SaleStatus.ACTIVE, SaleStatus.CANCELLED),
@@ -40,8 +43,6 @@ class SaleLifecyclePolicy:
         (SaleStatus.CHECKOUT_PENDING, SaleStatus.CANCELLED),
         # Auditoría V03: cerrar el cobro sin pagos regresa la venta al carrito.
         (SaleStatus.CHECKOUT_PENDING, SaleStatus.ACTIVE),
-        (SaleStatus.PAYMENT_PENDING, SaleStatus.ACTIVE),
-        (SaleStatus.PAYMENT_PENDING, SaleStatus.CANCELLED),
         (SaleStatus.COMPLETED, SaleStatus.RETURNED_PARTIALLY),
         (SaleStatus.COMPLETED, SaleStatus.RETURNED_FULLY),
         (SaleStatus.RETURNED_PARTIALLY, SaleStatus.RETURNED_FULLY),

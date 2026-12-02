@@ -47,27 +47,20 @@ from whatsapp_service.erp.gateways.delivery_gateway import DeliveryGateway as De
 
 logger = logging.getLogger("wa.erp")
 
+#: Identidad de servicio con que el canal firma sus llamadas al ERP (SDLC-WA-009).
+WHATSAPP_CHANNEL_SERVICE = "whatsapp-channel"
+
 
 def _new_customer_id() -> str:
     """UUIDv7 for a `clientes.id` row created from this dev-only fallback
-    (CRM-25). Prefers the ERP's own canonical generator
-    (`backend.shared.ids.new_uuid`, REGLA CERO — the only entity-id
-    generator every writer of this shared table must use) via the same
-    ERP-path sys.path trick `erp/events.py` already uses; falls back to a
-    plain `uuid4` only if the ERP package truly isn't importable (e.g. this
-    microservice deployed without a co-located ERP checkout)."""
-    try:
-        import sys
-        erp_path = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-        erp_module = os.path.join(erp_path, "pos_spj_v13.4")
-        if os.path.exists(erp_module) and erp_module not in sys.path:
-            sys.path.insert(0, erp_module)
-        from backend.shared.ids import new_uuid
-        return new_uuid()
-    except ImportError:
-        import uuid as _uuid
-        logger.warning("ERP backend.shared.ids not importable — using uuid4 fallback")
-        return str(_uuid.uuid4())
+    (CRM-25), from the ERP's canonical generator (`backend.shared.ids.new_uuid`,
+    REGLA CERO — the only entity-id generator every writer of this shared table
+    must use)."""
+    # SDLC-WA-007: sin respaldo `uuid4` ni manipulación de `sys.path`; el
+    # paquete del ERP ya es dependencia del canal (este módulo importa
+    # `backend.shared.phone`).
+    from backend.shared.ids import new_uuid
+    return new_uuid()
 
 
 class AmbiguousCustomerPhoneError(LookupError):
@@ -123,7 +116,7 @@ class OrderGateway(ABC):
 
 class QuoteGateway(ABC):
     @abstractmethod
-    def create(self, items: List[Dict], cliente_id: str,
+    def create_quote(self, items: List[Dict], cliente_id: str,
                sucursal_id: str, usuario: str = "whatsapp") -> Dict: ...
     @abstractmethod
     def convert_to_order(self, cotizacion_id: str,
@@ -195,11 +188,8 @@ class ERPBridge(CustomerGateway, OrderGateway, QuoteGateway,
         from the SQLite fallback path, itself blocked in production) —
         never blocks customer creation."""
         try:
-            import sys
-            erp_path = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-            erp_module = os.path.join(erp_path, "pos_spj_v13.4")
-            if os.path.exists(erp_module) and erp_module not in sys.path:
-                sys.path.insert(0, erp_module)
+            # SDLC-WA-016: sin tocar `sys.path` en ejecución; el paquete del ERP
+            # ya es dependencia importable del canal.
             from backend.application.customers.use_cases.legacy_customer_bridge_use_cases import (
                 ResolveLegacyCustomerUseCase,
             )
@@ -225,15 +215,27 @@ class ERPBridge(CustomerGateway, OrderGateway, QuoteGateway,
 
     @property
     def _client(self):
-        """Lazy httpx.Client with auth header."""
+        """Lazy httpx.Client. SDLC-WA-009: cada solicitud se firma (HMAC con
+        identidad de servicio, `kid`, timestamp, nonce y correlation_id); ya no
+        viaja una `X-API-Key` fija."""
         if self._http is None:
             import httpx
+            extra = {"transport": self._transport} if getattr(self, "_transport", None) else {}
             self._http = httpx.Client(
                 base_url=self._api_url,
-                headers={"X-API-Key": self._api_key},
                 timeout=10,
+                event_hooks={"request": [self._sign_request]},
+                **extra,
             )
         return self._http
+
+    def _sign_request(self, request) -> None:
+        from backend.shared.security.service_signature import signed_headers
+        from whatsapp_service.config import settings
+        request.headers.update(signed_headers(
+            method=request.method, path=request.url.raw_path.decode("ascii"),
+            body=request.content, service_id=WHATSAPP_CHANNEL_SERVICE,
+            key_id=settings.get_erp_api_key_id(), secret=self._api_key))
 
     def _api_get(self, path: str, **params) -> Any:
         resp = self._client.get(path, params=params)
@@ -324,7 +326,7 @@ class ERPBridge(CustomerGateway, OrderGateway, QuoteGateway,
                 clientes = data.get("clientes", [])
                 cliente = _single_exact_phone_match(phone, clientes)
                 if cliente is None:
-                    return None
+                    return self._find_linked_customer(phone)
                 cliente["credito_disponible"] = (
                     cliente.get("credit_limit", 0) - cliente.get("credit_balance", 0)
                 )
@@ -342,11 +344,30 @@ class ERPBridge(CustomerGateway, OrderGateway, QuoteGateway,
 
         cliente = _single_exact_phone_match(phone, [dict(r) for r in rows])
         if cliente is None:
-            return None
+            return self._find_linked_customer(phone)
         cliente["credito_disponible"] = (
             cliente.get("credit_limit", 0) - cliente.get("credit_balance", 0)
         )
         return cliente
+
+    def _find_linked_customer(self, phone: str) -> Optional[Dict]:
+        """SDLC-WA-034: el cliente registrado por WhatsApp vive en el maestro
+        `customers`, vinculado a su número en `whatsapp_identities` (sólo lectura)."""
+        digitos = "".join(c for c in str(phone or "") if c.isdigit())
+        if not digitos:
+            return None
+        try:
+            fila = self.db.execute(
+                "SELECT c.id, c.display_name FROM whatsapp_identities w"
+                " JOIN customers c ON c.id = w.customer_id"
+                " WHERE w.wa_id=? AND w.identity_status <> 'BLOCKED'", (digitos,)).fetchone()
+        except sqlite3.Error as exc:
+            logger.debug("Vínculo de identidad no disponible: %s", exc)
+            return None
+        if fila is None:
+            return None
+        return {"id": fila[0], "nombre": fila[1], "telefono": phone,
+                "credit_limit": 0, "credit_balance": 0, "credito_disponible": 0}
 
     def create_cliente_minimo(self, nombre: str, telefono: str) -> int:
         return self.customer_gateway.create_minimal(nombre, telefono)
@@ -378,6 +399,76 @@ class ERPBridge(CustomerGateway, OrderGateway, QuoteGateway,
         self.db.commit()
         self._bridge_customer_to_crm(cliente_id)
         return cliente_id
+
+    # ── Registro con aviso de privacidad (SDLC-WA-034) ───────────────────────
+
+    def get_aviso_privacidad(self) -> Optional[Dict]:
+        """Aviso simplificado vigente (versión, vigencia y texto con la razón
+        social y el enlace de la empresa). None si no hay contrato con el ERP o si
+        la empresa no lo tiene configurado: entonces no se registra a nadie."""
+        if not self._use_api:
+            return None
+        try:
+            return self._api_get("/api/v1/clientes/aviso-privacidad")
+        except Exception as exc:
+            logger.warning("Aviso de privacidad no disponible: %s", exc)
+            return None
+
+    def registrar_cliente_con_aviso(self, *, nombre: str, telefono: str, direccion: str,
+                                    aviso_version: str,
+                                    operation_id: str = "") -> Optional[Dict]:
+        """Alta en el ERP sólo con el aviso aceptado (`POST /api/v1/clientes/
+        registro`): Clientes crea al cliente, Privacidad guarda la versión en su
+        consentimiento `PRIVACY_NOTICE` y se vincula el número. Sin respaldo
+        SQLite: el canal no inserta clientes."""
+        if not self._use_api:
+            return None
+        from backend.shared.ids import new_uuid
+        return self._api_post("/api/v1/clientes/registro", {
+            "operation_id": operation_id or new_uuid(), "telefono": telefono,
+            "nombre": nombre, "direccion": direccion, "aviso_version": aviso_version,
+            "acepta_aviso": True})
+
+    # ── Promociones: baja/alta/estado (SDLC-WA-035) ───────────────────────────
+
+    def baja_promociones(self, telefono: str, origen: str = "palabra de baja",
+                         operation_id: str = "") -> Dict:
+        """Baja SÓLO de marketing por el caso de uso de Privacidad del ERP.
+        Sin contrato con el ERP lanza: la baja nunca se confirma sin registrarse."""
+        if not self._use_api:
+            raise RuntimeError("[baja_promociones] Sin contrato del ERP (ERP_API_URL).")
+        from backend.shared.ids import new_uuid
+        return self._api_post("/api/v1/clientes/promociones/baja", {
+            "operation_id": operation_id or new_uuid(), "telefono": telefono,
+            "origen": origen})
+
+    def alta_promociones(self, telefono: str, origen: str = "ALTA",
+                         operation_id: str = "") -> Dict:
+        if not self._use_api:
+            raise RuntimeError("[alta_promociones] Sin contrato del ERP (ERP_API_URL).")
+        from backend.shared.ids import new_uuid
+        return self._api_post("/api/v1/clientes/promociones/alta", {
+            "operation_id": operation_id or new_uuid(), "telefono": telefono,
+            "origen": origen})
+
+    def estado_promociones(self, telefono: str) -> Optional[Dict]:
+        """None sin contrato con el ERP: quien envía marketing lo toma como «no»."""
+        if not self._use_api:
+            return None
+        return self._api_get("/api/v1/clientes/promociones/estado", telefono=telefono)
+
+    def close(self) -> None:
+        """Cierra la conexión SQLite y el cliente HTTP si se abrieron."""
+        if self._conn is not None:
+            try:
+                self._conn.close()
+            finally:
+                self._conn = None
+        if self._http is not None:
+            try:
+                self._http.close()
+            finally:
+                self._http = None
 
     def get_crm_summary(self, cliente_id: str) -> Optional[Dict]:
         """CRM-21: loyalty tier/points + order-history summary from the
@@ -441,7 +532,8 @@ class ERPBridge(CustomerGateway, OrderGateway, QuoteGateway,
         return self.crear_pedido_wa(items, cliente_id, sucursal_id, tipo_entrega,
                                     direccion=kwargs.get("direccion",""),
                                     fecha_entrega=kwargs.get("fecha_entrega",""),
-                                    notas=kwargs.get("notas",""))
+                                    notas=kwargs.get("notas",""),
+                                    operation_id=kwargs.get("operation_id", ""))
 
     def update_status(self, pedido_id: str, estado: str, notas: str = "") -> bool:
         return self.actualizar_estado_pedido(pedido_id, estado, notas)
@@ -455,108 +547,72 @@ class ERPBridge(CustomerGateway, OrderGateway, QuoteGateway,
     def crear_pedido_wa(self, items: List[Dict], cliente_id: str,
                         sucursal_id: str, tipo_entrega: str,
                         direccion: str = "", fecha_entrega: str = "",
-                        notas: str = "") -> Dict:
+                        notas: str = "", operation_id: str = "") -> Dict:
         return self.order_gateway.create(
             items=items, cliente_id=cliente_id, sucursal_id=sucursal_id,
             tipo_entrega=tipo_entrega, direccion=direccion,
-            fecha_entrega=fecha_entrega, notas=notas,
+            fecha_entrega=fecha_entrega, notas=notas, operation_id=operation_id,
         )
 
     def _crear_pedido_wa_impl(self, items: List[Dict], cliente_id: str,
                               sucursal_id: str, tipo_entrega: str,
                               direccion: str = "", fecha_entrega: str = "",
-                              notas: str = "") -> Dict:
+                              notas: str = "", operation_id: str = "") -> Dict:
         """
-        Crea un pedido desde WhatsApp.
-        Usa el API Gateway cuando está disponible; cae a SQLite como fallback.
-        Además registra evento/notificación persistente para que el ERP desktop
-        se entere aunque corra en otro proceso.
+        Crea un pedido desde WhatsApp por el contrato del ERP (SDLC-WA-003):
+        `POST /api/v1/pedidos` → `customer_orders` por `CaptureOrderUseCase`.
+
+        Un solo camino: sin API configurada no hay respaldo SQLite (escribía
+        `ventas` con `lastrowid` como identidad). El canal no manda precio: lo
+        pone el ERP, y el total/id que se devuelven son los del dueño del dato.
         """
-        if self._use_api:
-            try:
-                api_items = [
-                    {
-                        "producto_id": it["producto_id"],
-                        "nombre":      it.get("nombre", ""),
-                        "cantidad":    to_decimal(it["cantidad"]),
-                        "precio_unitario": to_decimal(it["precio_unitario"]),
-                    }
-                    for it in items
-                ]
-                data = self._api_post("/api/v1/pedidos", {
-                    "cliente_id":    cliente_id,
-                    "items":         api_items,
-                    "tipo_entrega":  tipo_entrega,
-                    "direccion":     direccion,
-                    "fecha_entrega": fecha_entrega,
-                    "notas":         notas,
-                    "sucursal_id":   sucursal_id,
-                    "canal":         "whatsapp",
-                })
-                self._notify_pos_new_order(
-                    venta_id=data["venta_id"], folio=data["folio"], total=data["total"],
-                    cliente_id=cliente_id, sucursal_id=sucursal_id, tipo_entrega=tipo_entrega,
-                    direccion=direccion, items=api_items, fecha_entrega=fecha_entrega,
-                )
-                return {
-                    "venta_id": data["venta_id"],
-                    "folio":    data["folio"],
-                    "total":    data["total"],
-                }
-            except Exception as exc:
-                self._handle_api_write_failure("crear_pedido_wa", exc)
-
-        self._assert_sqlite_write_allowed("crear_pedido_wa")
-        # Fallback SQLite — usado cuando ERP_API_URL no está configurado.
-        # Endpoint REST disponible: POST /api/v1/pedidos
-        import uuid
-        folio = f"WA-{uuid.uuid4().hex[:8].upper()}"
-        total = sum(it["cantidad"] * it["precio_unitario"] for it in items)
-
-        workflow_type = "scheduled" if fecha_entrega else ("counter" if tipo_entrega == "sucursal" else "delivery")
-        try:
-            cursor = self.db.execute("""
-                INSERT INTO ventas (folio, cliente_id, total, estado,
-                                   sucursal_id, tipo_entrega, direccion_entrega,
-                                   fecha_entrega_programada, scheduled_at, workflow_type,
-                                   source_channel, notas, canal, fecha)
-                VALUES (?, ?, ?, 'pendiente_wa', ?, ?, ?, ?, ?, ?,
-                        'whatsapp', ?, 'whatsapp', datetime('now'))
-            """, (folio, cliente_id, total, sucursal_id, tipo_entrega,
-                  direccion, fecha_entrega, fecha_entrega, workflow_type, notas))
-        except Exception:
-            cursor = self.db.execute("""
-                INSERT INTO ventas (folio, cliente_id, total, estado,
-                                   sucursal_id, tipo_entrega, direccion_entrega,
-                                   fecha_entrega_programada, notas, canal, fecha)
-                VALUES (?, ?, ?, 'pendiente_wa', ?, ?, ?, ?, ?, 'whatsapp',
-                        datetime('now'))
-            """, (folio, cliente_id, total, sucursal_id, tipo_entrega,
-                  direccion, fecha_entrega, notas))
-        venta_id = cursor.lastrowid
-
-        for it in items:
-            self.db.execute("""
-                INSERT INTO detalles_venta (venta_id, producto_id, nombre,
-                    cantidad, precio_unitario, subtotal)
-                VALUES (?, ?, ?, ?, ?, ?)
-            """, (venta_id, it["producto_id"], it["nombre"],
-                  it["cantidad"], it["precio_unitario"],
-                  it["cantidad"] * it["precio_unitario"]))
-
-        self.db.commit()
-        if fecha_entrega:
-            # SDLC-WA-005: `core.services.scheduled_demand_service` se eliminó y
-            # el ERP no tiene sustituto; antes fallaba en silencio en cada pedido.
-            logger.warning(
-                "Pedido programado %s no registrado como demanda para el pronóstico: "
-                "el ERP no tiene servicio de demanda programada.", folio)
+        if not self._use_api:
+            raise RuntimeError(
+                "[crear_pedido_wa] Sin contrato del ERP: configure ERP_API_URL y la "
+                "llave de servicio del canal (SDLC-WA-003/009).")
+        from backend.shared.ids import new_uuid
+        api_items = [{"producto_id": it["producto_id"], "nombre": it.get("nombre", ""),
+                      "cantidad": to_decimal(it["cantidad"])} for it in items]
+        data = self._api_post("/api/v1/pedidos", {
+            "operation_id":  operation_id or new_uuid(),
+            "cliente_id":    cliente_id,
+            "items":         api_items,
+            "tipo_entrega":  tipo_entrega,
+            "direccion":     direccion,
+            "fecha_entrega": fecha_entrega,
+            "notas":         notas,
+            "sucursal_id":   sucursal_id,
+            "canal":         "whatsapp",
+        })
+        pedido_id = str(data["pedido_id"])
+        total = to_decimal(data["total"])
+        lineas = data.get("items") or api_items
         self._notify_pos_new_order(
-            venta_id=venta_id, folio=folio, total=total,
-            cliente_id=cliente_id, sucursal_id=sucursal_id,
-            tipo_entrega=tipo_entrega, direccion=direccion, items=items, fecha_entrega=fecha_entrega,
+            venta_id=pedido_id, folio=data["folio"], total=total,
+            cliente_id=cliente_id, sucursal_id=sucursal_id, tipo_entrega=tipo_entrega,
+            direccion=direccion, items=lineas, fecha_entrega=fecha_entrega,
         )
-        return {"venta_id": venta_id, "folio": folio, "total": total}
+        return {"venta_id": pedido_id, "folio": str(data["folio"]), "total": total,
+                "items": lineas}
+
+    def responder_ajuste_peso(self, telefono: str, acepta: bool,
+                              operation_id: str = "") -> Optional[Dict]:
+        """SDLC-WA-029: la respuesta del cliente a un ajuste de peso es un comando
+        a Orders (`POST /api/v1/pedidos/ajuste-peso/respuesta`). None si el ERP no
+        tiene ajuste pendiente para ese teléfono; nunca se escribe `delivery_*`."""
+        if not self._use_api:
+            raise RuntimeError(
+                "[responder_ajuste_peso] Sin contrato del ERP: configure ERP_API_URL y la "
+                "llave de servicio del canal (SDLC-WA-003/009).")
+        from backend.shared.ids import new_uuid
+        try:
+            return self._api_post("/api/v1/pedidos/ajuste-peso/respuesta", {
+                "operation_id": operation_id or new_uuid(), "telefono": telefono,
+                "acepta": bool(acepta)})
+        except Exception as exc:
+            if getattr(getattr(exc, "response", None), "status_code", None) == 404:
+                return None
+            raise
 
     def _notify_pos_new_order(self, *, venta_id: str, folio: str, total: Decimal,
                               cliente_id: str, sucursal_id: str, tipo_entrega: str,
@@ -666,9 +722,9 @@ class ERPBridge(CustomerGateway, OrderGateway, QuoteGateway,
 
     # ── Cotizaciones ──────────────────────────────────────────────────────────
 
-    # QuoteGateway impl
-    def create(self, items: List[Dict], cliente_id: str,  # type: ignore[override]
-               sucursal_id: str, usuario: str = "whatsapp") -> Dict:
+    # QuoteGateway impl (SDLC-WA-003: antes `create`, que pisaba al de pedidos)
+    def create_quote(self, items: List[Dict], cliente_id: str,
+                     sucursal_id: str, usuario: str = "whatsapp") -> Dict:
         return self.crear_cotizacion_wa(items, cliente_id, sucursal_id, usuario)
 
     def convert_to_order(self, cotizacion_id: str,
@@ -682,56 +738,30 @@ class ERPBridge(CustomerGateway, OrderGateway, QuoteGateway,
         )
 
     def _crear_cotizacion_wa_impl(self, items: List[Dict], cliente_id: str,
-                                  sucursal_id: str, usuario: str = "whatsapp") -> Dict:
-        if self._use_api:
-            try:
-                api_items = [
-                    {"producto_id": it["producto_id"],
-                     "nombre":      it.get("nombre", ""),
-                     "cantidad":    to_decimal(it["cantidad"]),
-                     "precio_unitario": to_decimal(it["precio_unitario"])}
-                    for it in items
-                ]
-                data = self._api_post("/api/v1/cotizaciones", {
-                    "cliente_id":  cliente_id,
-                    "items":       api_items,
-                    "sucursal_id": sucursal_id,
-                    "usuario":     usuario,
-                })
-                return {
-                    "cotizacion_id": data["cotizacion_id"],
-                    "folio":         data["folio"],
-                    "total":         data["total"],
-                }
-            except Exception as exc:
-                self._handle_api_write_failure("crear_cotizacion_wa", exc)
-
-        self._assert_sqlite_write_allowed("crear_cotizacion_wa")
-        # Fallback SQLite — usado cuando ERP_API_URL no está configurado.
-        # Endpoint REST disponible: POST /api/v1/cotizaciones
-        import uuid
-        folio = f"CWA-{uuid.uuid4().hex[:6].upper()}"
-        total = sum(it["cantidad"] * it["precio_unitario"] for it in items)
-
-        cursor = self.db.execute("""
-            INSERT INTO cotizaciones (folio, cliente_id, cliente_nombre, total,
-                                     estado, usuario, sucursal_id, fecha)
-            VALUES (?, ?, (SELECT nombre FROM clientes WHERE id=?),
-                    ?, 'pendiente', ?, ?, datetime('now'))
-        """, (folio, cliente_id, cliente_id, total, usuario, sucursal_id))
-        cot_id = cursor.lastrowid
-
-        for it in items:
-            self.db.execute("""
-                INSERT INTO cotizaciones_detalle (cotizacion_id, producto_id,
-                    nombre, cantidad, precio_unitario, subtotal)
-                VALUES (?, ?, ?, ?, ?, ?)
-            """, (cot_id, it["producto_id"], it["nombre"],
-                  it["cantidad"], it["precio_unitario"],
-                  it["cantidad"] * it["precio_unitario"]))
-
-        self.db.commit()
-        return {"cotizacion_id": cot_id, "folio": folio, "total": total}
+                                  sucursal_id: str, usuario: str = "whatsapp",
+                                  operation_id: str = "") -> Dict:
+        """Cotización por el contrato del ERP (SDLC-WA-003): `POST
+        /api/v1/cotizaciones` → Quotes, que tarifica. Sin respaldo SQLite."""
+        if not self._use_api:
+            raise RuntimeError(
+                "[crear_cotizacion_wa] Sin contrato del ERP: configure ERP_API_URL y la "
+                "llave de servicio del canal (SDLC-WA-003/009).")
+        from backend.shared.ids import new_uuid
+        api_items = [{"producto_id": it["producto_id"], "nombre": it.get("nombre", ""),
+                      "cantidad": to_decimal(it["cantidad"])} for it in items]
+        data = self._api_post("/api/v1/cotizaciones", {
+            "operation_id": operation_id or new_uuid(),
+            "cliente_id":   cliente_id,
+            "items":        api_items,
+            "sucursal_id":  sucursal_id,
+        })
+        return {
+            "cotizacion_id": str(data["cotizacion_id"]),
+            "folio":         str(data["folio"]),
+            "total":         to_decimal(data["total"]),
+            "valid_until":   data.get("valid_until", ""),
+            "items":         data.get("items") or api_items,
+        }
 
     # ── Anticipos ─────────────────────────────────────────────────────────────
 

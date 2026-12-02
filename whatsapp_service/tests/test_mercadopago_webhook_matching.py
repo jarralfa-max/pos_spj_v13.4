@@ -19,6 +19,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from _wa_test_runtime import fake_runtime
+
 from backend.shared.app_paths import LAYOUT_SOURCE, AppPaths
 from migrations.whatsapp_runtime import migrate_channel_schema
 from whatsapp_service.erp.events import WAEventEmitter
@@ -104,8 +106,6 @@ def env(monkeypatch):
 
     bridge = _FakeBridge(db)
     events = WAEventEmitter(db)
-    monkeypatch.setattr(mp_webhook, "_erp_bridge", bridge)
-    monkeypatch.setattr(mp_webhook, "_events", events)
 
     _PaymentsApi.payments = {}
     _PaymentsApi.status_code = 200
@@ -123,6 +123,7 @@ def env(monkeypatch):
 
     app = FastAPI()
     app.include_router(mp_webhook.router)
+    app.state.runtime = fake_runtime(erp=bridge, events=events)
     client = TestClient(app, raise_server_exceptions=False)
     yield {"client": client, "db": db, "bridge": bridge, "notified": notified}
     db.close()

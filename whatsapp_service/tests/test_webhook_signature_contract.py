@@ -11,6 +11,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from _wa_test_runtime import fake_runtime
+
 from whatsapp_service.webhook import mercadopago as mp_webhook
 from whatsapp_service.webhook import whatsapp as wa_webhook
 
@@ -42,9 +44,9 @@ def _configure(monkeypatch, app_env, opt_in):
 def _meta_client(monkeypatch):
     monkeypatch.setattr("whatsapp_service.config.settings.get_app_secret", lambda: "meta-secret")
     router = _RecordingRouter()
-    monkeypatch.setattr(wa_webhook, "_message_router", router)
     app = FastAPI()
     app.include_router(wa_webhook.router)
+    app.state.runtime = fake_runtime(message_router=router)
     return TestClient(app), router
 
 
@@ -58,6 +60,7 @@ def _mp_client(monkeypatch):
     monkeypatch.setattr("httpx.AsyncClient", _no_http)
     app = FastAPI()
     app.include_router(mp_webhook.router)
+    app.state.runtime = fake_runtime()
     return TestClient(app)
 
 

@@ -109,16 +109,13 @@ def test_reply_goes_out_by_the_receiving_number_and_its_account_token(monkeypatc
     monkeypatch.setattr(sender, "get_meta_access_token", lambda: "token-integracion")
     monkeypatch.setattr(sender, "get_meta_phone_number_id", lambda: "pn-integracion")
     monkeypatch.setattr(sender, "_account_token", lambda ref: {"wa-cuenta-centro": "token-centro"}.get(ref, ""))
-    sender.set_number_registry(registry)
-    try:
+    with sender.SenderScope(registry).bound():
         with sender.replying_from("pn-centro"):
             assert sender._get_whatsapp_config() == ("token-centro", "pn-centro")
         assert sender._get_whatsapp_config(_BRANCH) == ("token-centro", "pn-centro")
         with sender.replying_from("pn-global"):
             assert sender._get_whatsapp_config() == ("token-integracion", "pn-global")
         assert sender._get_whatsapp_config() == ("token-integracion", "pn-integracion")
-    finally:
-        sender.set_number_registry(None)
 
 
 def test_router_replies_from_the_receiving_number():

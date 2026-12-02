@@ -47,10 +47,9 @@ ERP_CORE_SERVICE = "erp-core"                   # el ERP desktop, llamando
 # ventana de retención del cache de nonces vistos.
 _TIMESTAMP_TOLERANCE_SECONDS = 120
 
-# Cache de nonces vistos: nonce -> expiry (epoch seconds). Este servicio
-# corre en un solo proceso hoy (ver main.py); un despliegue multi-worker
-# necesitaría un store compartido (Redis, etc.) — fuera de alcance de esta
-# fase.
+# Cache de nonces vistos en este proceso: nonce -> expiry (epoch seconds).
+# SDLC-WA-009: la fuente de verdad es la tabla persistente
+# `service_request_nonces`; este dict sólo evita ir a la base dos veces.
 _seen_nonces: Dict[str, int] = {}
 
 
@@ -73,13 +72,50 @@ def _prune_expired_nonces(now: int) -> None:
         _seen_nonces.pop(n, None)
 
 
+def _persistent_nonce_seen(nonce: str, now: int):
+    """SDLC-WA-009: nonces en `service_request_nonces` (migración 440), así un
+    reinicio o un segundo worker no reabren la repetición. Devuelve True/False,
+    o None si la base no tiene la tabla (desarrollo/pruebas sin migrar). En
+    producción una base sin la tabla falla cerrado (lo resuelve el llamador)."""
+    import sqlite3
+    from whatsapp_service.config import settings
+    path = settings.ERP_DB_PATH
+    if not path:
+        return None
+    try:
+        conn = sqlite3.connect(path, timeout=5)
+    except sqlite3.Error:
+        return None
+    try:
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table'"
+                        " AND name='service_request_nonces'").fetchone() is None:
+            return None
+        conn.execute("DELETE FROM service_request_nonces WHERE expires_at <= ?", (now,))
+        try:
+            conn.execute("INSERT INTO service_request_nonces (service_code, nonce, expires_at)"
+                         " VALUES (?,?,?)", (ERP_CORE_SERVICE, nonce,
+                                             now + _TIMESTAMP_TOLERANCE_SECONDS))
+        except sqlite3.IntegrityError:
+            conn.commit()
+            return True
+        conn.commit()
+        return False
+    finally:
+        conn.close()
+
+
 def _is_replayed_nonce(nonce: str, now: int) -> bool:
     """True si el nonce ya fue visto dentro de la ventana de tolerancia."""
     _prune_expired_nonces(now)
     if nonce in _seen_nonces:
         return True
+    persistente = _persistent_nonce_seen(nonce, now)
+    if persistente is None:
+        from whatsapp_service.config.settings import is_production
+        if is_production():
+            raise HTTPException(status_code=503, detail="Nonce store not migrated")
     _seen_nonces[nonce] = now + _TIMESTAMP_TOLERANCE_SECONDS
-    return False
+    return bool(persistente)
 
 
 def reset_nonce_cache() -> None:

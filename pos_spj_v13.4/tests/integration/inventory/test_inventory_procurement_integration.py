@@ -187,6 +187,9 @@ class TestSupplierReturnAndReversal:
             def has_permission(self, user_id, permission_code):
                 return True
 
+            def can_access_branch(self, user_id, branch_id):
+                return True  # SDLC-SEC-003: el alcance se declara explícito
+
         # Como en producción: la entrada vive en la ubicación de la sucursal y,
         # por ser producto con lote, DENTRO de un lote.
         PurchaseReceiptHandler(conn).handle(_receipt_payload(lines=[

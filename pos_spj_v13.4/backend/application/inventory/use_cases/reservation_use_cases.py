@@ -68,6 +68,15 @@ def _scope_fail(context, branch_id, warehouse_id, operation_id):
     return None
 
 
+def reservation_origin(reservation) -> dict:
+    """SDLC-SEC-003 fase C: de qué documento es la reserva (la venta, el pedido…).
+    El servidor central sólo acepta un hecho de Inventario enviado por una caja si
+    trae la operación que lo originó."""
+    fuente = getattr(reservation.source, "value", reservation.source)
+    return {"source_document_type": str(fuente),
+            "source_document_id": reservation.source_document_id}
+
+
 def _emit(uow, event_name, *, operation_id, entity_id, product_id=None, branch_id=None,
           warehouse_id=None, actor_user_id=None, **extra):
     payload = build_event_payload(
@@ -128,7 +137,8 @@ class CreateReservationUseCase:
                                  branch_id=branch_id, warehouse_id=warehouse_id)
                 _emit(uow, InventoryEvents.INVENTORY_RESERVED, operation_id=operation_id,
                       entity_id=reservation.id, product_id=product_id, branch_id=branch_id,
-                      warehouse_id=warehouse_id, actor_user_id=actor_user_id)
+                      warehouse_id=warehouse_id, actor_user_id=actor_user_id,
+                      **reservation_origin(reservation))
         except InventoryDomainError as exc:
             return InventoryResult.fail(str(exc), "INVENTORY_RULE_VIOLATION",
                                         operation_id=operation_id)
@@ -184,7 +194,7 @@ class ReleaseReservationUseCase:
                 _emit(uow, InventoryEvents.INVENTORY_RESERVATION_RELEASED,
                       operation_id=operation_id, entity_id=reservation.id,
                       product_id=reservation.product_id, branch_id=reservation.branch_id,
-                      actor_user_id=actor_user_id)
+                      actor_user_id=actor_user_id, **reservation_origin(reservation))
         except InventoryDomainError as exc:
             return InventoryResult.fail(str(exc), "INVENTORY_RULE_VIOLATION",
                                         operation_id=operation_id)
@@ -232,7 +242,7 @@ class AllocateReservationUseCase:
                 _emit(uow, InventoryEvents.INVENTORY_ALLOCATED, operation_id=operation_id,
                       entity_id=reservation.id, product_id=reservation.product_id,
                       branch_id=reservation.branch_id, actor_user_id=actor_user_id,
-                      lots=len(plan))
+                      lots=len(plan), **reservation_origin(reservation))
         except InventoryDomainError as exc:
             return InventoryResult.fail(str(exc), "INVENTORY_RULE_VIOLATION",
                                         operation_id=operation_id)
@@ -344,7 +354,7 @@ class FulfillReservationUseCase:
                 _emit(uow, InventoryEvents.INVENTORY_RESERVATION_FULFILLED,
                       operation_id=operation_id, entity_id=reservation.id,
                       product_id=reservation.product_id, branch_id=reservation.branch_id,
-                      actor_user_id=actor_user_id)
+                      actor_user_id=actor_user_id, **reservation_origin(reservation))
         except InventoryDomainError as exc:
             return InventoryResult.fail(str(exc), "INVENTORY_RULE_VIOLATION",
                                         operation_id=operation_id)
@@ -396,7 +406,8 @@ class ExpireReservationsUseCase:
                     _emit(uow, InventoryEvents.INVENTORY_RESERVATION_EXPIRED,
                           operation_id=operation_id, entity_id=reservation.id,
                           product_id=reservation.product_id,
-                          branch_id=reservation.branch_id, actor_user_id=actor_user_id)
+                          branch_id=reservation.branch_id, actor_user_id=actor_user_id,
+                          **reservation_origin(reservation))
                     caducadas += 1
         except InventoryDomainError as exc:
             return InventoryResult.fail(str(exc), "INVENTORY_RULE_VIOLATION",

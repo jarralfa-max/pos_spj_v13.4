@@ -16,6 +16,8 @@ branch scope without that port returns nothing.
 
 from __future__ import annotations
 
+from typing import Protocol
+
 from backend.domain.assets.enums import AssetStatus
 from backend.domain.assets.repository_ports import (
     AssetAssignmentRepositoryPort,
@@ -23,6 +25,7 @@ from backend.domain.assets.repository_ports import (
     AssetDisposalRequestRepositoryPort,
     AssetLocationRepositoryPort,
     AssetRepositoryPort,
+    AssetTagRepositoryPort,
     AssetWarrantyRepositoryPort,
     MaintenanceWorkOrderRepositoryPort,
 )
@@ -43,17 +46,37 @@ from backend.application.assets.queries.dto import (
     WarrantyAlertDTO,
 )
 
+class AssetDisplayNamesPort(Protocol):
+    """Nombres legibles de otros contextos (sucursal, usuario) para mostrar en
+    el directorio — nunca un UUID en pantalla (SDLC-ASSET-012)."""
+
+    def branch_name(self, branch_id: str) -> str | None: ...
+    def user_name(self, user_id: str) -> str | None: ...
+
+
 def _asset_to_summary(asset, categories: AssetCategoryRepositoryPort,
-                       locations: AssetLocationRepositoryPort) -> AssetSummaryDTO:
+                       locations: AssetLocationRepositoryPort, *,
+                       tags: AssetTagRepositoryPort | None = None,
+                       names: AssetDisplayNamesPort | None = None) -> AssetSummaryDTO:
     category = categories.get(asset.asset_category_id)
     location = locations.get(asset.current_location_id) if asset.current_location_id else None
+    active_tags = tags.list_active_for_asset(asset.id) if tags is not None else []
+    branch_id = asset.current_branch_id
+    custodian = asset.custodian_user_id
     return AssetSummaryDTO(
         id=asset.id, asset_number=asset.asset_number, name=asset.name,
         category_name=category.name if category else None,
-        branch_id=asset.current_branch_id,
+        branch_id=branch_id,
         location_name=location.name if location else None,
-        custodian_user_id=asset.custodian_user_id, status=asset.status,
+        custodian_user_id=custodian, status=asset.status,
         condition=asset.condition, criticality=asset.criticality,
+        serial_number=getattr(asset, "serial_number", None),
+        tag_number=active_tags[0].tag_number if active_tags else None,
+        category_id=asset.asset_category_id,
+        location_id=asset.current_location_id,
+        branch_name=names.branch_name(branch_id) if names is not None and branch_id else None,
+        custodian_name=names.user_name(custodian) if names is not None and custodian else None,
+        warranty_status=getattr(asset, "warranty_status", None),
     )
 
 
@@ -79,42 +102,59 @@ def _asset_visible(assets: AssetRepositoryPort | None, scope: AssetDataScope,
 
 class AssetDirectoryQueryService:
     def __init__(self, assets: AssetRepositoryPort, categories: AssetCategoryRepositoryPort,
-                 locations: AssetLocationRepositoryPort) -> None:
+                 locations: AssetLocationRepositoryPort, *,
+                 tags: AssetTagRepositoryPort | None = None,
+                 names: AssetDisplayNamesPort | None = None) -> None:
         self._assets = assets
         self._categories = categories
         self._locations = locations
+        self._tags = tags
+        self._names = names
+
+    def _summary(self, asset) -> AssetSummaryDTO:
+        return _asset_to_summary(asset, self._categories, self._locations,
+                                 tags=self._tags, names=self._names)
 
     def list_by_branch(self, branch_id: str, *, scope: AssetDataScope) -> list[AssetSummaryDTO]:
         if not (is_own(scope) or scope_covers_branch(scope, branch_id)):
             return []
-        return [_asset_to_summary(a, self._categories, self._locations)
-                for a in self._assets.list_by_branch(branch_id)
+        return [self._summary(a) for a in self._assets.list_by_branch(branch_id)
                 if scope_covers_asset(scope, a)]
 
     def list_all(self, *, scope: AssetDataScope) -> list[AssetSummaryDTO]:
-        return [_asset_to_summary(a, self._categories, self._locations)
-                for a in _scoped_assets(self._assets, scope)]
+        return [self._summary(a) for a in _scoped_assets(self._assets, scope)]
 
 
 class AssetDetailQueryService:
+    """``assignments`` es opcional mientras no exista la persistencia de custodia
+    (SDLC-ASSET-014): sin él, «custodio activo» sale del custodio del activo."""
+
     def __init__(self, assets: AssetRepositoryPort, categories: AssetCategoryRepositoryPort,
                  locations: AssetLocationRepositoryPort,
-                 assignments: AssetAssignmentRepositoryPort) -> None:
+                 assignments: AssetAssignmentRepositoryPort | None, *,
+                 tags: AssetTagRepositoryPort | None = None,
+                 names: AssetDisplayNamesPort | None = None) -> None:
         self._assets = assets
         self._categories = categories
         self._locations = locations
         self._assignments = assignments
+        self._tags = tags
+        self._names = names
 
     def get(self, asset_id: str, *, scope: AssetDataScope) -> AssetDetailDTO | None:
         asset = self._assets.get(asset_id)
         if not scope_covers_asset(scope, asset):
             return None
-        summary = _asset_to_summary(asset, self._categories, self._locations)
-        active_assignment = self._assignments.get_active_for_asset(asset_id)
+        summary = _asset_to_summary(asset, self._categories, self._locations,
+                                    tags=self._tags, names=self._names)
+        if self._assignments is not None:
+            has_custody = self._assignments.get_active_for_asset(asset_id) is not None
+        else:
+            has_custody = bool(asset.custodian_user_id)
         return AssetDetailDTO(
             asset=summary, description=asset.description, manufacturer=asset.manufacturer,
             model=asset.model, serial_number=asset.serial_number,
-            has_active_assignment=active_assignment is not None,
+            has_active_assignment=has_custody,
         )
 
 

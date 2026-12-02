@@ -15,6 +15,7 @@ from whatsapp_service.domain.whatsapp.enums import IdempotencyStatus
 from whatsapp_service.domain.whatsapp.erp_ports import OrderRef
 from whatsapp_service.domain.whatsapp.payment_provider_ports import PaymentLinkRef
 from whatsapp_service.infrastructure.persistence.sqlite_idempotency_repository import SqliteWhatsAppIdempotencyRepository
+from _wa_test_runtime import wire
 
 
 class _FakePaymentProvider:
@@ -76,7 +77,7 @@ def _run(coro):
 class TestCreatePaymentLink:
     def test_builds_external_reference_from_order_and_phone(self, conn):
         provider = _FakePaymentProvider()
-        service = PaymentService(_FakeRoot(conn, provider=provider))
+        service = wire(PaymentService, _FakeRoot(conn, provider=provider))
         result = _run(service.create_payment_link(order_external_id="order-1", amount=180.0, customer_phone="5551234567"))
         assert result.checkout_url == "https://mp.example/checkout/1"
         assert provider.calls[0][1] == "order-1:5551234567"
@@ -85,7 +86,7 @@ class TestCreatePaymentLink:
 class TestPaymentStatus:
     def test_reuses_order_status_not_a_separate_concept(self, conn):
         orders = _FakeOrders(status_row=OrderRef(external_id="order-1", status="confirmada", folio="F-001"))
-        service = PaymentService(_FakeRoot(conn, orders=orders))
+        service = wire(PaymentService, _FakeRoot(conn, orders=orders))
         result = _run(service.get_order_payment_status("F-001"))
         assert result.status == "confirmada"
 
@@ -93,7 +94,7 @@ class TestPaymentStatus:
 class TestRegisterAdvance:
     def test_delegates_to_payments_client(self, conn):
         payments = _FakePayments(register_result="advance-9")
-        service = PaymentService(_FakeRoot(conn, payments=payments))
+        service = wire(PaymentService, _FakeRoot(conn, payments=payments))
         result = _run(service.register_advance(order_external_id="order-1", amount=90.0))
         assert result == "advance-9"
         assert payments.register_calls == [("order-1", 90.0, "mercadopago")]
@@ -102,7 +103,7 @@ class TestRegisterAdvance:
 class TestConfirmPaymentAndDuplicateWebhook:
     def test_confirm_payment_succeeds(self, conn):
         payments = _FakePayments(confirm_result=True)
-        service = PaymentService(_FakeRoot(conn, payments=payments))
+        service = wire(PaymentService, _FakeRoot(conn, payments=payments))
         result = _run(service.confirm_payment(order_external_id="order-1", amount=90.0, payment_reference="MP-123"))
         assert result.confirmed is True
         assert result.deduplicated is False
@@ -114,7 +115,7 @@ class TestConfirmPaymentAndDuplicateWebhook:
         entrega NO debe volver a llamar a `PaymentsApiClient.confirm_payment()`."""
         payments = _FakePayments(confirm_result=True)
         root = _FakeRoot(conn, payments=payments)
-        service = PaymentService(root)
+        service = wire(PaymentService, root)
 
         first = _run(service.confirm_payment(order_external_id="order-1", amount=90.0, payment_reference="MP-123"))
         second = _run(service.confirm_payment(order_external_id="order-1", amount=90.0, payment_reference="MP-123"))
@@ -125,7 +126,7 @@ class TestConfirmPaymentAndDuplicateWebhook:
 
     def test_different_payment_reference_is_not_deduplicated(self, conn):
         payments = _FakePayments(confirm_result=True)
-        service = PaymentService(_FakeRoot(conn, payments=payments))
+        service = wire(PaymentService, _FakeRoot(conn, payments=payments))
 
         _run(service.confirm_payment(order_external_id="order-1", amount=90.0, payment_reference="MP-123"))
         result = _run(service.confirm_payment(order_external_id="order-1", amount=90.0, payment_reference="MP-456"))
@@ -136,7 +137,7 @@ class TestConfirmPaymentAndDuplicateWebhook:
     def test_failed_confirmation_marks_idempotency_failed_and_allows_retry(self, conn):
         payments = _FakePayments(should_raise=True)
         root = _FakeRoot(conn, payments=payments)
-        service = PaymentService(root)
+        service = wire(PaymentService, root)
 
         with pytest.raises(RuntimeError):
             _run(service.confirm_payment(order_external_id="order-1", amount=90.0, payment_reference="MP-123"))
@@ -153,7 +154,7 @@ class TestConfirmPaymentAndDuplicateWebhook:
         el registro de idempotencia queda FAILED — un reintento posterior
         con la MISMA referencia no debe reportarse como deduplicado exitoso."""
         payments = _FakePayments(confirm_result=False)
-        service = PaymentService(_FakeRoot(conn, payments=payments))
+        service = wire(PaymentService, _FakeRoot(conn, payments=payments))
 
         first = _run(service.confirm_payment(order_external_id="order-1", amount=90.0, payment_reference="MP-999"))
         assert first.confirmed is False

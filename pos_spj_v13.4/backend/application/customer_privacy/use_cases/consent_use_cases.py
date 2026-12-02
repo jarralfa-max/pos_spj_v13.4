@@ -161,6 +161,49 @@ class WithdrawConsentUseCase(_BaseUseCase):
                                         operation_id=operation_id)
 
 
+class OptOutConsentUseCase(_BaseUseCase):
+    """Baja pedida por el propio cliente (SDLC-WA-035): retira el consentimiento
+    vigente o, si nunca lo dio, deja constancia explícita de la negativa
+    (`CustomerConsent.decline`). Repetir la baja no duplica registros."""
+
+    def execute(self, connection, *, actor_user_id: str, customer_id: str, consent_type: str,
+                reason: str, operation_id: str,
+                channel: str = ConsentChannel.OTHER.value) -> CustomerPrivacyResult:
+        from backend.domain.customer_privacy.enums import ConsentStatus
+
+        try:
+            self._auth.require(actor_user_id, CustomerPermissions.CONSENT_WITHDRAW)
+        except CustomerDomainError as exc:
+            return CustomerPrivacyResult.fail(str(exc), "PERMISSION_DENIED",
+                                              operation_id=operation_id)
+        with CustomerPrivacyUnitOfWork(connection) as uow:
+            vigente = uow.consents.get_latest(customer_id, ConsentType(consent_type).value)
+            if vigente is not None and vigente.status is ConsentStatus.WITHDRAWN:
+                return CustomerPrivacyResult.ok("La baja ya estaba registrada",
+                                                entity_id=vigente.id, operation_id=operation_id)
+            try:
+                if vigente is not None and vigente.status is ConsentStatus.GRANTED:
+                    vigente.withdraw(reason)
+                    uow.consents.update(vigente)
+                    consent = vigente
+                else:
+                    consent = CustomerConsent.decline(
+                        customer_id, ConsentType(consent_type), reason=reason,
+                        channel=ConsentChannel(channel), captured_by_user_id=actor_user_id,
+                        operation_id=operation_id)
+                    uow.consents.save(consent, operation_id=operation_id)
+            except (CustomerPrivacyDomainError, ValueError) as exc:
+                return CustomerPrivacyResult.fail(str(exc), "VALIDATION",
+                                                  operation_id=operation_id)
+            uow.audit.record(action=CustomerPrivacyEvents.CONSENT_WITHDRAWN,
+                             actor_user_id=actor_user_id, customer_id=customer_id,
+                             consent_id=consent.id, reason=reason, operation_id=operation_id)
+            self._emit(uow, CustomerPrivacyEvents.CONSENT_WITHDRAWN, customer_id, consent.id,
+                      operation_id, actor_user_id)
+        return CustomerPrivacyResult.ok("Baja registrada", entity_id=consent.id,
+                                        operation_id=operation_id)
+
+
 class MarkConsentNotRequiredUseCase(_BaseUseCase):
     def execute(
         self, connection, *, actor_user_id: str, customer_id: str, consent_type: str,

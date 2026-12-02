@@ -22,7 +22,9 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 
 #from core.delivery.projections.sale_delivery_projection import SaleDeliveryProjectionService
+from whatsapp_service.bootstrap.channel_runtime import ChannelRuntime
 from whatsapp_service.middleware.service_auth import require_service_auth
+from whatsapp_service.webhook.dependencies import get_runtime
 
 logger = logging.getLogger("wa.delivery")
 # WA-1: ambos endpoints quedan protegidos por HMAC + identidad de servicio
@@ -39,11 +41,11 @@ router = APIRouter(
 )
 
 
-def _connect() -> sqlite3.Connection:
-    from whatsapp_service.config.settings import ERP_DB_PATH
-    conn = sqlite3.connect(ERP_DB_PATH, check_same_thread=False)
-    conn.row_factory = sqlite3.Row
-    return conn
+def _connection(runtime: ChannelRuntime) -> sqlite3.Connection:
+    """SDLC-WA-016: la conexión compartida del runtime (`ERPBridge.db`, ya con
+    `row_factory = sqlite3.Row`); antes se abría una nueva a `ERP_DB_PATH` en
+    cada solicitud. No se cierra aquí: es del runtime."""
+    return runtime.erp.db
 
 
 def _table_columns(conn: sqlite3.Connection, table: str) -> set[str]:
@@ -78,9 +80,10 @@ def _map_status_to_venta(status: str) -> str:
 async def pending_orders(
     sucursal_id: Optional[int] = Query(None),
     limit: int = Query(50, ge=1, le=200),
+    runtime: ChannelRuntime = Depends(get_runtime),
 ):
     """Devuelve pedidos WhatsApp nuevos/pendientes para importar a Delivery."""
-    conn = _connect()
+    conn = _connection(runtime)
     try:
         ventas_cols = _table_columns(conn, "ventas")
         detalle_cols = _table_columns(conn, "detalles_venta")
@@ -182,14 +185,13 @@ async def pending_orders(
     except Exception as exc:
         logger.exception("pending_orders failed: %s", exc)
         return {"ok": False, "orders": [], "error": str(exc)}
-    finally:
-        conn.close()
 
 
 @router.post("/orders/status")
-async def sync_order_status(req: DeliveryStatusRequest):
+async def sync_order_status(req: DeliveryStatusRequest,
+                            runtime: ChannelRuntime = Depends(get_runtime)):
     """Sincroniza estado de Delivery hacia ventas WhatsApp sin generar mensajes repetidos."""
-    conn = _connect()
+    conn = _connection(runtime)
     try:
         status_venta = _map_status_to_venta(req.status)
         venta_id = req.venta_id
@@ -239,5 +241,3 @@ async def sync_order_status(req: DeliveryStatusRequest):
     except Exception as exc:
         logger.exception("sync_order_status failed: %s", exc)
         return {"ok": False, "error": str(exc)}
-    finally:
-        conn.close()

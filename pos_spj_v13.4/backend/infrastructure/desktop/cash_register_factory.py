@@ -70,7 +70,7 @@ from backend.application.cash_register.offline_sync import (
     SetCashSyncConnectivityUseCase,
     ensure_cash_sync_device,
 )
-from backend.application.sync.replication_outbox import MissingReplicationTransport
+from backend.infrastructure.sync.station_transport import build_station_transport
 from backend.application.cash_register.operational_read_query_service import (
     CashOperationalReadQueryService,
 )
@@ -518,8 +518,11 @@ def build_cash_register_presenter(composition_root) -> CashRegisterPresenter:
         ),
         "cash_sync_service": resolve_attr(
             "cash_sync_service",
+            # SDLC-SYNC-005: el transporte sale de la vinculación del equipo; sin
+            # ella es `MissingReplicationTransport` y el ciclo no consume intentos.
             lambda: CashOfflineSyncService(
-                getattr(composition_root, "cash_sync_transport", MissingReplicationTransport())
+                getattr(composition_root, "cash_sync_transport", None)
+                or build_station_transport(connection)[1]
             ),
         ),
         "cash_sync_connectivity_uc": resolve_attr(

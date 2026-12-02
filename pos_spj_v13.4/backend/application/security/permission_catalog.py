@@ -51,6 +51,11 @@ from __future__ import annotations
 from importlib import import_module
 
 from backend.security.permissions.codes import split_permission
+from backend.security.permissions.descriptor import (
+    PermissionCondition,
+    PermissionDescriptor,
+    describe_permission,
+)
 
 #: Contextos acotados que ya declaran vocabulario punteado `MODULO.accion`.
 #: El catálogo los importa y deriva sus entradas. Que un contexto no esté aquí
@@ -236,3 +241,41 @@ def _build_catalog() -> dict[str, list[str]]:
 
 #: `MODULO -> [accion, ...]`. Construido una sola vez al importar.
 CANONICAL_MODULE_PERMISSIONS: dict[str, list[str]] = _build_catalog()
+
+
+#: Condiciones que acotan un permiso FUERA de su nombre (SDLC-ARQ-PERM-005).
+#: Cada entrada lleva la evidencia del código vivo que la aplica; el valor
+#: vigente sigue en su tabla o parámetro, esto sólo lo hace visible.
+PERMISSION_CONDITIONS: dict[str, tuple[PermissionCondition, ...]] = {
+    # backend/infrastructure/db/repositories/cash_register/operation_limits.py
+    # (tope vigente por tipo de operación; sin fila, tope 0).
+    "CAJA.movimiento.autorizar_exceso": (PermissionCondition(
+        "monetary_limit", "cash_operation_limits",
+        "Autoriza movimientos de Caja por encima del umbral vigente"),),
+    # backend/infrastructure/db/repositories/procurement/purchase_limit_repository.py
+    # (máximos por transacción/día/mes de cada usuario).
+    "COMPRAS.limite.sobrescribir": (PermissionCondition(
+        "monetary_limit", "user_purchase_limits",
+        "Autoriza compras por encima del límite del usuario"),),
+    # backend/application/losses/approval.py:39,64 (umbral gobernado por sucursal).
+    "MERMA.aprobar_sobre_limite": (PermissionCondition(
+        "threshold", "configuracion:losses.approval.manager_threshold_pct",
+        "Aprueba mermas por encima del umbral de la sucursal"),),
+}
+
+
+def catalog_entries(module: str | None = None) -> tuple[PermissionDescriptor, ...]:
+    """Contrato consultable del catálogo para la UI de administración.
+
+    Un descriptor por cada código otorgable, con módulo, acción, recurso,
+    ámbito y condiciones. ``module`` filtra (insensible a mayúsculas).
+    """
+    wanted = module.strip().upper() if module else None
+    salida: list[PermissionDescriptor] = []
+    for module_key, actions in CANONICAL_MODULE_PERMISSIONS.items():
+        if wanted and module_key != wanted:
+            continue
+        for action in actions:
+            code = f"{module_key}.{action}"
+            salida.append(describe_permission(code, PERMISSION_CONDITIONS.get(code, ())))
+    return tuple(salida)

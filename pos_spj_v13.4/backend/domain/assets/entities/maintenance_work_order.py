@@ -25,7 +25,11 @@ from backend.domain.assets.enums import (
     MaintenanceType,
     MaintenanceWorkOrderStatus,
 )
-from backend.domain.assets.exceptions import AssetDomainError, MaintenanceStateInvalidError
+from backend.domain.assets.exceptions import (
+    AssetDomainError,
+    MaintenanceStateInvalidError,
+    SegregationOfDutiesError,
+)
 from backend.domain.finance.value_objects.money import Money
 from backend.shared.ids import new_uuid
 
@@ -102,6 +106,10 @@ class MaintenanceWorkOrder:
         self._assert_status(MaintenanceWorkOrderStatus.REQUESTED)
         if not approved_by_user_id:
             raise AssetDomainError("MaintenanceWorkOrder.approve requires an approver")
+        if self.created_by_user_id and approved_by_user_id == self.created_by_user_id:
+            # §84 (SDLC-ASSET-008): quien solicita la orden no la aprueba.
+            raise SegregationOfDutiesError(
+                "Quien solicitó la orden de trabajo no puede aprobarla")
         self.approved_by_user_id = approved_by_user_id
         self.status = MaintenanceWorkOrderStatus.APPROVED
         self._touch()
@@ -112,16 +120,24 @@ class MaintenanceWorkOrder:
         self.status = MaintenanceWorkOrderStatus.SCHEDULED
         self._touch()
 
-    def assign(self, *, employee_id: str | None = None, supplier_id: str | None = None) -> None:
+    def assign(self, *, employee_id: str | None = None, supplier_id: str | None = None,
+               under_warranty: bool = False) -> None:
         self._assert_status(MaintenanceWorkOrderStatus.SCHEDULED)
         if not employee_id and not supplier_id:
             raise AssetDomainError(
                 "MaintenanceWorkOrder.assign requires an employee_id or supplier_id")
+        if under_warranty and not supplier_id:
+            raise AssetDomainError(
+                "MaintenanceWorkOrder.assign under warranty requires the warranty supplier_id")
         self.assigned_employee_id = employee_id
         self.external_supplier_id = supplier_id
-        self.provider_type = (
-            MaintenanceProviderType.EXTERNAL if supplier_id else MaintenanceProviderType.INTERNAL
-        )
+        if supplier_id and (under_warranty or self.maintenance_type is MaintenanceType.WARRANTY):
+            # SDLC-ASSET-009: el proveedor de la garantía atiende la orden.
+            self.provider_type = MaintenanceProviderType.WARRANTY_PROVIDER
+        elif supplier_id:
+            self.provider_type = MaintenanceProviderType.EXTERNAL
+        else:
+            self.provider_type = MaintenanceProviderType.INTERNAL
         self.status = MaintenanceWorkOrderStatus.ASSIGNED
         self._touch()
 

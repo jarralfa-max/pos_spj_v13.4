@@ -38,8 +38,12 @@ class ConfirmPaymentResult:
 
 
 class PaymentService:
-    def __init__(self, root) -> None:
-        self._root = root
+    def __init__(self, *, payment_provider, orders, payments, idempotency) -> None:
+        # SDLC-WA-016: dependencias explícitas, no el CompositionRoot.
+        self._payment_provider = payment_provider
+        self._orders = orders
+        self._payments = payments
+        self._idempotency = idempotency
 
     # ── Link (§38) ───────────────────────────────────────────────────────────
 
@@ -47,7 +51,7 @@ class PaymentService:
         self, *, order_external_id: str, amount: Decimal, customer_phone: str
     ) -> PaymentLinkRef:
         external_reference = f"{order_external_id}:{customer_phone}"
-        return await self._root.payment_provider.create_preference(
+        return await self._payment_provider.create_preference(
             amount=amount, external_reference=external_reference,
             description=f"Pedido {order_external_id}",
         )
@@ -55,19 +59,19 @@ class PaymentService:
     # ── Status (§38) — reutiliza el estado de la orden, no inventa uno nuevo ──
 
     async def get_order_payment_status(self, folio: str) -> Optional[OrderRef]:
-        return await self._root.orders.get_status(folio)
+        return await self._orders.get_status(folio)
 
     # ── Confirmation + Duplicate webhook (§38, §19) ─────────────────────────
 
     async def register_advance(self, *, order_external_id: str, amount: Decimal, method: str = "mercadopago") -> str:
-        return await self._root.payments.register_advance(order_id=order_external_id, amount=amount, method=method)
+        return await self._payments.register_advance(order_id=order_external_id, amount=amount, method=method)
 
     async def confirm_payment(
         self, *, order_external_id: str, amount: Decimal, payment_reference: str, method: str = "mercadopago"
     ) -> ConfirmPaymentResult:
         fingerprint = compute_fingerprint("CONFIRM_PAYMENT", order_external_id, payment_reference)
 
-        existing = self._root.idempotency.get_by_fingerprint(fingerprint)
+        existing = self._idempotency.get_by_fingerprint(fingerprint)
         if existing is not None and existing.result_reference:
             return ConfirmPaymentResult(confirmed=True, deduplicated=True)
 
@@ -76,21 +80,21 @@ class PaymentService:
             aggregate_id=order_external_id, fingerprint=fingerprint,
         )
         if existing is None:
-            self._root.idempotency.save(record)
+            self._idempotency.save(record)
 
         try:
-            confirmed = await self._root.payments.confirm_payment(
+            confirmed = await self._payments.confirm_payment(
                 order_id=order_external_id, amount=amount, reference=payment_reference, method=method,
             )
         except Exception:
             record.fail()
-            self._root.idempotency.save(record)
+            self._idempotency.save(record)
             raise
 
         if confirmed:
             record.complete(result_reference=payment_reference)
         else:
             record.fail()
-        self._root.idempotency.save(record)
+        self._idempotency.save(record)
 
         return ConfirmPaymentResult(confirmed=confirmed, deduplicated=False)

@@ -19,7 +19,6 @@ prompt maestro:
 
 | Servicio (§8)          | Fase dueña | Estado                                                          |
 |-------------------------|-----------|-------------------------------------------------------------------|
-| WebhookAuthenticator        | WA-6       | parcial — la verificación de firma sigue en `webhook/whatsapp.py` (WA-1), no extraída a un servicio propio |
 | TemplateRepository                   | futuro (§24) | pendiente — hoy `messaging/templates.py::TEMPLATES` es un diccionario Python |
 | AgentRepository                        | futuro | pendiente — `HandoffCoordinator` (WA-16) asigna por teléfono de staff (`StaffDirectoryApiClient`), sin un directorio de agentes/turnos propio |
 
@@ -42,6 +41,7 @@ from __future__ import annotations
 import sqlite3
 
 from whatsapp_service.bootstrap.service_registry import ServiceRegistry
+from whatsapp_service.bootstrap.webhook_authenticator import WebhookAuthenticator
 from whatsapp_service.domain.whatsapp.repository_ports import (
     WhatsAppAccountRepository,
     WhatsAppConversationRepository,
@@ -132,9 +132,10 @@ OUTBOUND_MESSAGE_SERVICE = "whatsapp_outbound_message_service"
 OUTBOUND_DISPATCHER = "whatsapp_outbound_dispatcher"
 NOTIFICATION_SERVICE = "whatsapp_notification_service"
 DIAGNOSTICS_SERVICE = "whatsapp_diagnostics_service"
+WEBHOOK_AUTHENTICATOR = "whatsapp_webhook_authenticator"
 
 # Todo lo que este root SÍ construye hoy — dependency_graph_validator.py
-# exige que las 41 estén presentes tras `_build()`.
+# exige que las 42 estén presentes tras `_build()`.
 REQUIRED_SERVICES = (
     DB_CONNECTION,
     SECRET_STORE,
@@ -177,6 +178,7 @@ REQUIRED_SERVICES = (
     OUTBOUND_DISPATCHER,
     NOTIFICATION_SERVICE,
     DIAGNOSTICS_SERVICE,
+    WEBHOOK_AUTHENTICATOR,
 )
 
 
@@ -214,35 +216,59 @@ class WhatsAppCompositionRoot:
         self.registry.register(MESSAGE_REPOSITORY, SqliteWhatsAppMessageRepository(self._conn))
         self.registry.register(INBOX_REPOSITORY, SqliteWhatsAppInboxRepository(self._conn))
         self.registry.register(PROVIDER_GATEWAY, MetaCloudApiWhatsAppGateway())
-        self.registry.register(WEBHOOK_PROCESSOR, WebhookProcessor(self))
-        self.registry.register(INBOX_WORKER, InboxWorker(self))
-        self.registry.register(CONVERSATION_ENGINE, ConversationEngine(self))
+        # SDLC-WA-016: cada servicio recibe sus dependencias por nombre, no el
+        # root completo; el registro queda como índice de lectura (salud y
+        # diagnóstico).
+        self.registry.register(WEBHOOK_PROCESSOR, WebhookProcessor(
+            messages=self.messages, numbers=self.numbers, identities=self.identities,
+            conversations=self.conversations, inbox=self.inbox))
+        self.registry.register(INBOX_WORKER, InboxWorker(inbox=self.inbox))
+        self.registry.register(
+            CONVERSATION_ENGINE, ConversationEngine(conversations=self.conversations))
         self.registry.register(INTENT_RESOLUTION_SERVICE, IntentResolutionService())
         self.registry.register(ORDER_DRAFT_REPOSITORY, SqliteWhatsAppOrderDraftRepository(self._conn))
         self.registry.register(IDEMPOTENCY_REPOSITORY, SqliteWhatsAppIdempotencyRepository(self._conn))
         self.registry.register(QUOTE_DRAFT_REPOSITORY, SqliteWhatsAppQuoteDraftRepository(self._conn))
         self._build_erp_clients()
-        self.registry.register(ORDER_DRAFT_SERVICE, OrderDraftService(self))
-        self.registry.register(QUOTE_DRAFT_SERVICE, QuoteDraftService(self))
+        self.registry.register(ORDER_DRAFT_SERVICE, OrderDraftService(
+            order_drafts=self.order_drafts, catalog=self.catalog,
+            idempotency=self.idempotency, orders=self.orders))
+        self.registry.register(QUOTE_DRAFT_SERVICE, QuoteDraftService(
+            quote_drafts=self.quote_drafts, catalog=self.catalog,
+            idempotency=self.idempotency, quotes=self.quotes))
         self.registry.register(PAYMENT_PROVIDER_GATEWAY, MercadoPagoGateway())
-        self.registry.register(PAYMENT_SERVICE, PaymentService(self))
+        self.registry.register(PAYMENT_SERVICE, PaymentService(
+            payment_provider=self.payment_provider, orders=self.orders,
+            payments=self.payments, idempotency=self.idempotency))
         self.registry.register(
             DELIVERY_REQUEST_REPOSITORY, SqliteWhatsAppDeliveryRequestRepository(self._conn)
         )
-        self.registry.register(DELIVERY_REQUEST_SERVICE, DeliveryRequestService(self))
+        self.registry.register(DELIVERY_REQUEST_SERVICE, DeliveryRequestService(
+            delivery_requests=self.delivery_requests, idempotency=self.idempotency,
+            delivery=self.delivery))
         self._build_consent_client()
-        self.registry.register(CONSENT_SERVICE, ConsentService(self))
+        self.registry.register(
+            CONSENT_SERVICE, ConsentService(connection=self.connection, consent=self.consent))
         self._build_loyalty_client()
-        self.registry.register(LOYALTY_SERVICE, LoyaltyService(self))
+        self.registry.register(LOYALTY_SERVICE, LoyaltyService(loyalty=self.loyalty))
         self.registry.register(
             HANDOFF_REQUEST_REPOSITORY, SqliteWhatsAppHandoffRequestRepository(self._conn)
         )
-        self.registry.register(HANDOFF_COORDINATOR, HandoffCoordinator(self))
+        self.registry.register(HANDOFF_COORDINATOR, HandoffCoordinator(
+            handoff_requests=self.handoff_requests,
+            conversation_engine=self.conversation_engine,
+            staff_directory=self.staff_directory, provider_gateway=self.provider_gateway))
         self.registry.register(OUTBOX_REPOSITORY, SqliteWhatsAppOutboxRepository(self._conn))
-        self.registry.register(OUTBOUND_MESSAGE_SERVICE, OutboundMessageService(self))
-        self.registry.register(OUTBOUND_DISPATCHER, OutboundDispatcher(self))
-        self.registry.register(NOTIFICATION_SERVICE, NotificationService(self))
-        self.registry.register(DIAGNOSTICS_SERVICE, DiagnosticsService(self))
+        self.registry.register(
+            OUTBOUND_MESSAGE_SERVICE, OutboundMessageService(outbox=self.outbox))
+        self.registry.register(OUTBOUND_DISPATCHER, OutboundDispatcher(
+            outbox=self.outbox, provider_gateway=self.provider_gateway))
+        self.registry.register(NOTIFICATION_SERVICE, NotificationService(
+            outbound_message_service=self.outbound_message_service,
+            outbound_dispatcher=self.outbound_dispatcher))
+        self.registry.register(DIAGNOSTICS_SERVICE, DiagnosticsService(connection=self.connection))
+        # SDLC-WA-016: firma del webhook de Meta, extraída de webhook/whatsapp.py.
+        self.registry.register(WEBHOOK_AUTHENTICATOR, WebhookAuthenticator.from_settings())
 
     def _build_consent_client(self) -> None:
         """WA-14 — igual que `_build_erp_clients` (WA-9): degrada a
@@ -516,3 +542,7 @@ class WhatsAppCompositionRoot:
     @property
     def diagnostics_service(self) -> DiagnosticsService:
         return self.registry.get(DIAGNOSTICS_SERVICE)
+
+    @property
+    def webhook_authenticator(self) -> WebhookAuthenticator:
+        return self.registry.get(WEBHOOK_AUTHENTICATOR)

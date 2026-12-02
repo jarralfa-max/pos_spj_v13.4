@@ -19,6 +19,12 @@ _COLS = (
 
 
 class SqliteCompanyProfileRepository(SettingsRepositoryBase):
+    def _has_privacy_notice_url(self) -> bool:
+        """La columna la agrega la migración 480 (SDLC-WA-034); una base sin ella
+        se sigue leyendo y guardando como antes."""
+        return any(r[1] == "privacy_notice_url" for r in self._conn.execute(
+            "PRAGMA table_info(company_profiles)").fetchall())
+
     def save(self, profile: CompanyProfile) -> None:
         self._execute(
             f"INSERT INTO company_profiles ({_COLS})"
@@ -35,16 +41,24 @@ class SqliteCompanyProfileRepository(SettingsRepositoryBase):
             " updated_at=excluded.updated_at",
             self._params(profile),
         )
+        if self._has_privacy_notice_url():
+            self._execute("UPDATE company_profiles SET privacy_notice_url=? WHERE id=?",
+                          (profile.privacy_notice_url, profile.id))
 
     def get(self, profile_id: str) -> CompanyProfile | None:
-        row = self._query_one(f"SELECT {_COLS} FROM company_profiles WHERE id=?", (profile_id,))
+        row = self._query_one(f"SELECT {self._cols()} FROM company_profiles WHERE id=?",
+                              (profile_id,))
         return self._hydrate(row) if row else None
 
     def list_active(self) -> list[CompanyProfile]:
-        rows = self._query(f"SELECT {_COLS} FROM company_profiles WHERE active=1 ORDER BY legal_name")
+        rows = self._query(
+            f"SELECT {self._cols()} FROM company_profiles WHERE active=1 ORDER BY legal_name")
         return [self._hydrate(row) for row in rows]
 
     # helpers -----------------------------------------------------------------
+    def _cols(self) -> str:
+        return _COLS + (", privacy_notice_url" if self._has_privacy_notice_url() else "")
+
     @staticmethod
     def _params(profile: CompanyProfile) -> tuple:
         return (
@@ -67,4 +81,6 @@ class SqliteCompanyProfileRepository(SettingsRepositoryBase):
             default_currency=row["default_currency"], default_timezone=row["default_timezone"],
             default_locale=row["default_locale"], fiscal_regime_reference=row["fiscal_regime_reference"],
             active=bool(row["active"]), created_at=row["created_at"], updated_at=row["updated_at"],
+            privacy_notice_url=(row["privacy_notice_url"] if "privacy_notice_url" in row.keys()
+                                else None),
         )

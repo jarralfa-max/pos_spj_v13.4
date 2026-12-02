@@ -1,9 +1,8 @@
 """AssetTag — physical/QR/barcode tag attached to an asset (ASSET-13, §14, §49-51).
 
 The QR never exposes the internal UUID directly (§14, §50) — ``qr_public_token``
-is a distinct opaque identifier from ``asset_id``, generated the same
-canonical way (``new_uuid()``) but never used to look up the asset by anyone
-outside the tag-resolution path. ``tag_number`` is the human/commercial
+is an opaque random token from ``secrets`` (SDLC-ASSET-009), unrelated to any
+identity: a UUIDv7 would leak the issue timestamp. ``tag_number`` is the human/commercial
 identifier printed on the label; the entity's own ``id`` is the internal
 UUIDv7, also never printed (§13's asset_number vs UUID distinction applies
 here too).
@@ -11,6 +10,7 @@ here too).
 
 from __future__ import annotations
 
+import secrets
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
@@ -19,6 +19,11 @@ from backend.domain.assets.exceptions import AssetDomainError, AssetTagStateInva
 from backend.shared.ids import new_uuid
 
 _TERMINAL = frozenset({AssetTagStatus.REPLACED, AssetTagStatus.VOID})
+_QR_TOKEN_BYTES = 24  # 192 bits -> 32 caracteres URL-safe
+
+
+def new_qr_public_token() -> str:
+    return secrets.token_urlsafe(_QR_TOKEN_BYTES)
 
 
 def _utcnow() -> str:
@@ -53,7 +58,7 @@ class AssetTag:
             raise AssetDomainError("AssetTag.tag_number is required")
         return cls(
             id=new_uuid(), asset_id=asset_id, tag_number=tag_number.strip(),
-            qr_public_token=new_uuid(), tag_type=tag_type, operation_id=operation_id,
+            qr_public_token=new_qr_public_token(), tag_type=tag_type, operation_id=operation_id,
             barcode_value=barcode_value, replaces_tag_id=replaces_tag_id,
         )
 

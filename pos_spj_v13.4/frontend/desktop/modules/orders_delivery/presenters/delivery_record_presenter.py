@@ -86,6 +86,7 @@ AUDIT_ACTION_LABELS: dict[str, str] = {
     "DELIVERY_PIN_THRESHOLD_UPDATED": "Monto de PIN de entrega cambiado",
     "DELIVERY_PIN_ISSUED": "PIN de entrega emitido",
     "DELIVERY_NOTIFICATION_SETTINGS_UPDATED": "Avisos de la sucursal cambiados",
+    "CUSTOMER_ADJUSTMENT_ACCEPTED_PENDING_STAFF": "Cliente aceptó ajuste mayor al tope (falta sucursal)",
 }
 
 AUDIT_ENTITY_LABELS: dict[str, str] = {

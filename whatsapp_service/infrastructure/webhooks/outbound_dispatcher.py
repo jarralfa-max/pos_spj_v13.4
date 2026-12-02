@@ -23,14 +23,16 @@ logger = logging.getLogger("wa.outbound_dispatcher")
 
 
 class OutboundDispatcher:
-    def __init__(self, root) -> None:
-        self._root = root
+    def __init__(self, *, outbox, provider_gateway) -> None:
+        # SDLC-WA-016: dependencias explícitas, no el CompositionRoot.
+        self._outbox = outbox
+        self._provider_gateway = provider_gateway
 
     async def run_once(self, *, limit: int = 10) -> int:
         """Reclama hasta `limit` mensajes pendientes-y-vencidos (PENDING,
         `next_retry_at` cumplido) y los despacha. Retorna cuántos se
         reclamaron (no cuántos tuvieron éxito — ver logs)."""
-        outbox = self._root.outbox
+        outbox = self._outbox
         messages = outbox.claim_due(limit=limit)
         for message in messages:
             await self._dispatch_one(message)
@@ -44,7 +46,7 @@ class OutboundDispatcher:
         previo), no hace nada — la garantía de entrega eventual sigue
         siendo `run_once()` corriendo periódicamente, esto es solo un
         intento adelantado, no un camino de envío distinto."""
-        outbox = self._root.outbox
+        outbox = self._outbox
         message = outbox.get_by_id(message_id)
         if message is None:
             raise ValueError(f"OutboxMessage {message_id} no encontrado")
@@ -56,8 +58,8 @@ class OutboundDispatcher:
         return message
 
     async def _dispatch_one(self, message: OutboxMessage) -> None:
-        outbox = self._root.outbox
-        gateway = self._root.provider_gateway
+        outbox = self._outbox
+        gateway = self._provider_gateway
         try:
             payload = message.payload
             if payload["kind"] == "text":

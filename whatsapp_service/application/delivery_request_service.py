@@ -47,8 +47,11 @@ def _fingerprint(order_external_id: str, address: str, delivery_date: str) -> st
 
 
 class DeliveryRequestService:
-    def __init__(self, root) -> None:
-        self._root = root
+    def __init__(self, *, delivery_requests, idempotency, delivery) -> None:
+        # SDLC-WA-016: dependencias explícitas, no el CompositionRoot.
+        self._delivery_requests = delivery_requests
+        self._idempotency = idempotency
+        self._delivery = delivery
 
     async def request_delivery(
         self, *, conversation_id: str, order_external_id: str, address: str,
@@ -56,9 +59,9 @@ class DeliveryRequestService:
     ) -> DeliveryRequestResult:
         fingerprint = _fingerprint(order_external_id, address, delivery_date)
 
-        existing = self._root.idempotency.get_by_fingerprint(fingerprint)
+        existing = self._idempotency.get_by_fingerprint(fingerprint)
         if existing is not None and existing.result_reference:
-            request = self._root.delivery_requests.get_by_order_external_id(order_external_id)
+            request = self._delivery_requests.get_by_order_external_id(order_external_id)
             if request is None:
                 # No debería ocurrir en operación normal (el fingerprint solo
                 # se registra tras crear la solicitud) — degradar explícito
@@ -77,7 +80,7 @@ class DeliveryRequestService:
             conversation_id=conversation_id, order_external_id=order_external_id,
             address=address, delivery_date=delivery_date, customer_phone=customer_phone,
         )
-        self._root.delivery_requests.save(request)
+        self._delivery_requests.save(request)
 
         if existing is not None:
             record = existing
@@ -87,18 +90,18 @@ class DeliveryRequestService:
                 operation_type="SCHEDULE_DELIVERY", aggregate_type="DELIVERY_REQUEST",
                 aggregate_id=request.id, fingerprint=fingerprint,
             )
-        self._root.idempotency.save(record)
+        self._idempotency.save(record)
 
         try:
-            ok = await self._root.delivery.schedule(
+            ok = await self._delivery.schedule(
                 order_id=order_external_id, address=address,
                 delivery_date=delivery_date, customer_phone=customer_phone,
             )
         except Exception:
             request.mark_failed("Error al comunicar con el ERP")
-            self._root.delivery_requests.save(request)
+            self._delivery_requests.save(request)
             record.fail()
-            self._root.idempotency.save(record)
+            self._idempotency.save(record)
             raise
 
         if ok:
@@ -108,6 +111,6 @@ class DeliveryRequestService:
             request.mark_failed("El ERP no pudo programar la entrega")
             record.fail()
 
-        self._root.delivery_requests.save(request)
-        self._root.idempotency.save(record)
+        self._delivery_requests.save(request)
+        self._idempotency.save(record)
         return DeliveryRequestResult(request=request, scheduled=ok, deduplicated=False)

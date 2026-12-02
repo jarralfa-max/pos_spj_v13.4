@@ -64,3 +64,17 @@ class AuthorizerPermissionChecker:
             user_id, self._branch_id)
         # La MISMA regla que `PermissionEvaluator` (PER-07): no una copia.
         return bool(codes) and is_granted(codes, permission_code)
+
+    def can_access_branch(self, user_id: str, branch_id: str) -> bool:
+        """SDLC-ARQ-SCOPE-001: el alcance por roles del usuario cubre la sucursal.
+        Sin estructura de alcances en la base, falla cerrado."""
+        from backend.application.security.access_scope import AccessScopeResolver
+
+        user_id = str(user_id or "").strip()
+        if not user_id or not str(branch_id or "").strip():
+            return False
+        repository = SqlitePermissionRepository(self._conn)
+        if not repository.user_is_active(user_id):
+            return False
+        resolver = AccessScopeResolver(repository)
+        return bool(resolver.supports_scopes and resolver.covers(user_id, str(branch_id)))

@@ -26,14 +26,16 @@ from whatsapp_service.domain.whatsapp.entities.outbox_message import OutboxMessa
 
 
 class NotificationService:
-    def __init__(self, root) -> None:
-        self._root = root
+    def __init__(self, *, outbound_message_service, outbound_dispatcher) -> None:
+        # SDLC-WA-016: dependencias explícitas, no el CompositionRoot.
+        self._outbound_message_service = outbound_message_service
+        self._outbound_dispatcher = outbound_dispatcher
 
     async def _enqueue_and_attempt(self, *, phone: str, body: str, operation_id: str) -> OutboxMessage:
-        message = self._root.outbound_message_service.enqueue_text(
+        message = self._outbound_message_service.enqueue_text(
             destination_phone=phone, body=body, operation_id=operation_id,
         )
-        return await self._root.outbound_dispatcher.dispatch_now(message.id)
+        return await self._outbound_dispatcher.dispatch_now(message.id)
 
     async def notify_order_ready(self, *, phone: str, folio: str, branch_name: str = "") -> OutboxMessage:
         suffix = f" en {branch_name}" if branch_name else ""
@@ -62,5 +64,5 @@ class NotificationService:
         # clave de negocio propia que lo identifique (a diferencia de los
         # tres anteriores, atados a un folio); cada llamada encola una
         # entrada nueva, mismo comportamiento que el legacy `/api/notify/send`.
-        message_out = self._root.outbound_message_service.enqueue_text(destination_phone=phone, body=message)
-        return await self._root.outbound_dispatcher.dispatch_now(message_out.id)
+        message_out = self._outbound_message_service.enqueue_text(destination_phone=phone, body=message)
+        return await self._outbound_dispatcher.dispatch_now(message_out.id)

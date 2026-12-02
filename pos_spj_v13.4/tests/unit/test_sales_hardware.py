@@ -363,7 +363,6 @@ class TestCustomerDisplayQueryService:
             unit_price=Decimal("10.00"), actor_user_id=cashier, operation_id=new_uuid())
         sale = SaleRepository(conn).get(sale_id)
         sale.begin_checkout()
-        sale.mark_payment_pending()
         sale.record_payment(method=PaymentMethod.CASH, amount=Decimal("10.00"),
                             captured_by_user_id=cashier)
         sale.complete()

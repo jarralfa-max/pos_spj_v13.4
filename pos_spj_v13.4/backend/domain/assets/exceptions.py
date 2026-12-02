@@ -45,6 +45,11 @@ class DuplicateOperationError(AssetDomainError):
     existing result as success rather than retry the mutation (§88)."""
 
 
+class AssetConcurrencyError(AssetDomainError):
+    """The stored ``version`` changed since the record was read: someone else
+    saved it first (optimistic concurrency, SDLC-ASSET-010). Reload and retry."""
+
+
 class InvalidMoneyError(AssetDomainError):
     pass
 
@@ -163,9 +168,9 @@ class AssetTagNotFoundError(AssetDomainError):
 
 
 class AssetTagDuplicateError(AssetDomainError):
-    """A tag_number or qr_public_token collision — enforced by a UNIQUE
-    constraint at the persistence layer (§88), guarded here at creation time
-    for the in-memory/domain case."""
+    """A tag_number or qr_public_token collision. Raised by the persistence
+    layer when its UNIQUE constraints fire (SDLC-ASSET-010); the domain cannot
+    see other tags, so it does not guard this itself."""
 
 
 class AssetTagStateInvalidError(AssetDomainError):
