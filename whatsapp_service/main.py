@@ -34,79 +34,10 @@ install_redaction_filter()
 logger = logging.getLogger("wa.main")
 
 
-# ── Gate de arranque en producción (WA-1) ───────────────────────────────────────
-def _assert_production_secrets_configured() -> None:
-    """Aborta el arranque si faltan secretos críticos en producción.
-
-    Antes de WA-1 (whatsapp_security_audit.md, §2/S4) no existía ningún
-    chequeo de arranque que exigiera `WA_APP_SECRET`/`WA_INTERNAL_API_KEY`/etc.
-    en producción — el proyecto ya tenía este patrón implementado para un
-    tipo de riesgo distinto (`erp/bridge.py::_assert_sqlite_write_allowed`,
-    escrituras SQLite bloqueadas en producción sin `ERP_API_URL`), pero nunca
-    se aplicó a los secretos de webhook/auth. Se extrae como función standalone
-    (en vez de código inline en `lifespan()`) específicamente para poder
-    testearla sin levantar el FastAPI app/DB/migraciones completos.
-
-    Sin `MP_ACCESS_TOKEN` configurado, MercadoPago no está en uso, así que no
-    se exige `MP_WEBHOOK_SECRET` en ese caso.
-    """
-    from whatsapp_service.config.settings import (
-        is_production,
-        get_meta_access_token,
-        get_meta_phone_number_id,
-        get_verify_token,
-        get_app_secret,
-        get_internal_api_key,
-        get_mp_webhook_secret,
-        get_mp_access_token,
-    )
-
-    if not is_production():
-        return
-
-    required = {
-        "WA_ACCESS_TOKEN (get_meta_access_token)": get_meta_access_token(),
-        "WA_PHONE_NUMBER_ID (get_meta_phone_number_id)": get_meta_phone_number_id(),
-        "WA_VERIFY_TOKEN (get_verify_token)": get_verify_token(),
-        "WA_APP_SECRET (get_app_secret)": get_app_secret(),
-        "WA_INTERNAL_API_KEY (get_internal_api_key)": get_internal_api_key(),
-    }
-    if get_mp_access_token():
-        required["MP_WEBHOOK_SECRET (get_mp_webhook_secret)"] = get_mp_webhook_secret()
-
-    missing = [name for name, value in required.items() if not value]
-    if missing:
-        raise RuntimeError(
-            "No se puede arrancar en producción: faltan secretos críticos de "
-            "seguridad del canal WhatsApp: " + ", ".join(missing) + ". "
-            "Configúralos desde el módulo WhatsApp (BD, configuraciones.wa_*) "
-            "o variables de entorno antes de reintentar el arranque."
-        )
-
-
-def _log_webhook_security_status() -> None:
-    """SDLC-WA-002: deja en el log de arranque si se aceptan webhooks sin firma."""
-    from whatsapp_service.config.settings import describe_webhook_security
-
-    status = describe_webhook_security()
-    allowed = status["unsigned_allowed"]
-    logger.log(
-        logging.WARNING if allowed else logging.INFO,
-        "Firma de webhooks: entorno=%s instalado=%s webhooks_sin_firma=%s",
-        status["env"],
-        "sí" if status["installed"] else "no",
-        "permitido" if allowed else "bloqueado",
-    )
-    if status["unrecognized_env_value"]:
-        logger.warning(
-            "APP_ENV/ENVIRONMENT con valor no reconocido (%r); se trata como %s.",
-            status["unrecognized_env_value"], status["env"],
-        )
-    if status["opt_in_ignored_reason"]:
-        logger.warning(
-            "WA_ALLOW_UNSIGNED_WEBHOOKS se ignoró por %s.",
-            status["opt_in_ignored_reason"],
-        )
+from whatsapp_service.bootstrap.startup_gates import (  # noqa: E402
+    assert_production_secrets_configured as _assert_production_secrets_configured,
+    log_webhook_security_status as _log_webhook_security_status,
+)
 
 
 # ── Lifecycle ─────────────────────────────────────────────────────────────────

@@ -22,10 +22,10 @@ def start_composition_root(db_path: str) -> WhatsAppCompositionRoot:
     el CompositionRoot. El llamador es dueño del ciclo de vida de la
     conexión resultante — usar `stop_composition_root()` para cerrarla."""
     from whatsapp_service.config.settings import is_production
-    from whatsapp_service.main import _assert_production_secrets_configured
+    from whatsapp_service.bootstrap.startup_gates import assert_production_secrets_configured
 
     if is_production():
-        _assert_production_secrets_configured()
+        assert_production_secrets_configured()
 
     conn = sqlite3.connect(db_path, check_same_thread=False)
     root = WhatsAppCompositionRoot(conn)
