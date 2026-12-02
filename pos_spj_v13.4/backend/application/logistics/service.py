@@ -120,6 +120,8 @@ class LogisticsApplicationService:
     def create_shipment(self, *, actor_user_id: str,
                         shipment: LogisticsShipment) -> LogisticsShipment:
         self._auth.require(actor_user_id, LogisticsPermissions.SHIPMENT_CREATE)
+        # SDLC-ARQ-SCOPE-001: destino explícito y dentro del alcance del usuario.
+        self._auth.require_branch(actor_user_id, shipment.destination_branch_id, role="destino")
         existing = self._repo.get_shipment_by_operation(shipment.operation_id)
         if existing:
             return existing

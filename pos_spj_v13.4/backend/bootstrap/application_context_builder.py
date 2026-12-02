@@ -80,6 +80,7 @@ class ApplicationContextBuilder:
 
     def build(
         self, auth_result: AuthenticationResult, *, workstation_type: str = "",
+        branchless: bool = False,
     ) -> ApplicationContext:
         credentials = auth_result.credentials
         session = auth_result.session
@@ -90,7 +91,21 @@ class ApplicationContextBuilder:
         resolver = AccessScopeResolver(permission_repo)
 
         site_id, site_name = self._session_site()
-        if site_id and resolver.supports_scopes and not resolver.covers(credentials.id, site_id):
+        anchor_id = site_id   # el anclaje de la estación no cambia (SDLC-ARQ-TERM-002)
+        # SDLC-ARQ-SCOPE-001: sin sucursal sólo un perfil transversal y sólo en
+        # estaciones LOGISTICS, BACK_OFFICE o ADMIN; se abre si la pide, si la
+        # estación no tiene ancla o si su alcance no cubre el sitio anclado.
+        station_type = workstation_type or self._station_type()
+        sin_sucursal = False
+        if branchless or not site_id or (
+                resolver.supports_scopes and not resolver.covers(credentials.id, site_id)):
+            sin_sucursal = self._branchless_allowed(resolver, credentials.id, station_type)
+            if branchless and not sin_sucursal:
+                raise SiteAccessDeniedError("una sesión sin sucursal en esta estación")
+        if sin_sucursal:
+            site_id, site_name = "", ""
+        elif site_id and resolver.supports_scopes and not resolver.covers(credentials.id,
+                                                                            site_id):
             raise SiteAccessDeniedError(site_name or site_id)
 
         query = PermissionQueryService(permission_repo)
@@ -113,7 +128,7 @@ class ApplicationContextBuilder:
         else:
             assigned = frozenset(branches.assigned_branch_ids(credentials.id))
 
-        terminal_id = register_terminal(self._conn, branch_id=site_id,
+        terminal_id = register_terminal(self._conn, branch_id=anchor_id,
                                         workstation_type=workstation_type)
         context = ApplicationContext(
             installation_id=installation.id if installation else "",
@@ -125,7 +140,8 @@ class ApplicationContextBuilder:
             # Inventario, Compras, Finanzas…) se ofrece ni se concede: sesión de
             # reparación (SDLC-ARQ-TERM-002).
             site_capabilities=(self._site_capabilities(site_id) if site_id
-                               else frozenset()),
+                               else None if sin_sucursal else frozenset()),
+            branchless=sin_sucursal,
             # Id persistente de la terminal, no el hostname (SDLC-ARQ-TERM-001).
             # `default_workstation_id()` sólo queda para bases sin el registro.
             workstation_id=(session.workstation_id or terminal_id
@@ -139,10 +155,33 @@ class ApplicationContextBuilder:
             session_id=session.session_id,
             capabilities=enabled_capabilities_for(AppPaths.from_environment()),
         )
-        if not site_id and not PermissionEvaluator(context).has_permission(
+        if not site_id and not sin_sucursal and not PermissionEvaluator(context).has_permission(
                 ConfiguracionPermissions.ESTACION_REANCLAR):
             raise StationNotAnchoredError()
         return context
+
+    @staticmethod
+    def _branchless_allowed(resolver, user_id: str, station_type: str) -> bool:
+        """Transversal = alcance de toda la empresa o de más de un sitio."""
+        from backend.domain.organization.branchless_session import branchless_session_allowed
+
+        if not resolver.supports_scopes:
+            return False
+        alcance = resolver.reach(user_id)
+        transversal = alcance.company_wide or len(alcance.site_ids) > 1
+        return branchless_session_allowed(station_type, transversal=transversal)
+
+    def _station_type(self) -> str:
+        """Tipo de ESTA estación (Configuración → Estaciones); `""` si no hay registro."""
+        from backend.bootstrap.terminal_identity import current_terminal_id
+        from backend.infrastructure.db.repositories.settings.terminal_identity_repository import (
+            SqliteTerminalIdentityRepository,
+        )
+
+        terminal = current_terminal_id(self._conn)
+        if not terminal:
+            return ""
+        return SqliteTerminalIdentityRepository(self._conn).workstation_type(terminal)
 
     def _session_site(self) -> tuple[str, str]:
         """El sitio anclado a esta estación, o `("", "")` si no tiene ancla.

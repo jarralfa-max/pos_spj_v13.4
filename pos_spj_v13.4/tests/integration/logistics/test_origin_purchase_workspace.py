@@ -20,6 +20,10 @@ class Allow:
     def has_permission(self, _user, _permission):
         return True
 
+    def can_access_branch(self, user_id, branch_id):
+        # SDLC-ARQ-SCOPE-001: el doble declara su alcance (Logística falla cerrado).
+        return True
+
 
 def _connection():
     connection = sqlite3.connect(":memory:")
