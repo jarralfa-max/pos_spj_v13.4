@@ -32,4 +32,6 @@ Nota de entorno: `PYTHONPATH` con rutas `/c/...` desde Git Bash no lo entiende P
 
 ## Fase B — decisiones del 2026-12-01
 
-(pendiente)
+| Ítem | Estado | Commit | Prueba | Notas |
+|---|---|---|---|---|
+| SDLC-WA-034 | LISTO | `bc7ee1f8` | `tests/integration/test_wa034_privacy_notice_registration.py` (6), `whatsapp_service/tests/test_wa034_privacy_notice_flow.py` (5); WA 908 passed/13 failed (lÃ­nea base); ConfiguraciÃ³n/empresa 255 passed | MigraciÃ³n 480. Rutas nuevas `GET /api/v1/clientes/aviso-privacidad` y `POST /api/v1/clientes/registro` (antes no existÃ­an). Datos pedidos: nombre y direcciÃ³n (respuesta del intent). VersiÃ³n y vigencia en `backend/domain/customer_privacy/privacy_notice.py`; razÃ³n social = `company_profiles.legal_name`, enlace = `company_profiles.privacy_notice_url` (nuevo campo en el diÃ¡logo de Empresa). La versiÃ³n queda en `evidence_reference` del consentimiento (`AP-WA-v1|vigente desde 2026-12-01|whatsapp:+â€¦`). `create_cliente_minimo` sigue en el bridge (lo usa su prueba legacy) pero el registro ya no lo llama. Alta y consentimiento son dos unidades de trabajo: un fallo entre ambas se repara reintentando con el mismo `operation_id` (idempotente). |
