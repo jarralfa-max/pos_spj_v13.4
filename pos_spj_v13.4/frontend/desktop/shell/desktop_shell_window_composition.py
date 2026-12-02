@@ -349,13 +349,17 @@ def _orders_delivery_outbox_tick(connection):
     return tick
 
 
+def _background_ticks():
+    """Las pasadas que necesitan infraestructura, compuestas en
+    `backend/infrastructure/desktop` (un solo punto de importación)."""
+    from backend.infrastructure.desktop import background_ticks
+    return background_ticks
+
+
 def _orders_delivery_notices_tick(connection):
     """Reintenta los avisos al cliente de Pedidos (idempotente por mensaje)."""
     def tick():
-        from backend.infrastructure.integrations.orders_delivery_notice_outbox import (
-            OrdersDeliveryNoticeOutbox,
-        )
-        return OrdersDeliveryNoticeOutbox(connection).drain()
+        return _background_ticks().drain_orders_delivery_notices(connection)
     return tick
 
 
@@ -380,8 +384,7 @@ def _finance_cycle_tick(connection):
 def _replication_tick(connection):
     """Una pasada de replicación (sin vinculación al central no hace nada)."""
     def tick():
-        from backend.infrastructure.sync.station_transport import run_station_replication
-        return run_station_replication(connection)
+        return _background_ticks().run_station_replication_pass(connection)
     return tick
 
 
