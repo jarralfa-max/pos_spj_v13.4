@@ -97,11 +97,13 @@ class StationCapabilityAuthorizer:
     estación al ejecutar el caso de uso."""
 
     def allows(self, envelope, station) -> bool:
-        from backend.domain.sync.station_capabilities import allows_context, capabilities_for
+        from backend.domain.sync.station_capabilities import allows_fact, capabilities_for
 
         capacidades = capabilities_for(station.get("workstation_type"),
                                        station.get("capabilities"))
-        return allows_context(capacidades, envelope.aggregate_type)
+        # Fase C (2026-12-01): un hecho de otra área sólo pasa como consecuencia de
+        # una operación permitida y con el identificador de esa operación.
+        return allows_fact(capacidades, envelope.aggregate_type, envelope.payload)
 
 
 #: Nombre anterior (se conserva para quien lo importe).
@@ -206,11 +208,25 @@ class CentralIngestionService:
         """SDLC-SEC-003: un hecho que la estación no puede enviar NO se borra: queda
         guardado como conflicto `CAPABILITY_NOT_ALLOWED` (cuarentena) y aparece en
         la bandeja de conflictos del administrador."""
+        from backend.domain.sync.station_capabilities import (
+            allows_context, capabilities_for, origin_of,
+        )
+
         estacion_id = str(station["id"])
+        capacidades = capabilities_for(station.get("workstation_type"),
+                                       station.get("capabilities"))
+        origen = origin_of(sobre.aggregate_type, sobre.payload)
         detalle = {"station_id": estacion_id,
                    "workstation_type": station.get("workstation_type"),
                    "capabilities": list(station.get("capabilities") or ()),
-                   "aggregate_type": sobre.aggregate_type, "event_type": sobre.event_type}
+                   "aggregate_type": sobre.aggregate_type, "event_type": sobre.event_type,
+                   # Por qué: el área no es de la estación, o es una consecuencia sin
+                   # la operación de origen (o con una que la estación no tiene).
+                   "reason": ("CONSEQUENCE_WITHOUT_ALLOWED_ORIGIN"
+                              if allows_context(capacidades, sobre.aggregate_type)
+                              else "CONTEXT_NOT_ALLOWED"),
+                   "origin": ({"context": origen[0], "document_id": origen[1]}
+                              if origen else None)}
         try:
             with self._repo.savepoint():
                 if self._repo.fact_hash(sobre.event_id) is None and \

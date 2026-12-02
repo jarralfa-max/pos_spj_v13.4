@@ -196,6 +196,8 @@ class ReserveStockForProductionUseCase:
                           product_id=product_id, branch_id=branch_id,
                           warehouse_id=warehouse_id, actor_user_id=actor_user_id,
                           source_document_id=source_document_id,
+                          # SDLC-SEC-003 fase C: el tipo de documento de origen.
+                          source_document_type=self._SOURCE.value,
                           correlation_id=operation_id)
                     lineas.append(ProductionReservationLine(
                         reserva.id, rebanada.lot_id, rebanada.location_id, rebanada.quantity))

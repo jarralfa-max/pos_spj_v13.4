@@ -238,3 +238,39 @@ class TestReservationQueryId:
         rows = ReservationQueryService(conn).list_active_for_product(
             product_id="p1", branch_id="b1")
         assert len(rows) == 1 and rows[0]["id"] == r.entity_id
+
+
+class TestReservationEventsCarryTheirOrigin:
+    """SDLC-SEC-003 fase C: el central acepta un hecho de Inventario enviado por una
+    caja sólo si trae la operación de origen; las reservas no la publicaban."""
+
+    @staticmethod
+    def _payloads(conn, event_name):
+        import json
+        return [json.loads(r[0]) for r in conn.execute(
+            "SELECT payload_json FROM inventory_outbox WHERE event_name=?", (event_name,))]
+
+    def test_reserved_and_released_carry_source_document(self, conn):
+        _receipt(conn, "10")
+        res = _reserve(conn, "4")
+        ReleaseReservationUseCase().execute(conn, reservation_id=res.entity_id,
+                                            operation_id="op-rel", actor_user_id="u1")
+        for nombre in ("INVENTORY_RESERVED", "INVENTORY_RESERVATION_RELEASED"):
+            (payload,) = self._payloads(conn, nombre)
+            assert payload["source_document_type"] == "SALE"
+            assert payload["source_document_id"] == "s1"
+
+    def test_sale_reservation_carries_source_document_type(self, conn):
+        from backend.application.inventory.use_cases.sale_reservation_use_cases import (
+            ReserveStockForSaleUseCase,
+        )
+        _receipt(conn, "10")
+        res = ReserveStockForSaleUseCase(
+            InventoryAuthorizationPolicy.permissive_for_tests()).execute(
+            conn, product_id="p1", branch_id="b1", warehouse_id="w1",
+            quantity=Decimal("3"), source_document_id="venta-1", operation_id="op-v",
+            actor_user_id="u1", lot_required=False)
+        assert res.success, res.message
+        (payload,) = self._payloads(conn, "INVENTORY_RESERVED")
+        assert payload["source_document_type"] == "SALE"
+        assert payload["source_document_id"] == "venta-1"
