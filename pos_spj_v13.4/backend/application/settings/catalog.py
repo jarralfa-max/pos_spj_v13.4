@@ -302,13 +302,24 @@ SETTINGS_CATALOG: tuple[SettingSpec, ...] = (
         allowed_values=("pdf", "jpg", "png", "docx", "xlsx"),
         allowed_scopes=frozenset({_G, ScopeType.COMPANY})),
     # ── Pagos: tarifa del procesador para la liquidación (SDLC-PAY-018) ──
-    # Sin tarifa (0 y 0) la liquidación exige la comisión conocida del reporte:
-    # nunca se inventa una comisión.
+    # Fase C (2026-12-01): una tarifa por medio de cobro y plazo de liberación; sólo
+    # ESTIMA (la liquidación siempre captura la comisión real del reporte y la
+    # diferencia va en su propio asiento). Sin tarifa no hay estimación: nunca se
+    # inventa una comisión. Los porcentajes los captura el responsable.
+    SettingSpec(
+        "payments.processor_fee_tariffs", "payments", "Procesador de pagos",
+        "Tarifas por medio de cobro y plazo", ValueType.JSON_SCHEMA, {},
+        "Medio (POINT, PAYMENT_LINK, QR) → días de liberación (0 = al momento) → "
+        '{"percent": "3.49", "fixed": "0", "vat_percent": "16"}. Ejemplo: '
+        '{"POINT": {"0": {"percent": "3.49"}}, "QR": {"14": {"percent": "2.50"}}}.',
+        allowed_scopes=frozenset({_G, ScopeType.BRANCH})),
+    # Claves de la fase B: tarifa GENERAL de compatibilidad; sólo se usa si el medio
+    # y plazo de la liquidación no tienen tarifa propia.
     SettingSpec(
         "payments.processor_fee_percent", "payments", "Procesador de pagos",
         "Comisión del procesador (%)", ValueType.DECIMAL, Decimal("0"),
-        "Porcentaje sobre el bruto liquidado (p. ej. 3.49). Se usa para estimar la "
-        "comisión cuando no se captura la del reporte de liquidación.",
+        "Tarifa general (compatibilidad): sólo estima cuando el medio de cobro y el "
+        "plazo no tienen tarifa propia en «Tarifas por medio de cobro y plazo».",
         validation_schema={"min": 0, "max": 100},
         allowed_scopes=frozenset({_G, ScopeType.BRANCH})),
     SettingSpec(

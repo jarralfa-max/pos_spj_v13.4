@@ -5,6 +5,19 @@ documentarse aquí antes del commit.
 
 ---
 
+## 484 — tarifas del procesador por medio de cobro y plazo (SDLC-PAY-018, fase C) — 2026-12-01
+
+- Respuesta del responsable (2026-12-01): una tarifa por medio de cobro (Point, enlace de pago, QR) y
+  plazo de liberación (al momento = 0 días, o N días), capturada en Parámetros; sólo ESTIMA. Cada
+  liquidación captura la comisión real del reporte y la diferencia contra lo estimado va en su propio
+  asiento (perfil `PROCESSOR_SETTLEMENT` + espejo 1115; sin cuenta nueva).
+- Sincroniza el catálogo gobernado: `payments.processor_fee_tariffs` (JSON, omisión `{}` = ninguna
+  tarifa inventada; ámbitos GLOBAL y BRANCH). Las claves de la 482 (`payments.processor_fee_percent`,
+  `_fixed`, `_vat_percent`) se conservan como tarifa general de compatibilidad. Sin esquema.
+- Idempotente. Probada en `tests/integration/finance/test_processor_settlement.py` (dos corridas) y con
+  el motor oficial sobre bases temporales (ver bitácora de la integración ronda 3, fase C).
+- Reversa: revertir el commit (la definición queda sin uso).
+
 ## p007 (carril PostgreSQL central) — capacidades de las estaciones enroladas (SDLC-SEC-003) — 2026-12-01
 
 - Decisión del responsable (2026-12-01): capacidades derivadas del tipo de estación (POS, WAREHOUSE,

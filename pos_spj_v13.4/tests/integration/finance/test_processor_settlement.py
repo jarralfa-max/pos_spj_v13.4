@@ -70,6 +70,7 @@ def test_known_fee_settlement_is_one_balanced_entry_without_revenue(conn):
     _venta(conn)
     ingreso_antes = _saldo(conn, "4101")
     r = _liquidar(conn, known_fee="35.00", known_fee_vat="5.60", reference="MP-LIQ-1")
+    assert r["fee_difference_journal_entry_id"] is None   # sin tarifa: no hay estimación
     lineas = _lineas(conn, r["journal_entry_id"])
     assert lineas == {"1110": (Decimal("959.40"), Decimal("0.00")),
                       "6140": (Decimal("35.00"), Decimal("0.00")),
@@ -83,17 +84,11 @@ def test_known_fee_settlement_is_one_balanced_entry_without_revenue(conn):
     assert auditoria == 1
 
 
-def test_estimated_fee_comes_from_configured_tariff(conn):
-    r = _liquidar(conn, tariff=ProcessorFeeTariff(percent=Decimal("3.49"),
-                                                  vat_percent=Decimal("16")))
-    assert (r["fee"], r["fee_vat"], r["net"], r["fee_source"]) == (
-        "34.90", "5.58", "959.52", "ESTIMATED")
-    lineas = _lineas(conn, r["journal_entry_id"])
-    assert sum(d for d, _ in lineas.values()) == sum(c for _, c in lineas.values())
-
-
-def test_without_tariff_or_known_fee_nothing_is_invented(conn):
-    with pytest.raises(FinanceDomainError, match="tarifa"):
+def test_real_fee_is_mandatory_tariff_only_estimates(conn):
+    """Fase C: la tarifa sólo estima; sin la comisión real no se liquida."""
+    with pytest.raises(FinanceDomainError, match="comisión real"):
+        _liquidar(conn, tariff=ProcessorFeeTariff(percent=Decimal("3.49")))
+    with pytest.raises(FinanceDomainError, match="comisión real"):
         _liquidar(conn, tariff=ProcessorFeeTariff(percent=Decimal("0")))
     assert conn.execute("SELECT COUNT(*) FROM treasury_movements").fetchone()[0] == 0
 
@@ -142,3 +137,140 @@ def test_migration_482_adds_settlement_profile_to_seeded_books(conn):
     assert len(filas) == 1
     r = _liquidar(conn, known_fee="10", known_fee_vat="1.60")
     assert set(_lineas(conn, r["journal_entry_id"])) == {"1110", "6140", "1170", "1115"}
+
+
+
+# ── Fase C (respuesta del 2026-12-01): tarifa por medio y plazo; diferencia aparte ──
+
+def _poner_valor(conn, clave, valor):
+    """Guarda un valor GLOBAL por el mismo camino que Parámetros (gobernado)."""
+    from backend.application.settings.catalog import sync_configuration_catalog
+    from backend.application.settings.governance import GovernedSettingsWriter
+    from backend.infrastructure.db.schema.settings_schema import create_settings_schema
+
+    from backend.infrastructure.db.schema.configuracion_security_schema import (
+        create_configuracion_security_schema,
+    )
+    create_settings_schema(conn)
+    create_configuracion_security_schema(conn)
+    sync_configuration_catalog(conn)
+    GovernedSettingsWriter(conn).stage({clave: valor}, actor_user_id=new_uuid(),
+                                       reason="prueba", operation_id=new_uuid())
+    conn.commit()
+
+
+def test_tariff_table_is_per_method_and_release_term():
+    from backend.domain.finance.services.processor_fee_tariff import (
+        ProcessorTariffError, parse_tariff_table, tariff_for,
+    )
+    tabla = parse_tariff_table({"POINT": {"0": {"percent": "3.49"},
+                                          "14": {"percent": "2.89", "fixed": "1"}},
+                                "qr": {"0": {"percent": "3.49", "vat_percent": "16"}}})
+    assert tariff_for(tabla, "POINT", 0).percent == Decimal("3.49")
+    assert tariff_for(tabla, "POINT", 14).fixed == Decimal("1")
+    assert tariff_for(tabla, "QR", 0) is not None
+    assert tariff_for(tabla, "PAYMENT_LINK", 0) is None    # sin tarifa: no se inventa
+    assert tariff_for(tabla, "POINT", 7) is None           # ni se aproxima con otro plazo
+    assert parse_tariff_table({}) == {}
+    for malo in ({"TARJETA": {"0": {"percent": "1"}}}, {"QR": {"pronto": {"percent": "1"}}},
+                 {"QR": {"0": {"fixed": "1"}}}, {"QR": {"0": {"percent": 3.49}}},
+                 {"QR": {"0": {"percent": "-1"}}}):
+        with pytest.raises(ProcessorTariffError):
+            parse_tariff_table(malo)
+
+
+def test_difference_between_real_and_estimated_fee_goes_in_its_own_entry(conn):
+    import json
+    _venta(conn)
+    tarifa = ProcessorFeeTariff(percent=Decimal("3.49"), vat_percent=Decimal("16"))
+    # estimada 34.90 + IVA 5.58; real del reporte 35.00 + IVA 5.60
+    r = _liquidar(conn, tariff=tarifa, known_fee="35.00", known_fee_vat="5.60",
+                  reference="MP-LIQ-2")
+    assert (r["fee"], r["fee_vat"], r["net"]) == ("35.00", "5.60", "959.40")
+    assert (r["estimated_fee"], r["estimated_fee_vat"]) == ("34.90", "5.58")
+    assert (r["fee_difference"], r["fee_vat_difference"]) == ("0.10", "0.02")
+    liquidacion = _lineas(conn, r["journal_entry_id"])
+    assert liquidacion == {"1110": (Decimal("959.40"), Decimal("0.00")),   # depósito real
+                           "6140": (Decimal("34.90"), Decimal("0.00")),
+                           "1170": (Decimal("5.58"), Decimal("0.00")),
+                           "1115": (Decimal("0.00"), Decimal("999.88"))}
+    diferencia = _lineas(conn, r["fee_difference_journal_entry_id"])
+    assert diferencia == {"6140": (Decimal("0.10"), Decimal("0.00")),
+                          "1170": (Decimal("0.02"), Decimal("0.00")),
+                          "1115": (Decimal("0.00"), Decimal("0.12"))}
+    assert _saldo(conn, "1115") == Decimal("0")          # se salda por el bruto
+    assert _saldo(conn, "6140") == Decimal("35.00")      # la comisión termina en la real
+    # Rastro: auditoría con lo estimado, lo real y la diferencia.
+    columnas = [c[1] for c in conn.execute("PRAGMA table_info(finance_audit_log)")]
+    campo = "after_json" if "after_json" in columnas else "after_state"
+    auditoria = conn.execute(f"SELECT {campo} FROM finance_audit_log"
+                             " WHERE entity_type='treasury_movement'").fetchone()[0]
+    assert json.loads(auditoria)["fee_difference"] == "0.10"
+    assert json.loads(auditoria)["fee_difference_journal_entry_id"] == \
+        r["fee_difference_journal_entry_id"]
+
+
+def test_lower_real_fee_credits_the_difference(conn):
+    _venta(conn)
+    r = _liquidar(conn, tariff=ProcessorFeeTariff(percent=Decimal("3.49")),
+                  known_fee="30.00", known_fee_vat="4.80")
+    diferencia = _lineas(conn, r["fee_difference_journal_entry_id"])
+    assert diferencia == {"6140": (Decimal("0.00"), Decimal("4.90")),
+                          "1170": (Decimal("0.00"), Decimal("0.78")),
+                          "1115": (Decimal("5.68"), Decimal("0.00"))}
+    assert _saldo(conn, "1115") == Decimal("0") and _saldo(conn, "6140") == Decimal("30.00")
+
+
+def test_exact_estimate_posts_no_difference_entry(conn):
+    r = _liquidar(conn, tariff=ProcessorFeeTariff(percent=Decimal("3.49")),
+                  known_fee="34.90", known_fee_vat="5.58")
+    assert r["fee_difference"] == "0.00"
+    assert r["fee_difference_journal_entry_id"] is None
+
+
+def test_configured_tariff_by_method_and_term_is_used(conn):
+    from backend.application.settings.catalog import sync_configuration_catalog
+    from backend.application.use_cases.finance.settle_processor_payout_use_case import (
+        estimating_tariff,
+    )
+    from backend.infrastructure.db.schema.settings_schema import create_settings_schema
+    create_settings_schema(conn)
+    sync_configuration_catalog(conn)
+    definicion = conn.execute("SELECT value_type FROM configuration_definitions"
+                              " WHERE key='payments.processor_fee_tariffs'").fetchone()
+    assert definicion is not None and definicion[0] == "JSON_SCHEMA"
+    assert estimating_tariff(conn, collection_method="POINT", release_days=0) is None
+    _poner_valor(conn, "payments.processor_fee_tariffs",
+                 {"POINT": {"0": {"percent": "3.49"}}, "QR": {"14": {"percent": "2.50"}}})
+    assert estimating_tariff(conn, collection_method="POINT",
+                             release_days=0).percent == Decimal("3.49")
+    assert estimating_tariff(conn, collection_method="QR", release_days=0) is None
+    r = _liquidar(conn, collection_method="QR", release_days=14, known_fee="25.00",
+                  known_fee_vat="4.00")
+    assert (r["estimated_fee"], r["collection_method"], r["release_days"]) == (
+        "25.00", "QR", 14)
+    assert r["fee_difference_journal_entry_id"] is None
+
+
+def test_legacy_general_tariff_keys_still_estimate(conn):
+    from backend.application.use_cases.finance.settle_processor_payout_use_case import (
+        estimating_tariff,
+    )
+    _poner_valor(conn, "payments.processor_fee_percent", Decimal("3.00"))
+    tarifa = estimating_tariff(conn, collection_method="POINT", release_days=0)
+    assert tarifa is not None and tarifa.percent == Decimal("3.00")
+
+
+def test_migration_484_registers_the_tariff_table_parameter(conn):
+    from backend.infrastructure.db.schema.settings_schema import create_settings_schema
+    create_settings_schema(conn)
+    conn.execute("DELETE FROM configuration_definitions"
+                 " WHERE key='payments.processor_fee_tariffs'")
+    conn.commit()
+    modulo = importlib.import_module("migrations.standalone.484_processor_fee_tariffs")
+    modulo.run(conn)
+    modulo.run(conn)
+    assert conn.execute("SELECT COUNT(*) FROM configuration_definitions"
+                        " WHERE key='payments.processor_fee_tariffs'").fetchone()[0] == 1
+    from backend.infrastructure.db.migrations.engine import MIGRATIONS
+    assert any(str(getattr(m, "version", "")) in ("484", "0484") for m in MIGRATIONS)
