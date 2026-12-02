@@ -3,7 +3,7 @@
 - **Prioridad:** P3
 - **Nivel de riesgo:** T2
 - **Origen:** decisión del responsable del 2026-12-02 sobre la pregunta de SDLC-WA-016
-- **Estado:** borrador (2026-12-02)
+- **Estado:** aprobado (2026-12-02, Alfred)
 - **Depende de:** SDLC-WA-016
 
 ## Problema
@@ -34,4 +34,4 @@ Bajo: una prueba resuelta queda marcada como fallo conocido y el ratchet no pued
 SDLC-WA-016 (`fix/sdlc-wa-016`), memoria «bare pytest carries pre-existing failures».
 
 ## Preguntas abiertas
-- Confirmar el mecanismo: `pythonpath` en la configuración de pytest **más** la ruta explícita en el subproceso de la prueba (la sola opción de pytest no basta para esta prueba).
+- ~~Confirmar el mecanismo~~ → respondida 2026-12-02: `pythonpath` en la configuración de pytest; el objetivo manda (la prueba pasa en todos los jobs sin que cada uno fije `PYTHONPATH`), así que el subproceso de la prueba recibe la misma ruta.
