@@ -157,23 +157,17 @@ def test_adjustment_reply_is_classified_correctly(monkeypatch, text, expected):
 
     seen = []
 
-    class _FakeService:
-        def __init__(self, db):
-            pass
-
-        def has_pending_for_phone(self, phone):
-            return True
-
-        def respond_latest_for_phone(self, phone, accepted):
-            seen.append(accepted)
-            return {"ok": True, "folio": "DEL-1", "total": "200.00"}
+    # SDLC-WA-029: la respuesta va a Orders por el bridge, no a delivery_* legacy.
+    def _responder(phone, accepted):
+        seen.append(accepted)
+        return {"folio": "DEL-1", "total": "200.00",
+                "resultado": "ACCEPTED" if accepted else "REJECTED"}
 
     async def _send_text(*args, **kwargs):
         return None
 
-    monkeypatch.setattr("whatsapp_service.erp.adjustment_approval.AdjustmentApprovalService", _FakeService)
     monkeypatch.setattr(mr, "send_text", _send_text)
-    router = SimpleNamespace(erp=SimpleNamespace(db=None))
+    router = SimpleNamespace(erp=SimpleNamespace(responder_ajuste_peso=_responder))
     msg = SimpleNamespace(text=text, interactive_title=None, from_number="5215512345678")
 
     handled = asyncio.run(mr.MessageRouter._handle_adjustment_response(router, msg))
@@ -227,7 +221,9 @@ def test_pos_inbox_receives_the_notification_with_a_uuid7_id():
     assert _is_uuid7(rows[0]["id"])
 
 
-def test_fallback_inbox_table_uses_uuid_text_identity():
+def test_missing_inbox_table_is_never_created_by_the_channel():
+    """SDLC-WA-007: antes el canal creaba `notification_inbox` de respaldo; la
+    tabla es del ERP (migraciones 041/089) y el microservicio no hace DDL."""
     from whatsapp_service.erp.pos_notifier import POSNotifier
 
     db = _inbox_db()
@@ -235,10 +231,8 @@ def test_fallback_inbox_table_uses_uuid_text_identity():
     db.commit()
     _notify(POSNotifier(db))
 
-    columns = {r[1]: r[2].upper() for r in db.execute("PRAGMA table_info(notification_inbox)")}
-    assert columns["id"] == "TEXT"
-    row = db.execute("SELECT id FROM notification_inbox").fetchone()
-    assert _is_uuid7(row["id"])
+    assert db.execute("SELECT 1 FROM sqlite_master WHERE name='notification_inbox'"
+                      ).fetchone() is None
 
 
 def test_failed_inbox_insert_is_logged_as_error(caplog):

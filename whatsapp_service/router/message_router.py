@@ -231,15 +231,16 @@ class MessageRouter:
         if accepted is None:
             return False
         try:
-            from whatsapp_service.erp.adjustment_approval import AdjustmentApprovalService
-            svc = AdjustmentApprovalService(self.erp.db)
-            if not svc.has_pending_for_phone(msg.from_number):
+            # SDLC-WA-029: comando idempotente a Orders (antes UPDATE directo a
+            # `delivery_items`/`delivery_orders` legacy desde el canal).
+            # operation_id UUIDv7 lo genera el bridge; repetir «acepto» es
+            # inocuo (el dominio trata la aceptación repetida como no-op).
+            result = self.erp.responder_ajuste_peso(msg.from_number, accepted)
+            if not result:
                 return False
-            result = svc.respond_latest_for_phone(msg.from_number, accepted=accepted)
-            if not result.get("ok"):
-                await send_text(msg.from_number, "No encontré ajustes pendientes para este número.")
-                return True
-            if accepted:
+            if result.get("resultado") == "PENDING_STAFF_APPROVAL":
+                await send_text(msg.from_number, f"👍 Recibimos tu aceptación del ajuste de tu pedido *{result['folio']}*.\nPor el monto, la sucursal lo confirmará y te avisaremos.")
+            elif accepted:
                 await send_text(msg.from_number, f"✅ Ajuste aceptado para tu pedido *{result['folio']}*.\nTotal actualizado: *${to_decimal(result['total']):.2f}*.")
             else:
                 await send_text(msg.from_number, f"❌ Ajuste rechazado para tu pedido *{result['folio']}*.\nMantendremos el pedido con la cantidad original.")

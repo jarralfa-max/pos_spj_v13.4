@@ -40,6 +40,9 @@ class PaymentGateway:
                         "monto": monto, "referencia": referencia, "metodo": metodo,
                     })
                     return True
+                # SDLC-WA-003: con la API, un solo camino; sin anticipo pendiente
+                # no se escribe `ventas` por SQLite.
+                return False
             except Exception as exc:
                 self._bridge._handle_api_write_failure("confirmar_pago_anticipo", exc)
 

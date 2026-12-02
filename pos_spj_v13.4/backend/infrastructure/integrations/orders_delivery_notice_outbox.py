@@ -82,7 +82,10 @@ class OrdersDeliveryNoticeOutbox:
     def __init__(self, connection, *, whatsapp: OrdersDeliveryWhatsAppClient | None = None,
                  internal_notifier_factory=OrdersDeliveryInternalNotifier) -> None:
         self._conn = connection
-        self._whatsapp = whatsapp or OrdersDeliveryWhatsAppClient()
+        # SDLC-WA-038: el cliente lee la credencial de Integraciones con ESTA conexión.
+        cliente = whatsapp or OrdersDeliveryWhatsAppClient()
+        enlazar = getattr(cliente, "bound_to", None)
+        self._whatsapp = enlazar(connection) if callable(enlazar) else cliente
         self._notifier_factory = internal_notifier_factory
 
     # ── encolar (en la transacción de quien llama) ───────────────────────

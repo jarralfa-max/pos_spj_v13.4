@@ -17,6 +17,7 @@ import logging
 from datetime import datetime, timezone
 from decimal import Decimal
 
+from backend.application.orders_delivery.audit import OrdersDeliveryAuditActions
 from backend.application.orders_delivery.dto import CustomerOrderDTO
 from backend.application.orders_delivery.permissions import OrdersDeliveryPermissions
 from backend.application.orders_delivery.result import OrderResult, fail_from_domain_error
@@ -170,6 +171,84 @@ class RejectWeightAdjustmentUseCase(_OrdersDeliveryBaseUseCase):
         return OrderResult.ok(
             "Ajuste rechazado por el cliente", entity_id=order.id, operation_id=operation_id,
             order=CustomerOrderDTO.from_entity(order))
+
+
+#: Clave de `orders_delivery_settings`: monto (decimal en texto) del ajuste hasta
+#: el cual basta la aceptación del cliente (SDLC-WA-029).
+CUSTOMER_SELF_APPROVAL_MAX_KEY = "customer_adjustment_self_approval_max"
+#: Decisión del responsable (2026-11-02): «una aceptación arriba de 500, valor
+#: configurable». Sin fila en la sucursal vale esto.
+DEFAULT_CUSTOMER_SELF_APPROVAL_MAX = Decimal("500")
+
+
+def customer_self_approval_max(settings_repository, branch_id: str) -> Decimal:
+    guardado = settings_repository.get(branch_id, CUSTOMER_SELF_APPROVAL_MAX_KEY)
+    try:
+        return Decimal(str(guardado)) if guardado not in (None, "")             else DEFAULT_CUSTOMER_SELF_APPROVAL_MAX
+    except Exception:
+        return DEFAULT_CUSTOMER_SELF_APPROVAL_MAX
+
+
+class RecordCustomerAdjustmentResponseUseCase(_OrdersDeliveryBaseUseCase):
+    """SDLC-WA-029: la respuesta del PROPIO cliente a un ajuste de peso, recibida
+    por el canal (identidad de servicio con `CUSTOMER_APPROVAL_RECORD`).
+
+    * Rechazo: se aplica siempre.
+    * Aceptación: se aplica si la diferencia del ajuste (|preparado − pedido| ×
+      precio) no supera el tope de la sucursal (500 por omisión, configurable).
+      Arriba del tope la aceptación del cliente queda registrada en el rastro y
+      la línea sigue pendiente: falta un empleado con
+      `CUSTOMER_APPROVAL_OVERRIDE` (`AcceptWeightAdjustmentUseCase`).
+
+    El pedido se ubica por el teléfono de contacto EXACTO (E.164), no por sufijo.
+    """
+
+    def execute(self, connection, *, contact_phone: str, accepted: bool,
+                actor_user_id: str, operation_id: str) -> OrderResult:
+        try:
+            self._auth.require(actor_user_id, OrdersDeliveryPermissions.CUSTOMER_APPROVAL_RECORD)
+        except OrdersDeliveryDomainError as exc:
+            return fail_from_domain_error(exc, operation_id=operation_id)
+
+        with OrdersDeliveryUnitOfWork(connection) as uow:
+            order = uow.orders.find_pending_customer_approval_for_phone(contact_phone)
+            line = None if order is None else next(
+                (l for l in order.lines
+                 if getattr(l.status, "value", l.status) == "PENDING_CUSTOMER_APPROVAL"), None)
+            if order is None or line is None:
+                return OrderResult.fail("No hay ajustes pendientes para este número",
+                                        "NOT_FOUND", operation_id=operation_id)
+            diferencia = abs(_line_prepared_amount(line) - _line_requested_amount(line))                 * line.unit_price_snapshot
+            tope = customer_self_approval_max(uow.settings, order.branch_id)
+            try:
+                if not accepted:
+                    order.reject_customer_adjustment(line.id)
+                    resultado = "REJECTED"
+                elif diferencia <= tope:
+                    order.accept_customer_adjustment(line.id)
+                    resultado = "ACCEPTED"
+                else:
+                    resultado = "PENDING_STAFF_APPROVAL"
+            except OrdersDeliveryDomainError as exc:
+                return fail_from_domain_error(exc, operation_id=operation_id)
+            if resultado == "PENDING_STAFF_APPROVAL":
+                self._audit(
+                    uow, OrdersDeliveryAuditActions.CUSTOMER_ADJUSTMENT_ACCEPTED_PENDING_STAFF,
+                    entity="CustomerOrder", entity_id=order.id, branch_id=order.branch_id,
+                    actor_user_id=actor_user_id, operation_id=operation_id, line_id=line.id,
+                    difference=str(diferencia), self_approval_max=str(tope))
+            else:
+                uow.orders.save(order)
+                self._emit(
+                    uow, (OrderEvents.CUSTOMER_ADJUSTMENT_ACCEPTED if accepted
+                          else OrderEvents.CUSTOMER_ADJUSTMENT_REJECTED),
+                    aggregate_type="CustomerOrder", entity_id=order.id,
+                    operation_id=operation_id, branch_id=order.branch_id,
+                    actor_user_id=actor_user_id, line_id=line.id, responded_by="CUSTOMER")
+        return OrderResult.ok(
+            "Respuesta del cliente registrada", entity_id=order.id, operation_id=operation_id,
+            order=CustomerOrderDTO.from_entity(order), outcome=resultado, line_id=line.id,
+            difference=diferencia)
 
 
 class OverrideWeightAdjustmentUseCase(_OrdersDeliveryBaseUseCase):

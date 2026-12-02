@@ -9,13 +9,38 @@ CHANNEL_VERSION = 1
 
 
 def _validate_version(conn):
-    conn.execute("CREATE TABLE IF NOT EXISTS whatsapp_runtime_schema (component TEXT PRIMARY KEY, version INTEGER NOT NULL)")
+    conn.execute("CREATE TABLE IF NOT EXISTS whatsapp_runtime_schema (component TEXT NOT NULL PRIMARY KEY, version INTEGER NOT NULL)")
     row = conn.execute("SELECT version FROM whatsapp_runtime_schema WHERE component='channel'").fetchone()
     if row and row[0] != CHANNEL_VERSION:
         raise RuntimeError("Incompatible WhatsApp channel schema version")
 
 
+#: Tablas del canal que deben existir antes de arrancar el microservicio.
+CHANNEL_TABLES = ("wa_event_log", "wa_horarios_sucursal", "ai_intent_log",
+                  "wa_business_idempotency", "whatsapp_inbox", "whatsapp_outbox")
+
+
+def validate_channel_schema(conn):
+    """SDLC-WA-007: lo que corre el microservicio al arrancar. Sólo LEE: si el
+    esquema falta o es de otra versión, falla con un mensaje claro; nunca
+    crea, altera ni borra nada en la base del ERP."""
+    tablas = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if "whatsapp_runtime_schema" not in tablas:
+        raise RuntimeError("WhatsApp channel schema not migrated: run the ERP migrations (442)")
+    row = conn.execute(
+        "SELECT version FROM whatsapp_runtime_schema WHERE component='channel'").fetchone()
+    if row is None:
+        raise RuntimeError("WhatsApp channel schema not migrated: run the ERP migrations (442)")
+    if row[0] != CHANNEL_VERSION:
+        raise RuntimeError("Incompatible WhatsApp channel schema version")
+    faltan = [t for t in CHANNEL_TABLES if t not in tablas]
+    if faltan:
+        raise RuntimeError(f"WhatsApp channel schema not migrated: faltan {', '.join(faltan)}")
+
+
 def migrate_channel_schema(conn):
+    """Crea el esquema del canal. Lo ejecuta el motor del ERP (migración 442),
+    no el microservicio."""
     _validate_version(conn)
     create_whatsapp_schema(conn)
     conn.execute("""CREATE TABLE IF NOT EXISTS wa_event_log (

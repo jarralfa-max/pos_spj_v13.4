@@ -54,6 +54,9 @@ class OrdersDeliveryPermissions:
     CUSTOMER_APPROVAL_VIEW = "DELIVERY.aprobacion_cliente.ver"
     CUSTOMER_APPROVAL_RESEND = "DELIVERY.aprobacion_cliente.reenviar"
     CUSTOMER_APPROVAL_OVERRIDE = "DELIVERY.aprobacion_cliente.sobrescribir"
+    # SDLC-WA-029: registrar la respuesta del PROPIO cliente (la manda el canal
+    # WhatsApp con su identidad de servicio); no es la sobrescritura del empleado.
+    CUSTOMER_APPROVAL_RECORD = "DELIVERY.aprobacion_cliente.registrar"
 
     # ── delivery / última milla (§63 "Delivery") ────────────────────────
     DELIVERY_VIEW = "DELIVERY.entrega.ver"

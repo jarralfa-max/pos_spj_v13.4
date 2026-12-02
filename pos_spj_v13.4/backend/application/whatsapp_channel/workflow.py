@@ -1,0 +1,203 @@
+"""Contrato ERP ↔ canal WhatsApp (SDLC-WA-003).
+
+El microservicio llamaba `/api/v1/pedidos`, `/api/v1/cotizaciones`… que el ERP
+nunca montó, y en producción (escritura SQLite bloqueada) ningún pedido por
+WhatsApp podía crearse. Este flujo es el único camino de escritura del canal:
+
+* autentica la solicitud con la identidad de servicio (SDLC-WA-009); el actor
+  que registran los casos de uso es el id de esa identidad, con SÓLO sus
+  permisos mínimos;
+* el pedido nace en `customer_orders` por `CaptureOrderUseCase` (decisión
+  2026-11-02: `customer_orders`, no `ventas` `pendiente_wa`), que tarifica en el
+  servidor: el precio que traiga el canal no se usa;
+* la cotización nace por `CreateQuoteUseCase` (Quotes), que también tarifica;
+* los ids los genera el dueño del dato (UUIDv7) y la idempotencia es el
+  `operation_id` que manda el canal.
+
+El cliente del canal todavía es el de `clientes` (legacy): se traduce al maestro
+`customers` con el puente oficial (`ResolveLegacyCustomerUseCase`). Unificar los
+maestros es SDLC-CRM-003.
+"""
+
+from __future__ import annotations
+
+from datetime import date, timedelta
+from decimal import Decimal
+from typing import Any, Mapping
+
+from backend.application.orders_delivery.authorization import OrdersDeliveryAuthorizationPolicy
+from backend.application.orders_delivery.use_cases.capture_order_use_cases import (
+    CaptureOrderUseCase,
+)
+from backend.application.quotes.authorization import QuotesAuthorizationPolicy
+from backend.application.quotes.use_cases.quote_use_cases import CreateQuoteUseCase
+from backend.domain.orders_delivery.enums import FulfillmentType, OrderChannel
+from backend.security.service_identity import (
+    ServiceActor,
+    ServiceIdentityAuthenticator,
+    ServiceIdentityPermissionChecker,
+    SqliteServiceIdentityRepository,
+)
+
+#: Modalidad de entrega que usa la conversación → modalidad canónica de Pedidos.
+FULFILLMENT_BY_CHANNEL = {
+    "sucursal": FulfillmentType.PICKUP,
+    "recoger": FulfillmentType.PICKUP,
+    "domicilio": FulfillmentType.HOME_DELIVERY,
+}
+
+#: Vigencia de una cotización pedida por WhatsApp cuando el canal no manda fecha.
+DEFAULT_QUOTE_VALIDITY_DAYS = 7
+
+
+class ChannelRequestError(ValueError):
+    """La solicitud del canal no cumple el contrato (400)."""
+
+
+class ChannelOperationRejected(Exception):
+    """El caso de uso rechazó la operación; lleva su código y mensaje."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def _texto(payload: Mapping[str, Any], *claves: str) -> str:
+    for clave in claves:
+        valor = payload.get(clave)
+        if valor not in (None, ""):
+            return str(valor).strip()
+    return ""
+
+
+def _decimal_str(valor) -> str:
+    return str(Decimal(str(valor)))
+
+
+class WhatsAppChannelWorkflow:
+    def __init__(self, connection, secret_gateway, *, today=date.today) -> None:
+        self._conn = connection
+        self._secrets = secret_gateway
+        self._today = today
+
+    # ── autenticación ────────────────────────────────────────────────────
+    def _repo(self) -> SqliteServiceIdentityRepository:
+        return SqliteServiceIdentityRepository(self._conn)
+
+    def authenticate(self, *, method: str, path: str, headers, body: bytes) -> ServiceActor:
+        return ServiceIdentityAuthenticator(self._repo(), self._secrets).authenticate(
+            method=method, path=path, headers=headers, body=body)
+
+    # ── clientes ─────────────────────────────────────────────────────────
+    def _canonical_customer(self, cliente_id: str) -> str | None:
+        """`customers.id` del cliente del canal: el mismo id si ya es del
+        maestro; si es de `clientes` (legacy), su puente oficial."""
+        if not cliente_id or cliente_id == "0":   # el flujo manda 0 sin cliente
+            return None
+        from backend.application.customers.use_cases.legacy_customer_bridge_use_cases import (
+            ResolveLegacyCustomerUseCase,
+        )
+        from backend.infrastructure.db.repositories.customers.unit_of_work import (
+            CustomerUnitOfWork,
+        )
+        if CustomerUnitOfWork(self._conn).customers.get(cliente_id) is not None:
+            return cliente_id
+        # Revisión del lote: el puente oficial crea un cliente aunque el id legacy
+        # no exista; un id inventado por el canal no debe crear clientes.
+        if self._conn.execute("SELECT 1 FROM clientes WHERE id=?",
+                              (cliente_id,)).fetchone() is None:
+            raise ChannelRequestError("El cliente no existe")
+        return ResolveLegacyCustomerUseCase().execute(
+            self._conn, legacy_customer_id=cliente_id, source="whatsapp")
+
+    # ── pedidos ──────────────────────────────────────────────────────────
+    def create_order(self, actor: ServiceActor, payload: Mapping[str, Any]) -> dict:
+        operation_id = _texto(payload, "operation_id")
+        sucursal = _texto(payload, "sucursal_id")
+        if not operation_id or not sucursal:
+            raise ChannelRequestError("Faltan operation_id o sucursal_id")
+        modalidad = FULFILLMENT_BY_CHANNEL.get(_texto(payload, "tipo_entrega").lower())
+        if modalidad is None:
+            raise ChannelRequestError("tipo_entrega desconocido")
+        lineas = [{"product_id": _texto(it, "producto_id", "product_id"),
+                   "quantity": _decimal_str(it.get("cantidad", it.get("quantity")))}
+                  for it in (payload.get("items") or [])]
+        direccion = payload.get("direccion")
+        if isinstance(direccion, str):
+            direccion = {"street": direccion} if direccion.strip() else None
+        cliente = self._canonical_customer(_texto(payload, "cliente_id"))
+        politica = OrdersDeliveryAuthorizationPolicy(ServiceIdentityPermissionChecker(self._repo()))
+        resultado = CaptureOrderUseCase(politica).execute(
+            self._conn, branch_id=sucursal, channel=OrderChannel.WHATSAPP,
+            fulfillment_type=modalidad, lines=lineas, actor_user_id=actor.identity_id,
+            operation_id=operation_id, contact_name=_texto(payload, "contacto_nombre") or None,
+            contact_phone=_texto(payload, "contacto_telefono") or None,
+            address=direccion, customer_id=cliente)
+        if not resultado.success:
+            raise ChannelOperationRejected(resultado.error_code or "REJECTED", resultado.message)
+        pedido = resultado.data["order"]
+        return {
+            "pedido_id": pedido.id,
+            "folio": pedido.order_number or pedido.id,
+            "estado": pedido.status,
+            "total": str(pedido.grand_total),
+            "items": [{
+                "producto_id": linea.product_id,
+                "cantidad": str(linea.requested_quantity if linea.requested_quantity is not None
+                                else linea.requested_weight),
+                "precio_unitario": str(linea.unit_price_snapshot),
+                "subtotal": str(linea.requested_subtotal),
+            } for linea in pedido.lines],
+        }
+
+    # ── ajuste de peso: respuesta del cliente (SDLC-WA-029) ───────────────
+    def respond_weight_adjustment(self, actor: ServiceActor, payload: Mapping[str, Any]) -> dict:
+        from backend.application.orders_delivery.use_cases.catch_weight_use_cases import (
+            RecordCustomerAdjustmentResponseUseCase,
+        )
+        operation_id = _texto(payload, "operation_id")
+        telefono = _texto(payload, "telefono")
+        if not operation_id or not telefono or not isinstance(payload.get("acepta"), bool):
+            raise ChannelRequestError("Faltan operation_id, telefono o acepta (booleano)")
+        politica = OrdersDeliveryAuthorizationPolicy(ServiceIdentityPermissionChecker(self._repo()))
+        resultado = RecordCustomerAdjustmentResponseUseCase(politica).execute(
+            self._conn, contact_phone=telefono, accepted=payload["acepta"],
+            actor_user_id=actor.identity_id, operation_id=operation_id)
+        if not resultado.success:
+            raise ChannelOperationRejected(resultado.error_code or "REJECTED", resultado.message)
+        pedido = resultado.data["order"]
+        return {"pedido_id": pedido.id, "folio": pedido.order_number or pedido.id,
+                "resultado": resultado.data["outcome"], "total": str(pedido.grand_total)}
+
+    # ── cotizaciones ─────────────────────────────────────────────────────
+    def create_quote(self, actor: ServiceActor, payload: Mapping[str, Any]) -> dict:
+        operation_id = _texto(payload, "operation_id")
+        sucursal = _texto(payload, "sucursal_id")
+        if not operation_id or not sucursal:
+            raise ChannelRequestError("Faltan operation_id o sucursal_id")
+        vigencia = _texto(payload, "valid_until") or (
+            self._today() + timedelta(days=DEFAULT_QUOTE_VALIDITY_DAYS)).isoformat()
+        lineas = [{"product_id": _texto(it, "producto_id", "product_id"),
+                   "quantity": _decimal_str(it.get("cantidad", it.get("quantity")))}
+                  for it in (payload.get("items") or [])]
+        cliente = self._canonical_customer(_texto(payload, "cliente_id"))
+        politica = QuotesAuthorizationPolicy(ServiceIdentityPermissionChecker(self._repo()))
+        resultado = CreateQuoteUseCase(politica).execute(
+            self._conn, actor_user_id=actor.identity_id, operation_id=operation_id,
+            branch_id=sucursal, valid_until=vigencia, customer_id=cliente,
+            notes=_texto(payload, "notas"), lines=lineas)
+        if not resultado.success:
+            raise ChannelOperationRejected(resultado.error_code or "REJECTED", resultado.message)
+        from backend.infrastructure.db.repositories.quotes.unit_of_work import QuotesUnitOfWork
+        cotizacion = QuotesUnitOfWork(self._conn).quotes.get(resultado.entity_id)
+        return {
+            "cotizacion_id": cotizacion.id,
+            "folio": cotizacion.quote_number,
+            "total": str(cotizacion.total),
+            "valid_until": cotizacion.valid_until.isoformat(),
+            "items": [{
+                "producto_id": linea.product_id, "cantidad": str(linea.quantity),
+                "precio_unitario": str(linea.unit_price), "subtotal": str(linea.line_total),
+            } for linea in cotizacion.lines],
+        }

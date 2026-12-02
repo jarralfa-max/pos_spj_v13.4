@@ -5958,3 +5958,42 @@ Se agrega `backend/domain/payments` con `PaymentIntent`, catálogos de canal/mé
 - Probada dos veces sobre una copia de la base real en el directorio temporal: antes ningún rol,
   después `admin`, `gerente`, `system_owner`; `integrity_check` ok.
 - Reversa: revertir el commit y borrar las filas `DELIVERY`/`alertas.ver` de `rol_permisos`.
+
+### 440 — Identidades de servicio, llaves, nonces persistentes y su rastro (2026-11-30, SDLC-WA-009)
+
+- Decisión del responsable (2026-11-02): la identidad de servicio del canal vive en tabla propia,
+  no en `usuarios`. `service_identities` (id UUIDv7, `service_code` único, ACTIVE/REVOKED, lista
+  explícita de permisos mínimos), `service_identity_keys` (`kid` único, referencia al almacén de
+  secretos —nunca el secreto—, varias ACTIVE para rotar), `service_request_nonces` (nonces de un
+  solo uso que sobreviven a reinicios) y `service_identity_events` (autenticaciones y gestión de
+  llaves con `correlation_id`).
+- Siembra `whatsapp-channel` con `DELIVERY.pedido.crear`, `DELIVERY.pedido.editar_borrador` y
+  `COTIZACIONES.crear`, sin llaves: el secreto se emite con `scripts/service_identities.py issue`.
+- Probada sobre una base temporal nacida con `scripts/bootstrap_db.py` y dos veces (idempotente) en
+  `tests/unit/test_wa009_service_identity.py`. Sólo crea tablas nuevas.
+- Reversa: revertir el commit y borrar las cuatro tablas y la versión 440.
+
+### 441 — El canal registra la respuesta del cliente a un ajuste de peso (2026-12-01, SDLC-WA-029)
+
+- Agrega `DELIVERY.aprobacion_cliente.registrar` (código nuevo de `orders_delivery/permissions.py`)
+  a los permisos mínimos de la identidad `whatsapp-channel` (440). No se otorga a roles: es la
+  respuesta del PROPIO cliente; la sobrescritura del empleado sigue siendo
+  `DELIVERY.aprobacion_cliente.sobrescribir`.
+- El tope de autoaprobación (decisión 2026-11-02: 500, configurable) no necesita esquema: clave
+  `customer_adjustment_self_approval_max` en `orders_delivery_settings` (422); sin fila vale 500.
+- Probada en `tests/integration/test_wa029_customer_adjustment_response.py` (base nacida con todo el
+  motor). Idempotente; sin identidad o revocada no hace nada.
+- Reversa: revertir el commit y quitar el código del `permissions_json` de la identidad.
+
+### 442 — El esquema del canal WhatsApp lo crea el motor del ERP (2026-12-01, SDLC-WA-007)
+
+- Antes el microservicio corría `migrate_channel_schema` sobre la base del ERP en cada arranque.
+  `wa_horarios_sucursal`, `ai_intent_log`, `wa_business_idempotency` y `whatsapp_runtime_schema`
+  sólo nacían así. La migración llama al mismo `migrations/whatsapp_runtime.migrate_channel_schema`
+  (DDL idéntico, valida identidad TEXT, no convierte datos).
+- El microservicio ahora sólo valida (`validate_channel_schema`): sin el esquema no arranca y no
+  crea nada.
+- Probada en `whatsapp_service/tests/test_wa007_no_erp_ddl.py` (base vacía → 442 → validación) y
+  con todo el motor en `tests/integration/test_wa003_whatsapp_channel_api.py`.
+- Reversa: revertir el commit; las tablas quedan (son del canal y ya existían en bases donde el
+  microservicio arrancó).
