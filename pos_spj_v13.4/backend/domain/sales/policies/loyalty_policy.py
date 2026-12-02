@@ -9,8 +9,10 @@ from __future__ import annotations
 from backend.domain.sales.enums import SaleStatus
 from backend.domain.sales.exceptions import SaleInvalidStateError
 
+#: Sin PAYMENT_PENDING (SDLC-PAY-008): canjear con un cobro electrónico en curso
+#: bajaría el total por debajo del importe congelado de la intención.
 _REDEEMABLE_STATUSES = frozenset({
-    SaleStatus.ACTIVE, SaleStatus.CHECKOUT_PENDING, SaleStatus.PAYMENT_PENDING,
+    SaleStatus.ACTIVE, SaleStatus.CHECKOUT_PENDING,
 })
 
 

@@ -26,7 +26,10 @@ from backend.application.sales.result import SaleResult, fail_from_domain_error
 from backend.application.sales.use_cases._base import _SalesBaseUseCase
 from backend.domain.sales.enums import PaymentMethod
 from backend.domain.sales.events import SaleEvents
-from backend.domain.sales.exceptions import SalesDomainError
+from backend.domain.sales.exceptions import SaleInvalidStateError, SalesDomainError
+from backend.infrastructure.db.repositories.payments.payment_intent_repository import (
+    PaymentIntentRepository,
+)
 from backend.infrastructure.db.repositories.sales.unit_of_work import SalesUnitOfWork
 
 _LABELS = {
@@ -67,6 +70,21 @@ def refund_instruction(void) -> dict:
             "reference": void.reference, "action": action, "text": text}
 
 
+def _ensure_not_provider_approved(connection, sale, payment_id: str) -> None:
+    """SDLC-PAY-016: un pago electrónico que el proveedor APROBÓ (registrado
+    desde una intención de pago) nunca se borra: el dinero ya está en la cuenta
+    del procesador; se regresa con una devolución/reembolso, no anulándolo."""
+    payment = next((p for p in sale.payments if p.id == payment_id), None)
+    if payment is None or payment.method is not PaymentMethod.MERCADO_PAGO \
+            or not payment.reference:
+        return
+    if PaymentIntentRepository(connection).is_provider_approved_payment(
+            aggregate_type="SALE", aggregate_id=sale.id, provider_payment_id=payment.reference):
+        raise SaleInvalidStateError(
+            "Ese pago de Mercado Pago lo aprobó el proveedor: no se anula. Completa la "
+            "venta y, si hace falta, haz una devolución para reembolsarlo.")
+
+
 class _PaymentCompensation(_SalesBaseUseCase):
     """Compensación de un pago anulado, compartida por la anulación suelta y la
     cancelación de la venta."""
@@ -87,6 +105,7 @@ class _PaymentCompensation(_SalesBaseUseCase):
 
     def _void_and_compensate(self, connection, uow, sale, payment_id: str, *, reason: str,
                              actor_user_id: str, operation_id: str) -> dict:
+        _ensure_not_provider_approved(connection, sale, payment_id)
         void = sale.void_payment(payment_id, reason=reason, voided_by_user_id=actor_user_id)
         instruction = self._compensate(connection, sale, void, actor_user_id=actor_user_id)
         self._emit(uow, SaleEvents.PAYMENT_VOIDED, entity_id=sale.id,

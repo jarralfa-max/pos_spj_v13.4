@@ -5,6 +5,53 @@ documentarse aquí antes del commit.
 
 ---
 
+## Pago mixto con porción electrónica, sin migración (SDLC-PAY-016) — 2026-12-01
+
+`SalePaymentPolicy.ensure_fully_paid` compara al centavo con `ROUND_HALF_UP` (`to_cents`);
+`NumericInput.decimal_value()` lee el texto mostrado en vez de `value()` (float) y cuantiza a sus
+decimales; un pago MERCADO_PAGO cuya referencia es el `provider_payment_id` de una intención
+APROBADA no se anula ni se borra al cancelar la venta (se reembolsa con una devolución). Si la
+porción electrónica falla, la venta no se completa y lo ya cobrado se compensa con las acciones
+explícitas existentes (anular pago con la instrucción de devolución, o cancelar). Sin cambio de
+esquema.
+
+## 461 — inbox durable de notificaciones de pago (SDLC-PAY-010) — 2026-12-01
+
+Crea `payment_provider_events`: una fila por notificación con firma válida, guardada antes de
+responder 200, `UNIQUE(provider, notification_id)` para deduplicar reenvíos, `status`
+RECEIVED/PROCESSED/IGNORED/DEAD, `attempts`, `next_attempt_at` (backoff) y `last_error`. La llena
+`POST /api/v1/payments/webhooks/mercadopago` (`backend/api/routers/payment_webhooks.py`, montado en
+`backend/api/main.py`; 503 mientras no se configure `app.state.payment_webhook_receiver`) y la
+vacía `ProcessProviderNotificationsUseCase`, que sólo consulta al proveedor. El verificador
+`x-signature` ahora exige ventana de `ts`, toma `data.id` del query y no distingue mayúsculas en
+cabeceras. DDL en la propia migración. Sólo agrega; idempotente. Reversa: quitar la tabla y sus
+índices junto con revertir el código. Probada sólo sobre bases en memoria
+(`tests/integration/payments/test_payment_webhook_inbox.py`).
+
+## Venta en espera del pago electrónico, sin migración (SDLC-PAY-008) — 2026-12-01
+
+`PAYMENT_PENDING` deja de ser un estado muerto. `StartSaleElectronicPaymentUseCase` pasa la venta
+en cobro a PAYMENT_PENDING, reserva su mercancía y crea la intención (tabla de la 460); no registra
+pago ni emite `SALE_COMPLETED` (sin Caja, asiento ni puntos). `ResolveSaleElectronicPaymentUseCase`
+consulta al proveedor: aprobado → vuelve a cobro, registra el pago MERCADO_PAGO con el id del
+proveedor y completa por `CheckoutSaleUseCase`; rechazado/cancelado/expirado/en revisión → vuelve a
+cobro sin efectos y la reserva sigue. Cambio de dominio: desde PAYMENT_PENDING la única transición
+es volver a CHECKOUT_PENDING (se quitaron PAYMENT_PENDING→COMPLETED/ACTIVE/CANCELLED, que nadie
+usaba) y ya no se paga, anula ni canjea en ese estado. Sin cambio de esquema.
+
+## 460 — intenciones de pago y flag `pagos.mercado_pago` (SDLC-PAY-007) — 2026-12-01
+
+Crea `payment_intents` (UUIDv7 que también es la referencia externa opaca, `operation_id` e
+`idempotency_key` únicos, importe TEXT Decimal, moneda, estado interno, ids del proveedor tal cual,
+`version` para concurrencia optimista). Índices parciales: una intención viva
+(CREATED/PENDING/UNKNOWN) por venta/pedido; un `provider_payment_id` y un `provider_order_id` por
+proveedor. Siembra el flag `pagos.mercado_pago` APAGADO (`INSERT OR IGNORE`): se enciende por
+sucursal con una regla de ámbito Sucursal y `CreatePaymentIntentUseCase` lo verifica. El DDL vive
+en la propia migración (no en un módulo de esquema), así que no amplía la lista blanca de DDL fuera
+de migraciones. Sólo agrega; idempotente. Reversa: quitar la tabla, sus índices y el flag junto con
+revertir el código. Probada sólo sobre bases en memoria
+(`tests/integration/payments/test_payment_intent_use_cases.py`).
+
 ## 411 — se retira la tabla legacy `whatsapp_numeros` (SDLC-WA-013) — 2026-11-21
 
 El registro vivo de números de WhatsApp pasa a `whatsapp_channel_numbers`, por decisión del responsable

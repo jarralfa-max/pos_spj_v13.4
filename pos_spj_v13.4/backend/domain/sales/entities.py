@@ -391,8 +391,23 @@ class Sale:
         self._bump_version()
 
     def mark_payment_pending(self) -> None:
+        """Espera un pago electrónico con proveedor (SDLC-PAY-008). Mientras
+        tanto la venta no recibe otros pagos, no anula, no canjea, no se
+        completa, no se cancela ni vuelve al carrito: primero se resuelve el
+        cobro electrónico (`resume_checkout_after_electronic_payment`)."""
         SaleLifecyclePolicy.ensure_transition(current=self.status, target=SaleStatus.PAYMENT_PENDING)
         self.status = SaleStatus.PAYMENT_PENDING
+        self._bump_version()
+
+    def resume_checkout_after_electronic_payment(self) -> None:
+        """El cobro electrónico se resolvió (aprobado, rechazado, cancelado,
+        expirado o en revisión): la venta vuelve a cobro. Si se aprobó, quien
+        llama registra el pago y completa por la ruta única de cobro."""
+        SaleLifecyclePolicy.ensure_transition(
+            current=self.status, target=SaleStatus.CHECKOUT_PENDING)
+        if self.status is not SaleStatus.PAYMENT_PENDING:
+            raise SaleInvalidStateError("La venta no está esperando un pago electrónico")
+        self.status = SaleStatus.CHECKOUT_PENDING
         self._bump_version()
 
     @property

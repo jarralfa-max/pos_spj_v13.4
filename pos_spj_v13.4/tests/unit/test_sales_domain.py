@@ -394,6 +394,17 @@ class TestSaleAggregate:
         assert sale.status is SaleStatus.CHECKOUT_PENDING
         sale.mark_payment_pending()
         assert sale.status is SaleStatus.PAYMENT_PENDING
+        # SDLC-PAY-008: esperando un pago electrónico no se cobra otra cosa ni
+        # se completa; primero se resuelve y la venta vuelve a cobro.
+        with pytest.raises(SaleInvalidStateError):
+            sale.record_payment(method=PaymentMethod.CASH, amount=Decimal("100.00"),
+                                captured_by_user_id=_uid())
+        with pytest.raises(SaleInvalidStateError):
+            sale.complete()
+        with pytest.raises(SaleInvalidStateError):
+            sale.return_to_cart()
+        sale.resume_checkout_after_electronic_payment()
+        assert sale.status is SaleStatus.CHECKOUT_PENDING
         sale.record_payment(method=PaymentMethod.CASH, amount=Decimal("100.00"),
                             captured_by_user_id=_uid())
         sale.complete()
