@@ -40,3 +40,48 @@ Nota de entorno: `PYTHONPATH` con rutas `/c/...` desde Git Bash no lo entiende P
 | SDLC-ASSET-009 | LISTO | (ver `git log`, `fix(activos)â€¦[SDLC-ASSET-009]`) | `tests/unit/assets/test_asset_file_policy.py` (30); activos unit + persistencia + composiciÃ³n + guardias + settings: 694 passed | MigraciÃ³n 483. `backend/domain/assets/services/asset_file_policy.py` (firma de contenido, HEIC por marca `ftyp`, OOXML con `vbaProject.bin` = macro), `backend/application/assets/document_upload.py`. La tabla de documentos de activos aÃºn no existe (persistencia de documentos no es de este Ã­tem): el caso de uso devuelve la entidad lista para guardar. |
 | SDLC-ARQ-SCOPE-001 | LISTO | `70fd0c3c` | `tests/integration/configuracion/test_branchless_session.py` (7); bootstrap + configuraciÃ³n + logÃ­stica + shell + guardias de alcance: 1268 passed, 1 failed (preexistente en `255511cc`: `test_logistics_qr_secret_store.py::test_dead_configuration_keys_are_retired_and_nothing_reads_them`) | Sin migraciÃ³n. `backend/domain/organization/branchless_session.py` (tabla de tipos y mÃ³dulos), `ApplicationContext.branchless`, `ApplicationContextBuilder.build(..., branchless=)`. Tipo de estaciÃ³n = el de ConfiguraciÃ³n â†’ Estaciones (`workstations.workstation_type`). **Supuestos a confirmar:** (1) Â«transversalÂ» = alcance de toda la empresa o de mÃ¡s de un sitio; (2) vocabulario local â†’ decisiÃ³n: `BACKOFFICE`â†’BACK_OFFICE, `ADMINISTRATION`â†’ADMIN, `DELIVERY_COORDINATION`â†’LOGISTICS (la tabla local no tiene LOGISTICS); (3) se abre sin sucursal si el usuario lo pide, si la estaciÃ³n no tiene ancla o si su alcance no cubre el sitio anclado. El parÃ¡metro `branchless=True` aÃºn no tiene control en la pantalla de inicio de sesiÃ³n (sin decisiÃ³n de UI). LogÃ­stica: `require_branch` falla cerrado; `create_shipment` exige destino explÃ­cito y en alcance (el origen de un embarque es proveedor/ubicaciÃ³n, no sucursal). Se agregÃ³ `can_access_branch` a 4 dobles de prueba de LogÃ­stica, como hizo el lote 24 con Compras/RRHH. |
 | SDLC-SEC-003 | LISTO (estaciÃ³n) / BLOQUEADO (usuario) | `4fa9042f` | `tests/unit/central_sync/test_station_capabilities_quarantine.py` (26); central_sync + sync + central_sync integraciÃ³n: 128 passed | MigraciÃ³n PG `p007` (carril `pg`, no SQLite; sÃ³lo CI). `StationCapabilityAuthorizer` es el autorizador por omisiÃ³n (alias `StationScopedAuthorizer`); cuarentena = `CONFLICT/CAPABILITY_NOT_ALLOWED` + conflicto con detalle para el administrador (el `CHECK` de `sync_inbox.status` no admite otro estado, no se cambiÃ³ esquema). `CentralStationAdmin.register(workstation_type="POS")`. **BLOQUEADO:** Â«el central valida ademÃ¡s el permiso del usuarioÂ» necesita los usuarios y permisos replicados al central (Slice 7, no existe). **Supuesto a confirmar:** los hechos de consecuencia de una operaciÃ³n (la venta asienta en Finanzas, mueve Inventario y Fidelidad) entran en la capacidad que la produce (`CONTEXTS_BY_CAPABILITY`); sin eso toda caja POS mandarÃ­a a cuarentena sus asientos. Una estaciÃ³n sin tipo ni capacidades no envÃ­a nada (falla cerrado). |
+
+No se tocó SDLC-WA-016 (va por `/sdlc-design`) ni `BACKLOG.md`.
+
+### Migraciones de la fase B (motor oficial, bases temporales, `foreign_keys=ON`)
+
+| Base | Resultado |
+|---|---|
+| Migrada con el árbol de `255511cc` + motor de HEAD | corren 440, 441, 442, 450, 460, 461, 480, 481, 482, 483; 368 versiones, 1715 objetos, sha `b52013260a59`; FK vacío, integridad ok |
+| Nueva con el motor de HEAD | 368 versiones, mismo sha `b52013260a59`; FK vacío, integridad ok |
+| Segunda corrida | 0 migraciones, mismo sha |
+| `p007` (carril PostgreSQL) | registrada después de `p006`; no se corrió (sin `SPJ_TEST_PG_DSN`), queda para el job `central-postgres` |
+
+`test_no_schema_changes_outside_migrations` (su función, fuera de pytest): OK. Detector F821 sobre los 58 `.py` tocados en la fase B: 0.
+
+## Cierre — pruebas (2026-12-01, HEAD de la rama)
+
+| Suite | Resultado | Fallos y origen |
+|---|---|---|
+| `compileall` | rc=0 | — |
+| WhatsApp `whatsapp_service/tests` | 931 passed, 13 failed | Los 13 de la línea base (903/13 + 28 pruebas nuevas de WA-034/035); misma lista que antes de la fase B |
+| Sync/central/offline | 160 passed | — |
+| Seguridad (`tests/unit/security`, `tests/integration/security`) | 422 passed | — |
+| WhatsApp lado ERP (WA-003/029/034/035/038, arranque, WA-009) | 36 passed | — |
+| Pedidos | 522 passed | — |
+| Activos + shell | 785 passed | — |
+| Finanzas | 406 passed | — |
+| Caja | 366 passed (+15 subtests) | — |
+| Pagos | 125 passed | — |
+| Ventas/POS | 749 passed, 1 failed, 1 xfailed | `test_sales_payment.py::…test_credit_approved_records_payment_and_registers_cxc`: falla igual en `255511cc` (árbol extraído con `git archive`); el lote 23 ya lo reportó (SDLC-CORE-002 cambió el `operation_id`) |
+| Bootstrap + configuración + logística + shell + guardias de alcance (tras SCOPE-001) | 1268 passed, 1 failed | `test_logistics_qr_secret_store.py::test_dead_configuration_keys_are_retired_and_nothing_reads_them`: falla igual en `255511cc` (encuentra `app_version` en `sync_inbox_repository.py`) |
+| `tests/architecture` archivo por archivo | ver abajo | — |
+
+## Preguntas abiertas (para el responsable)
+
+1. **SDLC-WA-035:** la etiqueta «Dejar de recibir promociones» (28 caracteres) no cabe en un botón de respuesta de WhatsApp (máx. 20). ¿Qué texto corto usamos (p. ej. «No más promociones»)? Hasta entonces se reconoce el id y el texto, pero no se adjunta el botón.
+2. **SDLC-SEC-003:** ¿confirmas que los hechos de consecuencia de una operación (asiento de Finanzas, movimiento de Inventario, puntos de Fidelidad de una venta) cuentan dentro de la capacidad que los produce (`CONTEXTS_BY_CAPABILITY`)? Sin esa lectura, toda caja POS mandaría a cuarentena sus asientos.
+3. **SDLC-SEC-003 (BLOQUEADO):** la validación del permiso del USUARIO en el central espera el Slice 7 (usuarios y permisos replicados).
+4. **SDLC-ARQ-SCOPE-001:** confirmar «transversal» = alcance de toda la empresa o de más de un sitio, y la equivalencia `DELIVERY_COORDINATION`→LOGISTICS (la tabla local de estaciones no tiene LOGISTICS). Falta decidir el control en la pantalla de inicio de sesión para pedir la sesión sin sucursal.
+5. **SDLC-PAY-018:** sin pantalla de Tesorería para la liquidación (no se pidió); la tarifa por omisión es 0 % y 0 fijo (exige la comisión conocida) e IVA 16 %. ¿Se captura la tarifa real de Mercado Pago en Parámetros?
+6. **SDLC-ASSET-009:** no existe aún tabla de documentos de activos; el caso de uso devuelve la entidad verificada para cuando exista su repositorio.
+
+## Incidente de entorno
+
+Por un error de ruta se creó la carpeta vacía `C:\DIEGOR~1` (con subcarpetas vacías `AppData\Local\Temp\…`). Los archivos se borraron; la carpeta no se pudo quitar (la protección de borrado lo impide). Está vacía y se puede eliminar a mano.
+
