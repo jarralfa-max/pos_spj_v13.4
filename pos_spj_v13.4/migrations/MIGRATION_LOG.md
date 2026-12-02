@@ -5,6 +5,15 @@ documentarse aquí antes del commit.
 
 ---
 
+## 483 — límites de archivos de activos por empresa (SDLC-ASSET-009) — 2026-12-01
+
+- Decisión del responsable (2026-12-01): fotos JPG/PNG/WEBP/HEIC hasta 10 MB; documentos
+  PDF/JPG/PNG/DOCX/XLSX hasta 25 MB; configurables por empresa. Sincroniza el catálogo gobernado
+  (`assets.files.photo_max_mb`, `document_max_mb`, `photo_types`, `document_types`; ámbitos GLOBAL y
+  COMPANY; los tipos son MULTI_ENUM limitados a lo que el sistema reconoce por contenido). Sin esquema.
+- Idempotente. Probada con el motor completo en `tests/unit/assets/test_asset_file_policy.py`.
+- Reversa: revertir el commit (las definiciones quedan sin uso).
+
 ## 482 — liquidación del procesador y cobros de la 1120 a la 1115 (SDLC-PAY-004 → SDLC-PAY-018) — 2026-12-01
 
 - Decisión del responsable (2026-12-01): liquidación Debe 6140 comisión (tarifa configurada), Debe 1170

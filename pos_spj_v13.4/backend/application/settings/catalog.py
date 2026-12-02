@@ -277,6 +277,30 @@ SETTINGS_CATALOG: tuple[SettingSpec, ...] = (
         "contraseña del mismo usuario. La caja y el turno siguen abiertos.",
         validation_schema={"min": 1, "max": 480},
         allowed_scopes=frozenset({_G, ScopeType.WORKSTATION})),
+    # ── Activos: fotos y documentos (SDLC-ASSET-009, decisión 2026-12-01) ─
+    SettingSpec(
+        "assets.files.photo_max_mb", "assets", "Archivos de activos",
+        "Tamaño máximo de una foto (MB)", ValueType.INTEGER, 10,
+        validation_schema={"min": 1, "max": 100},
+        allowed_scopes=frozenset({_G, ScopeType.COMPANY})),
+    SettingSpec(
+        "assets.files.document_max_mb", "assets", "Archivos de activos",
+        "Tamaño máximo de un documento (MB)", ValueType.INTEGER, 25,
+        validation_schema={"min": 1, "max": 100},
+        allowed_scopes=frozenset({_G, ScopeType.COMPANY})),
+    SettingSpec(
+        "assets.files.photo_types", "assets", "Archivos de activos",
+        "Tipos de foto permitidos", ValueType.MULTI_ENUM, ("jpg", "png", "webp", "heic"),
+        "El tipo se verifica por el contenido del archivo, no sólo por la extensión.",
+        allowed_values=("jpg", "png", "webp", "heic"),
+        allowed_scopes=frozenset({_G, ScopeType.COMPANY})),
+    SettingSpec(
+        "assets.files.document_types", "assets", "Archivos de activos",
+        "Tipos de documento permitidos", ValueType.MULTI_ENUM,
+        ("pdf", "jpg", "png", "docx", "xlsx"),
+        "Nunca se aceptan ejecutables, scripts, macros (.docm, .xlsm) ni dobles extensiones.",
+        allowed_values=("pdf", "jpg", "png", "docx", "xlsx"),
+        allowed_scopes=frozenset({_G, ScopeType.COMPANY})),
     # ── Pagos: tarifa del procesador para la liquidación (SDLC-PAY-018) ──
     # Sin tarifa (0 y 0) la liquidación exige la comisión conocida del reporte:
     # nunca se inventa una comisión.

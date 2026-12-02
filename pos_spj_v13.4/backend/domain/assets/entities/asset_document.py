@@ -13,11 +13,18 @@ from datetime import datetime, timezone
 
 from backend.domain.assets.enums import AssetDocumentType
 from backend.domain.assets.exceptions import AssetDomainError
+from backend.domain.assets.services.asset_file_policy import (
+    MB,
+    SUPPORTED_TYPES,
+    AssetFileKind,
+    AssetFileLimits,
+)
 from backend.shared.ids import new_uuid
 
-# Pendiente de decisión (SDLC-ASSET-009): lista de tipos permitidos y tamaño
-# máximo. Mientras tanto: 25 MB y cualquier MIME bien formado.
-_MAX_SIZE_BYTES = 25 * 1024 * 1024  # 25 MB, a sane default — configurable in a later phase.
+# SDLC-ASSET-009 (decisión 2026-12-01): fotos JPG/PNG/WEBP/HEIC hasta 10 MB y
+# documentos PDF/JPG/PNG/DOCX/XLSX hasta 25 MB, configurables por empresa
+# (`AssetFileLimits`). El tipo real lo verifica `verify_asset_file` al subir; aquí
+# se exige que el MIME y el tamaño registrados estén dentro de esos límites.
 _MIME_TOKEN = r"[A-Za-z0-9!#$&^_.+-]+"
 _MIME_RE = re.compile(rf"^{_MIME_TOKEN}/{_MIME_TOKEN}$")
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -54,7 +61,8 @@ class AssetDocument:
     @classmethod
     def create(cls, asset_id: str, document_type: AssetDocumentType, storage_reference: str,
                mime_type: str, size_bytes: int, file_hash: str, uploaded_by: str,
-               operation_id: str, *, description: str = "") -> "AssetDocument":
+               operation_id: str, *, description: str = "",
+               limits: AssetFileLimits | None = None) -> "AssetDocument":
         if not asset_id:
             raise AssetDomainError("AssetDocument.asset_id is required")
         if not storage_reference:
@@ -66,9 +74,15 @@ class AssetDocument:
             raise AssetDomainError("AssetDocument.mime_type must look like type/subtype")
         if size_bytes <= 0:
             raise AssetDomainError("AssetDocument.size_bytes must be positive")
-        if size_bytes > _MAX_SIZE_BYTES:
+        kind = (AssetFileKind.PHOTO if document_type is AssetDocumentType.PHOTO
+                else AssetFileKind.DOCUMENT)
+        max_bytes, allowed = (limits or AssetFileLimits()).for_kind(kind)
+        if size_bytes > max_bytes:
             raise AssetDomainError(
-                f"AssetDocument.size_bytes exceeds the maximum allowed ({_MAX_SIZE_BYTES})")
+                f"AssetDocument.size_bytes exceeds the maximum allowed ({max_bytes // MB} MB)")
+        if mime_type not in {SUPPORTED_TYPES[t] for t in allowed}:
+            raise AssetDomainError(
+                f"AssetDocument.mime_type {mime_type} is not allowed for {kind.value.lower()}")
         if not file_hash:
             raise AssetDomainError("AssetDocument.file_hash is required")
         file_hash = _normalize_sha256(file_hash)

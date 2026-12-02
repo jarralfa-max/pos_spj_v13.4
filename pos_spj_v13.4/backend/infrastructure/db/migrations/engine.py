@@ -393,6 +393,7 @@ MIGRATIONS = [
     _Migration("480",  "migrations.standalone.480_whatsapp_privacy_notice_registration"),
     _Migration("481",  "migrations.standalone.481_whatsapp_marketing_opt_out"),
     _Migration("482",  "migrations.standalone.482_processor_settlement"),
+    _Migration("483",  "migrations.standalone.483_asset_file_limits"),
 ]
 
 def _ensure_tracking_table(conn):
