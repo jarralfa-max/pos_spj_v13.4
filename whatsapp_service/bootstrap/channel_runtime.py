@@ -47,6 +47,7 @@ class ChannelRuntime:
     number_router: Any
     sender: Any
     workers: Any
+    rate_limiter: Any
 
 
 def build_channel_runtime(erp, settings: ChannelSettings, *, resources: ExitStack) -> ChannelRuntime:
@@ -112,8 +113,15 @@ def build_channel_runtime(erp, settings: ChannelSettings, *, resources: ExitStac
         sender=sender,
     )
 
+    # Límite de mensajes por teléfono: uno por app (ajuste 2026-12-02), así
+    # dos apps del mismo proceso no comparten el conteo.
+    from whatsapp_service.middleware.rate_limiter import RateLimiter
+
+    rate_limiter = RateLimiter()
+
     return ChannelRuntime(
         erp=erp, composition_root=composition_root, store=store, events=events,
         number_registry=number_registry, message_router=message_router,
         number_router=number_router, sender=sender, workers=workers,
+        rate_limiter=rate_limiter,
     )

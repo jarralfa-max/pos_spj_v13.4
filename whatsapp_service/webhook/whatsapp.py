@@ -19,10 +19,9 @@ from whatsapp_service.webhook.dependencies import bind_sender, get_runtime
 logger = logging.getLogger("wa.webhook")
 router = APIRouter()
 
-# SDLC-WA-016: el router de mensajes, el de números y el almacén ya no se
-# inyectan en globals; cada solicitud los lee del runtime de su app
-# (`Depends(get_runtime)`).
-_rate_limiter = RateLimiter()
+# SDLC-WA-016: el router de mensajes, el de números, el almacén y el
+# limitador por teléfono ya no viven en el módulo; cada solicitud los lee del
+# runtime de su app (`Depends(get_runtime)`).
 
 @router.get("/webhook")
 async def verify_webhook(
@@ -119,8 +118,9 @@ async def _process_incoming(msg: IncomingMessage, runtime: ChannelRuntime) -> bo
         logger.debug("Duplicado ignorado: %s", msg.message_id)
         return True
 
-    # Rate limiting
-    if not _rate_limiter.is_allowed(msg.from_number):
+    # Rate limiting: el limitador es del runtime de esta app (ajuste 2026-12-02).
+    rate_limiter = runtime.rate_limiter
+    if rate_limiter is not None and not rate_limiter.is_allowed(msg.from_number):
         logger.warning("Rate limited: %s", msg.from_number)
         return True
 

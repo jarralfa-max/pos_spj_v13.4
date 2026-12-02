@@ -33,6 +33,7 @@ from whatsapp_service.infrastructure.persistence.sqlite_outbox_repository import
     SqliteWhatsAppOutboxRepository,
 )
 from whatsapp_service.infrastructure.webhooks.outbound_dispatcher import OutboundDispatcher
+from whatsapp_service.middleware.rate_limiter import RateLimiter
 from whatsapp_service.state.conversation import ConversationStore
 from whatsapp_service.webhook import whatsapp as wa_webhook
 
@@ -176,7 +177,6 @@ def webhook(monkeypatch, tmp_path):
     monkeypatch.setattr("whatsapp_service.config.settings.get_app_secret", lambda: "")
     monkeypatch.setattr("whatsapp_service.config.settings.allow_unsigned_webhooks", lambda: True)
     store = ConversationStore(str(tmp_path / "conversaciones.sqlite"))
-    monkeypatch.setattr(wa_webhook, "_rate_limiter", type(wa_webhook._rate_limiter)())
     app = FastAPI()
     app.include_router(wa_webhook.router)
     client = TestClient(app)
@@ -184,7 +184,8 @@ def webhook(monkeypatch, tmp_path):
 
     def use_router(message_router):
         app.state.runtime = fake_runtime(
-            message_router=message_router, number_router=_NumberRouter(), store=store)
+            message_router=message_router, number_router=_NumberRouter(), store=store,
+            rate_limiter=RateLimiter())
 
     client.use_router = use_router
     yield client

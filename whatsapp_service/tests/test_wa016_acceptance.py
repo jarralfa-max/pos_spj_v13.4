@@ -195,6 +195,31 @@ def test_module_state_guard_fails_with_a_seeded_file():
     assert len(module_state_violations(seeded)) == 2
 
 
+
+# Ajuste 2026-12-02: el limitador por teléfono es estado mutable compartido;
+# vive en el runtime de cada app, no como instancia de módulo.
+def module_limiter_violations(source: str, name: str = "<src>") -> list:
+    problems = []
+    for node in ast.parse(source).body:
+        value = node.value if isinstance(node, (ast.Assign, ast.AnnAssign)) else None
+        if (isinstance(value, ast.Call)
+                and ast.unparse(value.func).split(".")[-1] == "RateLimiter"):
+            problems.append(f"{name}:{node.lineno}: RateLimiter de módulo")
+    return problems
+
+
+def test_no_module_level_rate_limiter():
+    problems = []
+    for rel, source in _channel_sources():
+        problems += module_limiter_violations(source, rel)
+    assert problems == []
+
+
+def test_module_limiter_guard_fails_with_a_seeded_file():
+    seeded = ("from whatsapp_service.middleware.rate_limiter import RateLimiter\n"
+              "_rate_limiter = RateLimiter()\n")
+    assert len(module_limiter_violations(seeded)) == 1
+
 # ── Criterio 4: sin localizador de servicios ────────────────────────────────
 
 def locator_violations(source: str, name: str = "<src>") -> list:
@@ -290,6 +315,33 @@ def test_two_apps_in_one_process_keep_each_message_in_their_own_database(
     assert _logged_ids(first.context_db_path) == {"wamid-app-a"}
     assert _logged_ids(second.context_db_path) == {"wamid-app-b"}
 
+
+
+def test_two_apps_in_one_process_do_not_share_the_per_phone_rate_limit(
+        channel_env, tmp_path, monkeypatch):
+    """Ajuste 2026-12-02: agotar el límite de un teléfono en la app A no
+    limita al mismo teléfono en la app B."""
+    from whatsapp_service.middleware.rate_limiter import RateLimiter
+
+    async def _no_network(url, payload, headers, **_kwargs):
+        return {"ok": True, "status_code": 200, "provider_message_id": "x", "error": None, "raw": {}}
+
+    monkeypatch.setattr("whatsapp_service.messaging.sender._post_message", _no_network)
+    first = _with_legacy_minimum(_settings(tmp_path, "a"))
+    second = _with_legacy_minimum(_settings(tmp_path, "b"))
+    app_a = WhatsAppApplicationFactory(first).create()
+    app_b = WhatsAppApplicationFactory(second).create()
+    limit = RateLimiter().max_per_minute
+
+    with TestClient(app_a) as client_a, TestClient(app_b) as client_b:
+        for i in range(limit + 1):
+            body, headers = _signed_meta(_text_message(f"wamid-a-{i}"))
+            assert client_a.post("/webhook", content=body, headers=headers).status_code == 200
+        body_b, headers_b = _signed_meta(_text_message("wamid-b"))
+        assert client_b.post("/webhook", content=body_b, headers=headers_b).status_code == 200
+
+    assert _logged_ids(first.context_db_path) == {f"wamid-a-{i}" for i in range(limit)}
+    assert _logged_ids(second.context_db_path) == {"wamid-b"}
 
 def test_each_request_sends_through_its_own_app_number_registry():
     """D2 b): el registro de números viaja por ContextVar fijado por la

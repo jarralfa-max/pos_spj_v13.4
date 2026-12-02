@@ -30,7 +30,7 @@ def _runtime(**parts):
     """SDLC-WA-016: el webhook lee sus piezas del runtime de la app, no de
     globals del módulo."""
     values = {"store": None, "number_router": None, "message_router": None,
-              "composition_root": None}
+              "composition_root": None, "rate_limiter": None}
     values.update(parts)
     return SimpleNamespace(**values)
 
@@ -104,11 +104,11 @@ def test_webhook_rate_limit_blocks_processing(monkeypatch):
     async def _route(_msg, _cfg):
         called["n"] += 1
     message_router = SimpleNamespace(route=_route)
-    monkeypatch.setattr(wh, "_rate_limiter", SimpleNamespace(is_allowed=lambda _phone: False))
 
     req = _Req(_text_payload(msg_id="m2"))
     out = _run(wh.receive_message(req, _runtime(
-        store=store, number_router=number_router, message_router=message_router)))
+        store=store, number_router=number_router, message_router=message_router,
+        rate_limiter=SimpleNamespace(is_allowed=lambda _phone: False))))
     assert out["status"] == "ok"
     assert called["n"] == 0
 
