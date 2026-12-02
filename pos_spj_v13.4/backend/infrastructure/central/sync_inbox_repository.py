@@ -55,10 +55,10 @@ class PostgresCentralInboxRepository:
         return None if fila is None else self._station(fila)
 
     def register_station(self, *, station_id: str, branch_id: str, display_name: str,
-                         credential_hash: str) -> None:
-        self._exec("INSERT INTO sync_stations (id, branch_id, display_name, credential_hash)"
-                   " VALUES (%s, %s, %s, %s)",
-                   (station_id, branch_id, display_name, credential_hash))
+                         credential_hash: str, workstation_type: str | None = None) -> None:
+        self._exec("INSERT INTO sync_stations (id, branch_id, display_name, credential_hash,"
+                   " workstation_type) VALUES (%s, %s, %s, %s, %s)",
+                   (station_id, branch_id, display_name, credential_hash, workstation_type))
 
     def set_station_status(self, station_id: str, status: str, *, now: datetime) -> bool:
         return self._exec(

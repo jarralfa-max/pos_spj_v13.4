@@ -5,6 +5,17 @@ documentarse aquí antes del commit.
 
 ---
 
+## p007 (carril PostgreSQL central) — capacidades de las estaciones enroladas (SDLC-SEC-003) — 2026-12-01
+
+- Decisión del responsable (2026-12-01): capacidades derivadas del tipo de estación (POS, WAREHOUSE,
+  PRODUCTION, LOGISTICS, BACK_OFFICE, ADMIN, KIOSK); las estaciones ya enroladas reciben las de su tipo y
+  queda registro (`central_device_events.CAPABILITIES_ASSIGNED`). Sin tipo no se les asigna ninguna: sus
+  hechos van a cuarentena (conflicto `CAPABILITY_NOT_ALLOWED`, no se borran) y el administrador los ve.
+- Sin DDL: sólo `UPDATE sync_stations.capabilities` donde está vacío + el evento. Idempotente. Es del
+  carril `pg` (no usa el rango 480–489 del SQLite): sólo corre contra PostgreSQL; no se pudo correr aquí
+  (sin `SPJ_TEST_PG_DSN`), queda para el job `central-postgres` de CI.
+- Reversa: `UPDATE sync_stations SET capabilities='{}'` para las filas con el evento p007.
+
 ## 483 — límites de archivos de activos por empresa (SDLC-ASSET-009) — 2026-12-01
 
 - Decisión del responsable (2026-12-01): fotos JPG/PNG/WEBP/HEIC hasta 10 MB; documentos
