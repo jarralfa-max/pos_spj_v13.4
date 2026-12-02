@@ -53,13 +53,9 @@ def _route_set(app):
 
 
 def _fresh_app():
-    """Una app sin estado previo de otra prueba."""
-    try:
-        from whatsapp_service.bootstrap.application_factory import create_app
-    except ImportError:  # antes de WA-016 la app sólo existía en main.py
-        import importlib
-        import whatsapp_service.main as main
-        return importlib.reload(main).app
+    """Una app sin estado previo de otra prueba. (Antes de WA-016 se obtenía
+    recargando `whatsapp_service.main`; las aserciones no cambiaron.)"""
+    from whatsapp_service.bootstrap.application_factory import create_app
     return create_app()
 
 
