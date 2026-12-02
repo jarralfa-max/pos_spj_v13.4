@@ -229,6 +229,22 @@ def _blocked_by_consent(phone: str, category: str) -> bool:
     return _is_whatsapp_opted_out(phone)
 
 
+def _with_marketing_opt_out(msg: OutgoingMessage) -> OutgoingMessage:
+    """SDLC-WA-035 (fase C): todo mensaje de MARKETING lleva el botón «No más
+    promociones» (id ``promo_baja``); un texto simple se vuelve mensaje con botón y
+    una lista gana una fila. Si no cabe, ``OptOutButtonDoesNotFit`` (ValueError) y
+    no se envía. Los transaccionales no cambian."""
+    if str(msg.category or "").upper() == "TRANSACTIONAL":
+        return msg
+    from dataclasses import replace
+    from whatsapp_service.domain.whatsapp.marketing_consent import (
+        with_opt_out_button, with_opt_out_row,
+    )
+    if msg.list_sections and not msg.buttons:
+        return replace(msg, list_sections=with_opt_out_row(msg.list_sections))
+    return replace(msg, buttons=with_opt_out_button(msg.buttons))
+
+
 # -----------------------------------------------------------------------------
 #  Funciones públicas de envío
 # -----------------------------------------------------------------------------
@@ -245,6 +261,7 @@ async def send_message(msg: OutgoingMessage, sucursal_id: Optional[int] = None) 
                            msg.category)
             return False
 
+        msg = _with_marketing_opt_out(msg)
         token, phone_id = _get_whatsapp_config(sucursal_id)
 
         if msg.buttons:

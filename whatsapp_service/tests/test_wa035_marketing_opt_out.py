@@ -172,3 +172,63 @@ def test_failed_opt_out_is_not_confirmed(monkeypatch):
     router.erp = _ERP()
     assert asyncio.run(router._handle_marketing_command(_Msg(), OPT_OUT)) is True
     assert "No pudimos registrar" in textos[0]
+
+
+# --- Fase C (respuesta del 2026-12-01): botón «No más promociones» ---------------
+
+def test_opt_out_button_label_fits_whatsapp_limit():
+    from whatsapp_service.domain.whatsapp.marketing_consent import (
+        OPT_OUT_BUTTON_TITLE, OPT_OUT_TYPED_PHRASE,
+    )
+    assert OPT_OUT_BUTTON_TITLE == "No más promociones"
+    assert len(OPT_OUT_BUTTON_TITLE) <= 20
+    # el texto largo tecleado se sigue reconociendo, y también la etiqueta del botón
+    assert classify_marketing_command(OPT_OUT_TYPED_PHRASE) == OPT_OUT
+    assert classify_marketing_command("", "", ) is None
+    assert classify_marketing_command("No más promociones") == OPT_OUT
+
+
+def _payload_de(puente, **kwargs):
+    _Bridge.estado = {"registrado": True, "marketing_permitido": True}
+    ok = asyncio.run(sender_mod.send_message(OutgoingMessage(to="5215598765432", **kwargs)))
+    return ok, (puente[-1] if puente else None)
+
+
+def test_marketing_text_gets_opt_out_button(puente):
+    ok, payload = _payload_de(puente, text="2x1 hoy", category="MARKETING")
+    assert ok is True
+    botones = payload["interactive"]["action"]["buttons"]
+    assert botones == [{"type": "reply",
+                        "reply": {"id": OPT_OUT_BUTTON_ID, "title": "No más promociones"}}]
+    assert payload["interactive"]["body"]["text"] == "2x1 hoy"
+
+
+def test_marketing_buttons_keep_callers_and_add_opt_out_once(puente):
+    ok, payload = _payload_de(puente, text="Promo", category="MARKETING",
+                              buttons=[{"id": "ver", "title": "Ver promo"}])
+    ids = [b["reply"]["id"] for b in payload["interactive"]["action"]["buttons"]]
+    assert ok is True and ids == ["ver", OPT_OUT_BUTTON_ID]
+    ok, payload = _payload_de(puente, text="Promo", category="MARKETING",
+                              buttons=[{"id": OPT_OUT_BUTTON_ID, "title": "No más promociones"}])
+    ids = [b["reply"]["id"] for b in payload["interactive"]["action"]["buttons"]]
+    assert ids == [OPT_OUT_BUTTON_ID]
+
+
+def test_marketing_with_three_buttons_is_not_sent_without_opt_out(puente):
+    ok, payload = _payload_de(puente, text="Promo", category="MARKETING", buttons=[
+        {"id": "a", "title": "A"}, {"id": "b", "title": "B"}, {"id": "c", "title": "C"}])
+    assert ok is False and payload is None
+
+
+def test_marketing_list_gets_opt_out_row(puente):
+    ok, payload = _payload_de(puente, text="Catálogo", category="MARKETING", list_sections=[
+        {"title": "Cortes", "rows": [{"id": "r1", "title": "Arrachera"}]}])
+    secciones = payload["interactive"]["action"]["sections"]
+    assert ok is True
+    assert secciones[-1]["rows"] == [{"id": OPT_OUT_BUTTON_ID, "title": "No más promociones"}]
+    assert secciones[0]["rows"] == [{"id": "r1", "title": "Arrachera"}]
+
+
+def test_transactional_messages_get_no_opt_out_button(puente):
+    ok, payload = _payload_de(puente, text="Tu pedido va en camino")
+    assert ok is True and payload["type"] == "text"
