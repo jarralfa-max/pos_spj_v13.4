@@ -20,14 +20,10 @@ def aplicar_migraciones_estructurales(conn=None):
     """Legacy no-op — las migraciones corren via migrations/engine.py en main.py."""
     pass
 
-# ── bcrypt helpers (delegados a security/auth.py) ─────────────────────────────
-def verificar_password(usuario: str, password: str) -> bool:
-    from security.auth import autenticar
-    try:
-        autenticar(usuario, password)
-        return True
-    except Exception:
-        return False
+# ── bcrypt helpers ────────────────────────────────────────────────────────────
+# `verificar_password` delegaba en `security/auth.py`, un segundo sistema de
+# autenticación sin llamadores; se retiró con él (SDLC-SEC-004). El login es
+# `backend/security/authentication/authenticate_user_use_case.py`.
 
 def migrar_password_a_bcrypt(usuario_id: int, password_plano: str) -> None:
     """Rehashea con bcrypt (pese al nombre, hasta CRM-28 escribía un hash
@@ -46,6 +42,6 @@ def migrar_password_a_bcrypt(usuario_id: int, password_plano: str) -> None:
 __all__ = [
     "get_connection", "get_db", "get_db_connection", "close_connection",
     "transaction", "execute_with_retry", "set_db_path", "DB_PATH",
-    "verificar_password", "migrar_password_a_bcrypt",
+    "migrar_password_a_bcrypt",
     "aplicar_migraciones_estructurales",
 ]

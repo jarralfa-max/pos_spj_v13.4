@@ -30,6 +30,9 @@ class _AllowAll:
     def has_permission(self, user_id, code):
         return True
 
+    def can_access_branch(self, user_id, branch_id):
+        return True  # SDLC-SEC-003: el alcance se declara explícito
+
 
 @pytest.fixture(autouse=True)
 def _isolated_bus():

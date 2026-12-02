@@ -15,6 +15,9 @@ class _IntegrationPermissionChecker:
     def has_permission(self, user_id: str, permission_code: str) -> bool:
         return True
 
+    def can_access_branch(self, user_id, branch_id):
+        return True  # SDLC-SEC-003: el alcance se declara explícito
+
 
 @pytest.fixture(autouse=True)
 def compose_procurement_authorization(monkeypatch):

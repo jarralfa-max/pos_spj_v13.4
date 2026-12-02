@@ -60,3 +60,7 @@ def configure_logging(logs_dir: Path, *, level: int = logging.INFO) -> None:
         root.addHandler(archivo)
     except OSError as exc:
         root.warning("No se pudo abrir el archivo de log en %s: %s", logs_dir, exc)
+    # Ningún secreto (Bearer, Access Tokens, firmas) llega a consola ni archivo
+    # (SDLC-SEC-006).
+    from backend.security.audit.sensitive_data_redaction import install_redaction_filter
+    install_redaction_filter()

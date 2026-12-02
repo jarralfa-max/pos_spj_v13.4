@@ -37,6 +37,9 @@ class _AllowAll:
     def has_permission(self, user_id, code):
         return True
 
+    def can_access_branch(self, user_id, branch_id):
+        return True  # SDLC-SEC-003: el alcance se declara explícito
+
 
 class _TwentyPercent:
     """Motor de prueba: el 20 % de lo devengado. La tasa real no está decidida."""

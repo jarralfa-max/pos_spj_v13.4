@@ -9,16 +9,13 @@ Two implementations exist:
 - `Argon2idPasswordHasher` — the target algorithm per the master refactor
   plan (§28). This is what SHELL-7's AuthenticationCoordinator will cut the
   live login path over to.
-- `BcryptPasswordHasher` — wraps the `bcrypt` library the live app
-  (`core/services/auth_service.py::_check_password`,
-  `security/auth.py::verify_password`) still verifies against *today*. Any
-  account created by code that must be usable through the current login
-  path (e.g. `CreateInitialOwnerUseCase` until SHELL-7 lands) must be hashed
-  with this one, not Argon2id — otherwise the account is unusable through
-  today's live verifier, even though it *is* a stronger hash. Once SHELL-7
-  wires Argon2id as the live verifier, `Argon2idPasswordHasher.needs_rehash()`
-  correctly reports `True` for these bcrypt hashes, which is what drives the
-  automatic on-login rehash migration.
+- `BcryptPasswordHasher` — wraps the `bcrypt` library. Existing accounts
+  carry bcrypt hashes (the retired legacy auth service and `security/auth.py`
+  wrote them; both are gone — SDLC-SEC-004). The only live verifier is
+  `backend/security/authentication/authenticate_user_use_case.py`; when it
+  verifies with Argon2id, `Argon2idPasswordHasher.needs_rehash()` reports
+  `True` for these bcrypt hashes, which is what drives the automatic
+  on-login rehash migration.
 """
 from __future__ import annotations
 

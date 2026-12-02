@@ -104,12 +104,13 @@ class AuthorizationPolicy:
 
     def require_branch(self, user_id: str, branch_id: str | None) -> None:
         """HR-02: el comando opera sobre la sucursal del DOCUMENTO (empleado,
-        solicitud, corrida). Un verificador que no sabe de sucursales (dobles de
-        prueba) no restringe; el de la sesión viva sí, y falla cerrado. Una
-        corrida sin sucursal (todas) exige alcance sobre todas."""
+        solicitud, corrida). Falla cerrado: un verificador que no sabe de
+        sucursales NO concede ninguna (SDLC-SEC-003; antes retornaba sin
+        comprobar). Una corrida sin sucursal (todas) exige alcance sobre todas."""
         can_access = getattr(self._checker, "can_access_branch", None)
         if can_access is None:
-            return
+            raise PermissionDeniedError(
+                "RRHH sin verificador de alcance por sucursal; autorización denegada")
         if not can_access(str(user_id or ""), str(branch_id or "")):
             raise PermissionDeniedError(
                 "El documento pertenece a una sucursal fuera de tu alcance de RRHH")
