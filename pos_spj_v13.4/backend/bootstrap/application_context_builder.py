@@ -72,6 +72,9 @@ from backend.infrastructure.db.repositories.settings.installation_branch_reposit
 from backend.security.authentication.authenticate_user_use_case import AuthenticationResult
 from backend.security.provisioning.installation_repository import SqliteInstallationRepository
 from backend.shared.app_paths import AppPaths
+from backend.application.security.session_branch_choice import SessionBranchChoiceQuery
+from backend.domain.organization.branchless_session import SessionBranchChoice
+from backend.security.audit.security_events import USER_SESSION_BRANCH_SELECTED
 
 
 class ApplicationContextBuilder:
@@ -80,8 +83,11 @@ class ApplicationContextBuilder:
 
     def build(
         self, auth_result: AuthenticationResult, *, workstation_type: str = "",
-        branchless: bool = False,
+        branchless: bool = False, session_branch_id: str | None = None,
     ) -> ApplicationContext:
+        """``branchless``/``session_branch_id``: lo elegido en el selector «Sucursal»
+        del inicio de sesión (SDLC-ARQ-SCOPE-001). Sin elección, la sesión opera el
+        sitio anclado; la sesión sin sucursal nunca se abre por omisión."""
         credentials = auth_result.credentials
         session = auth_result.session
 
@@ -92,18 +98,25 @@ class ApplicationContextBuilder:
 
         site_id, site_name = self._session_site()
         anchor_id = site_id   # el anclaje de la estación no cambia (SDLC-ARQ-TERM-002)
-        # SDLC-ARQ-SCOPE-001: sin sucursal sólo un perfil transversal y sólo en
-        # estaciones LOGISTICS, BACK_OFFICE o ADMIN; se abre si la pide, si la
-        # estación no tiene ancla o si su alcance no cubre el sitio anclado.
+        # SDLC-ARQ-SCOPE-001 (fase C): la sesión sin sucursal o en otra sucursal sólo
+        # la abre un perfil transversal en una estación LOGISTICS, BACK_OFFICE o
+        # ADMIN, y SIEMPRE porque la eligió en el selector: nunca por omisión.
         station_type = workstation_type or self._station_type()
-        sin_sucursal = False
-        if branchless or not site_id or (
-                resolver.supports_scopes and not resolver.covers(credentials.id, site_id)):
-            sin_sucursal = self._branchless_allowed(resolver, credentials.id, station_type)
-            if branchless and not sin_sucursal:
-                raise SiteAccessDeniedError("una sesión sin sucursal en esta estación")
+        elegida = str(session_branch_id or "").strip()
+        sin_sucursal = bool(branchless)
+        if sin_sucursal or elegida:
+            if not self._branchless_allowed(resolver, credentials.id, station_type):
+                raise SiteAccessDeniedError(
+                    "una sesión sin sucursal en esta estación" if sin_sucursal
+                    else "elegir otra sucursal en esta estación")
         if sin_sucursal:
             site_id, site_name = "", ""
+        elif elegida:
+            filas = branches.search(branch_ids=(elegida,), active_only=True, limit=1)
+            if not filas or not resolver.covers(credentials.id, elegida):
+                raise SiteAccessDeniedError(str(filas[0]["nombre"] or elegida) if filas
+                                            else elegida)
+            site_id, site_name = elegida, str(filas[0]["nombre"] or "")
         elif site_id and resolver.supports_scopes and not resolver.covers(credentials.id,
                                                                             site_id):
             raise SiteAccessDeniedError(site_name or site_id)
@@ -158,7 +171,48 @@ class ApplicationContextBuilder:
         if not site_id and not sin_sucursal and not PermissionEvaluator(context).has_permission(
                 ConfiguracionPermissions.ESTACION_REANCLAR):
             raise StationNotAnchoredError()
+        if sin_sucursal or elegida:
+            self._audit_session_branch(context, anchor_id=anchor_id,
+                                       station_type=station_type)
         return context
+
+    def session_branch_choice(self, auth_result) -> SessionBranchChoice:
+        """Qué muestra el selector «Sucursal» del inicio de sesión a este usuario en
+        esta estación (SDLC-ARQ-SCOPE-001, fase C)."""
+        permission_repo = SqlitePermissionRepository(self._conn)
+        resolver = AccessScopeResolver(permission_repo)
+        branches = SqliteBranchDirectoryRepository(self._conn)
+
+        def nombres(ids):
+            return [(str(r["id"]), str(r["nombre"] or "")) for r in
+                    branches.search(branch_ids=tuple(ids), active_only=True,
+                                    limit=max(len(ids), 1))]
+
+        consulta = SessionBranchChoiceQuery(
+            station_type=self._station_type,
+            anchor_branch_id=lambda: self._session_site()[0],
+            user_reach=resolver.reach if resolver.supports_scopes else None,
+            all_active_branch_ids=permission_repo.active_site_ids,
+            branch_names=nombres)
+        return consulta.for_user(str(auth_result.credentials.id))
+
+    def _audit_session_branch(self, context: ApplicationContext, *, anchor_id: str,
+                              station_type: str) -> None:
+        """La elección del selector queda en la auditoría de la sesión."""
+        from backend.application.shared.event_audit import record_event_audit
+        from backend.shared.ids import new_uuid
+
+        record_event_audit(
+            self._conn, module="SECURITY", entity="sesion",
+            event_name=USER_SESSION_BRANCH_SELECTED, entity_id=context.session_id,
+            operation_id=new_uuid(), branch_id=context.branch_id or None,
+            actor_user_id=context.user_id,
+            details={"session_id": context.session_id, "branchless": context.branchless,
+                     "selected_branch_id": context.branch_id or None,
+                     "anchor_branch_id": anchor_id or None,
+                     "workstation_id": context.workstation_id,
+                     "workstation_type": station_type})
+        self._conn.commit()
 
     @staticmethod
     def _branchless_allowed(resolver, user_id: str, station_type: str) -> bool:
@@ -167,8 +221,11 @@ class ApplicationContextBuilder:
 
         if not resolver.supports_scopes:
             return False
+        from backend.domain.organization.branchless_session import is_transversal
+
         alcance = resolver.reach(user_id)
-        transversal = alcance.company_wide or len(alcance.site_ids) > 1
+        transversal = is_transversal(company_wide=alcance.company_wide,
+                                     site_ids=alcance.site_ids)
         return branchless_session_allowed(station_type, transversal=transversal)
 
     def _station_type(self) -> str:

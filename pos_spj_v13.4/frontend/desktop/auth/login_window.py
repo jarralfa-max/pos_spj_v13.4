@@ -13,14 +13,26 @@ Built on the actual design system (`PageHeader`, `create_primary_button`,
 `PasswordInput`) rather than the legacy `DialogoLogin`'s frameless
 hand-painted `QDialog` with inline hex-color stylesheets — same direction
 `InitialSetupWizard` (SHELL-2) already took.
+
+Selector «Sucursal» (SDLC-ARQ-SCOPE-001, fase C): tras validar las credenciales,
+la ventana pregunta a `session_branch_choice` (application) si este usuario en
+esta estación elige sucursal. Si sí, muestra el selector con las opciones y el
+valor inicial que le dan, y el inicio de sesión termina al confirmar; la ventana
+no decide nada: sólo presenta y entrega la elección (`session_branch_selection`).
 """
 from __future__ import annotations
+
+from typing import Callable, Optional
 
 from PyQt5.QtWidgets import QFormLayout, QLabel, QVBoxLayout
 
 from backend.security.authentication.authenticate_user_use_case import (
     AuthenticateUserUseCase,
     AuthenticationResult,
+)
+from backend.domain.organization.branchless_session import (
+    SessionBranchChoice,
+    SessionBranchOption,
 )
 from backend.security.authentication.errors import AuthenticationFailedError
 from backend.security.provisioning.installation_summary_query import InstallationSummaryQueryService
@@ -32,7 +44,10 @@ from frontend.desktop.components.buttons import create_ghost_button, create_prim
 from frontend.desktop.components.branding import BrandLabel
 from frontend.desktop.components.dialogs import StandardDialog
 from frontend.desktop.components.page_header import PageHeader
-from frontend.desktop.components.selection_controls import StandardCheckBox
+from frontend.desktop.components.selection_controls import (
+    StandardCheckBox,
+    StandardComboBox,
+)
 from frontend.desktop.components.text_inputs import PasswordInput, StandardLineEdit
 from frontend.desktop.themes.tokens import DialogMetrics
 
@@ -46,6 +61,8 @@ class LoginWindow(StandardDialog):
         complete_recovery_use_case: CompleteAccountRecoveryUseCase,
         installation_summary_query: InstallationSummaryQueryService,
         workstation_id: str = "",
+        session_branch_choice: Optional[
+            Callable[[AuthenticationResult], SessionBranchChoice]] = None,
     ) -> None:
         super().__init__(parent, title="Iniciar sesión", width=DialogMetrics.WIDTH_SM)
         self.setModal(True)
@@ -53,7 +70,11 @@ class LoginWindow(StandardDialog):
         self._begin_recovery = begin_recovery_use_case
         self._complete_recovery = complete_recovery_use_case
         self._workstation_id = workstation_id
+        self._session_branch_choice = session_branch_choice
         self.authentication_result: AuthenticationResult | None = None
+        #: Lo elegido en el selector «Sucursal»; None si el selector no apareció.
+        self.session_branch_selection: SessionBranchOption | None = None
+        self._branch_options: tuple[SessionBranchOption, ...] = ()
 
         summary = installation_summary_query.get_summary()
         self.content_layout().addWidget(BrandLabel(self))
@@ -72,6 +93,13 @@ class LoginWindow(StandardDialog):
         self._show_password = StandardCheckBox("Mostrar contraseña", self)
         self._show_password.toggled.connect(self._password_input.set_revealed)
         form.addRow("", self._show_password)
+        # SDLC-ARQ-SCOPE-001: oculto hasta que application diga que este usuario,
+        # en esta estación, elige sucursal.
+        self._branch_label = QLabel("Sucursal", self)
+        self._branch_combo = StandardComboBox(self, accessible_name="Sucursal")
+        form.addRow(self._branch_label, self._branch_combo)
+        self._branch_label.setVisible(False)
+        self._branch_combo.setVisible(False)
         self.content_layout().addLayout(form)
 
         self._error_label = QLabel(self)
@@ -92,6 +120,9 @@ class LoginWindow(StandardDialog):
         self._password_input.returnPressed.connect(self._on_login)
 
     def _on_login(self) -> None:
+        if self.authentication_result is not None and self._branch_options:
+            self._confirm_branch()
+            return
         username = self._username_input.value()
         password = self._password_input.value()
         if not username or not password:
@@ -114,6 +145,45 @@ class LoginWindow(StandardDialog):
             self._login_btn.setEnabled(True)
             self._login_btn.setText("Iniciar sesión")
 
+        self._error_label.setVisible(False)
+        if self._offer_branch_choice():
+            return
+        self.accept()
+
+    # ── selector «Sucursal» ────────────────────────────────────────────────
+    def _offer_branch_choice(self) -> bool:
+        """True si se muestra el selector (el inicio de sesión espera la elección)."""
+        if self._session_branch_choice is None:
+            return False
+        eleccion = self._session_branch_choice(self.authentication_result)
+        if not eleccion.visible or not eleccion.options:
+            return False
+        self._branch_options = tuple(eleccion.options)
+        self._branch_combo.clear()
+        indice_inicial = -1
+        for indice, opcion in enumerate(self._branch_options):
+            self._branch_combo.addItem(opcion.label, opcion.branch_id)
+            if eleccion.initial_branch_id is not None and \
+                    opcion.branch_id == eleccion.initial_branch_id:
+                indice_inicial = indice
+        # Sin valor inicial no se preselecciona nada: la sesión sin sucursal se
+        # elige a propósito, nunca por omisión.
+        self._branch_combo.setCurrentIndex(indice_inicial)
+        self._username_input.setEnabled(False)
+        self._password_input.setEnabled(False)
+        self._branch_label.setVisible(True)
+        self._branch_combo.setVisible(True)
+        self._login_btn.setText("Entrar")
+        self._branch_combo.setFocus()
+        return True
+
+    def _confirm_branch(self) -> None:
+        indice = self._branch_combo.currentIndex()
+        if indice < 0 or indice >= len(self._branch_options):
+            self._error_label.setText("Elija la sucursal con la que va a trabajar.")
+            self._error_label.setVisible(True)
+            return
+        self.session_branch_selection = self._branch_options[indice]
         self._error_label.setVisible(False)
         self.accept()
 

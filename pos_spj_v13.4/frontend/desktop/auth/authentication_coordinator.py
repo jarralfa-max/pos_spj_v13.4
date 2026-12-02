@@ -88,8 +88,16 @@ class AuthenticationCoordinator:
             if auth_result is None:
                 return False
 
+            # SDLC-ARQ-SCOPE-001: la sucursal elegida en el selector del inicio de
+            # sesión (si apareció) viaja al armado del contexto, que la valida.
+            seleccion = getattr(login_window, "session_branch_selection", None)
             try:
-                context = self._build_application_context(auth_result)
+                if seleccion is None:
+                    context = self._build_application_context(auth_result)
+                else:
+                    context = self._build_application_context(
+                        auth_result, branchless=seleccion.branchless,
+                        session_branch_id=seleccion.branch_id or None)
             except SiteAccessDeniedError as exc:
                 # Credenciales correctas, pero ningún rol suyo vale en el sitio de
                 # esta estación: la sesión recién abierta se revoca y se vuelve

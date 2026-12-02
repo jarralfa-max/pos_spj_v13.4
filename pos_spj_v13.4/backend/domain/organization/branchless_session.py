@@ -12,10 +12,21 @@ Decisión del responsable (2026-12-01):
 * Cada operación transversal declara origen y destino explícitos; si necesita
   sucursal, el sistema la pide: nunca la toma por defecto.
 
+Selector de la pantalla de inicio de sesión (respuesta del 2026-12-01, fase C):
+«transversal» = alcance de toda la empresa o de más de un sitio;
+``DELIVERY_COORDINATION`` cuenta como LOGISTICS. El selector «Sucursal» sólo
+aparece a un usuario transversal en una estación LOGISTICS, BACK_OFFICE o ADMIN;
+opciones = sus sucursales + «Todas (sin sucursal)»; valor inicial = la sucursal
+anclada a la estación (si no la alcanza o no hay ancla, ninguno: se elige). La
+sesión sin sucursal se elige a propósito, nunca por omisión.
+
 Puro: sin dependencias de infraestructura.
 """
 
 from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Iterable
 
 #: Tipos de estación donde puede abrirse (vocabulario del enrolamiento).
 BRANCHLESS_WORKSTATION_TYPES = frozenset({"LOGISTICS", "BACK_OFFICE", "ADMIN"})
@@ -36,6 +47,58 @@ BRANCHLESS_MODULES = frozenset({
 BRANCHLESS_ADMIN_MODULES = frozenset({"configuracion"})
 #: Nunca sin sucursal (explícito: Caja y Punto de Venta).
 NEVER_BRANCHLESS_MODULES = frozenset({"sales_pos", "cash_register"})
+
+
+#: Etiqueta de la opción sin sucursal del selector.
+ALL_BRANCHES_LABEL = "Todas (sin sucursal)"
+
+
+@dataclass(frozen=True)
+class SessionBranchOption:
+    """Una opción del selector «Sucursal». ``branch_id == ""`` = sin sucursal."""
+    branch_id: str
+    label: str
+
+    @property
+    def branchless(self) -> bool:
+        return self.branch_id == ""
+
+
+@dataclass(frozen=True)
+class SessionBranchChoice:
+    """Qué muestra el inicio de sesión. ``initial_branch_id=None``: nada
+    preseleccionado (el usuario tiene que elegir)."""
+    visible: bool
+    options: tuple[SessionBranchOption, ...] = ()
+    initial_branch_id: str | None = None
+
+
+HIDDEN_CHOICE = SessionBranchChoice(visible=False)
+
+
+def is_transversal(*, company_wide: bool, site_ids: Iterable[str]) -> bool:
+    """Alcance de toda la empresa o de más de un sitio."""
+    return bool(company_wide) or len({str(s) for s in site_ids if s}) > 1
+
+
+def session_branch_choice(*, workstation_type: str | None, transversal: bool,
+                          branches: Iterable[tuple[str, str]],
+                          anchor_branch_id: str | None) -> SessionBranchChoice:
+    """El selector sólo existe donde puede abrirse una sesión sin sucursal."""
+    if not branchless_session_allowed(workstation_type, transversal=transversal):
+        return HIDDEN_CHOICE
+    vistas: dict[str, str] = {}
+    for branch_id, nombre in branches:
+        clave = str(branch_id or "").strip()
+        if clave and clave not in vistas:
+            vistas[clave] = str(nombre or "").strip() or clave
+    opciones = tuple(SessionBranchOption(i, n) for i, n in
+                     sorted(vistas.items(), key=lambda par: (par[1].casefold(), par[0])))
+    ancla = str(anchor_branch_id or "").strip()
+    return SessionBranchChoice(
+        visible=True,
+        options=opciones + (SessionBranchOption("", ALL_BRANCHES_LABEL),),
+        initial_branch_id=ancla if ancla in vistas else None)
 
 
 class BranchRequiredError(ValueError):
@@ -72,7 +135,9 @@ def require_explicit_branch(branch_id: str | None, *, role: str) -> str:
 
 
 __all__ = [
-    "BRANCHLESS_ADMIN_MODULES", "BRANCHLESS_MODULES", "BRANCHLESS_WORKSTATION_TYPES",
-    "BranchRequiredError", "NEVER_BRANCHLESS_MODULES", "branchless_session_allowed",
-    "module_allowed_without_branch", "normalize_workstation_type", "require_explicit_branch",
+    "ALL_BRANCHES_LABEL", "BRANCHLESS_ADMIN_MODULES", "BRANCHLESS_MODULES",
+    "BRANCHLESS_WORKSTATION_TYPES", "BranchRequiredError", "HIDDEN_CHOICE",
+    "NEVER_BRANCHLESS_MODULES", "SessionBranchChoice", "SessionBranchOption",
+    "branchless_session_allowed", "is_transversal", "module_allowed_without_branch",
+    "normalize_workstation_type", "require_explicit_branch", "session_branch_choice",
 ]
