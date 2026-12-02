@@ -4,7 +4,7 @@
 - **Nivel de riesgo:** T0
 - **Origen:** `docs/sdlc/inputs/requisitos-arquitectura.md` §10 · §11 (`/sdlc-plan arquitectura` 2026-10-29; matriz `docs/sdlc/arquitectura/matriz-brechas.md`, requisito R10.2 / R11.2 Datos y revocaciones desde el central, estado `ausente`)
 - **Estado:** aprobado (2026-10-29, Alfred)
-- **Depende de:** SDLC-SYNC-005, SDLC-ARQ-TERM-004
+- **Depende de:** SDLC-SYNC-005, SDLC-ARQ-TERM-004, SDLC-SYNC-006 (decisión D6 del 2026-12-02: baja las versiones de `central_security_versions`)
 
 ## Problema
 La sincronización es sólo de subida. No hay endpoint ni cliente para bajar catálogos, precios, usuarios, permisos, asignaciones ni revocaciones de terminal. Sin esto no puede implementarse la autorización de actor en el central (SDLC-SEC-003 depende del 'Slice 7') ni la política de permisos offline.

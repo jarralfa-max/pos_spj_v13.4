@@ -2,7 +2,7 @@
 
 - **Intent:** `items/SDLC-SYNC-006/intent.md` (aprobado el 2026-12-02)
 - **Nivel:** T0
-- **Estado:** borrador (2026-12-02)
+- **Estado:** aprobado (2026-12-02, Alfred: opción a) en D1–D6)
 - **Código de referencia:** rama `fix/integracion-ronda-3` (tip `ab94c528`), que trae SDLC-SEC-003 y la replicación de las rondas anteriores. El build parte de la base después de integrarla. Rutas relativas a `pos_spj_v13.4/`.
 
 ## Comportamiento esperado
@@ -175,6 +175,8 @@ Además se agrega una prueba nueva que fija hoy el resultado de los escritores d
 - **Descartado, conexión directa de las estaciones a PostgreSQL:** lo prohíbe SDLC-ARQ-HYB-004.
 
 ## Decisiones que requieren aprobación
+
+> **Aprobadas 2026-12-02 (Alfred):** opción a) en D1, D2, D3, D4, D5 y D6.
 
 **D1. ¿Quién manda sobre los usuarios cuando una estación lleva días sin conexión?**
 - a) **El central manda.** Los cambios de una estación son propuestas con `base_version`. Si chocan con otra versión, rige la más restrictiva hasta que el administrador resuelva el conflicto (casos 3 y 7). Sin conexión, la estación usa lo último que supo del central más sus cambios locales; SDLC-ARQ-OFF-001 fija la vigencia (horas).
