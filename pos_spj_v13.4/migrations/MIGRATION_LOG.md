@@ -5,6 +5,20 @@ documentarse aquí antes del commit.
 
 ---
 
+## 480 — registro por WhatsApp con aviso de privacidad aceptado (SDLC-WA-034) — 2026-12-01
+
+- Decisión del responsable (2026-12-01): aviso simplificado `AP-WA-v1` (vigente desde 2026-12-01) con
+  enlace al integral; la razón social y el enlace vienen de la empresa. Agrega
+  `company_profiles.privacy_notice_url` (se captura en Configuración → Empresa) y suma a la identidad de
+  servicio `whatsapp-channel` `CLIENTES.crear`, `CLIENTES.direccion.crear` y
+  `CLIENTES.consentimiento.capturar`: el canal ya no inserta en `clientes`, el ERP registra con los
+  casos de uso de Clientes y Privacidad y vincula `whatsapp_identities`.
+- ALTER con verificación previa de la columna; idempotente; sin la tabla o sin la identidad no hace
+  esa parte. Probada con el motor completo sobre bases temporales
+  (`tests/integration/test_wa034_privacy_notice_registration.py`).
+- Reversa: revertir el commit; la columna queda sin uso y se quitan los tres códigos del
+  `permissions_json` de la identidad.
+
 ## Pago mixto con porción electrónica, sin migración (SDLC-PAY-016) — 2026-12-01
 
 `SalePaymentPolicy.ensure_fully_paid` compara al centavo con `ROUND_HALF_UP` (`to_cents`);

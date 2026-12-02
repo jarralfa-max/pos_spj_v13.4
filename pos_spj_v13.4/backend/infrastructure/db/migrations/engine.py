@@ -390,6 +390,7 @@ MIGRATIONS = [
     _Migration("450",  "migrations.standalone.450_assets_registry_schema"),
     _Migration("460",  "migrations.standalone.460_payment_intents"),
     _Migration("461",  "migrations.standalone.461_payment_provider_events"),
+    _Migration("480",  "migrations.standalone.480_whatsapp_privacy_notice_registration"),
 ]
 
 def _ensure_tracking_table(conn):

@@ -34,8 +34,10 @@ class FlowState(str, Enum):
     PAGO_METODO = "pago_metodo"                    # Eligiendo método de pago
     PAGO_ESPERANDO = "pago_esperando"              # Esperando confirmación
     # Registro
+    REGISTRO_AVISO = "registro_aviso"              # Aviso de privacidad (SDLC-WA-034)
     REGISTRO_NOMBRE = "registro_nombre"            # Capturando nombre
     REGISTRO_CONFIRMACION = "registro_confirmacion"
+    REGISTRO_DIRECCION = "registro_direccion"      # Dirección de entrega
     # Estado de pedido
     CONSULTA_FOLIO = "consulta_folio"
 
@@ -104,6 +106,9 @@ class ConversationContext:
     failed_intents: int = 0
     last_activity: datetime = field(default_factory=datetime.now)
     numero_tipo: str = ""                  # Tipo del número que recibió el msg
+    # SDLC-WA-034: no aceptó el aviso (o no se pudo registrar): pide como no
+    # registrado y no se le vuelve a forzar el registro en cada mensaje.
+    invitado: bool = False
 
     def reset_flow(self):
         """Limpia el flujo actual pero mantiene sucursal y cliente."""

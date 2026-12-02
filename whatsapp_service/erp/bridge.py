@@ -326,7 +326,7 @@ class ERPBridge(CustomerGateway, OrderGateway, QuoteGateway,
                 clientes = data.get("clientes", [])
                 cliente = _single_exact_phone_match(phone, clientes)
                 if cliente is None:
-                    return None
+                    return self._find_linked_customer(phone)
                 cliente["credito_disponible"] = (
                     cliente.get("credit_limit", 0) - cliente.get("credit_balance", 0)
                 )
@@ -344,11 +344,30 @@ class ERPBridge(CustomerGateway, OrderGateway, QuoteGateway,
 
         cliente = _single_exact_phone_match(phone, [dict(r) for r in rows])
         if cliente is None:
-            return None
+            return self._find_linked_customer(phone)
         cliente["credito_disponible"] = (
             cliente.get("credit_limit", 0) - cliente.get("credit_balance", 0)
         )
         return cliente
+
+    def _find_linked_customer(self, phone: str) -> Optional[Dict]:
+        """SDLC-WA-034: el cliente registrado por WhatsApp vive en el maestro
+        `customers`, vinculado a su número en `whatsapp_identities` (sólo lectura)."""
+        digitos = "".join(c for c in str(phone or "") if c.isdigit())
+        if not digitos:
+            return None
+        try:
+            fila = self.db.execute(
+                "SELECT c.id, c.display_name FROM whatsapp_identities w"
+                " JOIN customers c ON c.id = w.customer_id"
+                " WHERE w.wa_id=? AND w.identity_status <> 'BLOCKED'", (digitos,)).fetchone()
+        except sqlite3.Error as exc:
+            logger.debug("Vínculo de identidad no disponible: %s", exc)
+            return None
+        if fila is None:
+            return None
+        return {"id": fila[0], "nombre": fila[1], "telefono": phone,
+                "credit_limit": 0, "credit_balance": 0, "credito_disponible": 0}
 
     def create_cliente_minimo(self, nombre: str, telefono: str) -> int:
         return self.customer_gateway.create_minimal(nombre, telefono)
@@ -380,6 +399,35 @@ class ERPBridge(CustomerGateway, OrderGateway, QuoteGateway,
         self.db.commit()
         self._bridge_customer_to_crm(cliente_id)
         return cliente_id
+
+    # ── Registro con aviso de privacidad (SDLC-WA-034) ───────────────────────
+
+    def get_aviso_privacidad(self) -> Optional[Dict]:
+        """Aviso simplificado vigente (versión, vigencia y texto con la razón
+        social y el enlace de la empresa). None si no hay contrato con el ERP o si
+        la empresa no lo tiene configurado: entonces no se registra a nadie."""
+        if not self._use_api:
+            return None
+        try:
+            return self._api_get("/api/v1/clientes/aviso-privacidad")
+        except Exception as exc:
+            logger.warning("Aviso de privacidad no disponible: %s", exc)
+            return None
+
+    def registrar_cliente_con_aviso(self, *, nombre: str, telefono: str, direccion: str,
+                                    aviso_version: str,
+                                    operation_id: str = "") -> Optional[Dict]:
+        """Alta en el ERP sólo con el aviso aceptado (`POST /api/v1/clientes/
+        registro`): Clientes crea al cliente, Privacidad guarda la versión en su
+        consentimiento `PRIVACY_NOTICE` y se vincula el número. Sin respaldo
+        SQLite: el canal no inserta clientes."""
+        if not self._use_api:
+            return None
+        from backend.shared.ids import new_uuid
+        return self._api_post("/api/v1/clientes/registro", {
+            "operation_id": operation_id or new_uuid(), "telefono": telefono,
+            "nombre": nombre, "direccion": direccion, "aviso_version": aviso_version,
+            "acepta_aviso": True})
 
     def get_crm_summary(self, cliente_id: str) -> Optional[Dict]:
         """CRM-21: loyalty tier/points + order-history summary from the

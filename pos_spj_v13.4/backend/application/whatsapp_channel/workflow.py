@@ -111,6 +111,96 @@ class WhatsAppChannelWorkflow:
         return ResolveLegacyCustomerUseCase().execute(
             self._conn, legacy_customer_id=cliente_id, source="whatsapp")
 
+    # ── aviso de privacidad y registro (SDLC-WA-034) ──────────────────────
+    def _company_profile(self):
+        from backend.infrastructure.db.repositories.settings.company_profile_repository import (
+            SqliteCompanyProfileRepository,
+        )
+        activos = SqliteCompanyProfileRepository(self._conn).list_active()
+        return activos[0] if activos else None
+
+    def privacy_notice(self) -> dict:
+        """El aviso simplificado vigente con la razón social y el enlace de la
+        empresa. Sin esos datos configurados el registro no procede (422)."""
+        from backend.domain.customer_privacy.privacy_notice import (
+            WHATSAPP_PRIVACY_NOTICE,
+            PrivacyNoticeNotConfiguredError,
+        )
+        perfil = self._company_profile()
+        razon = perfil.legal_name if perfil else ""
+        enlace = (perfil.privacy_notice_url or "") if perfil else ""
+        try:
+            texto = WHATSAPP_PRIVACY_NOTICE.render(legal_name=razon, full_notice_url=enlace)
+        except PrivacyNoticeNotConfiguredError as exc:
+            raise ChannelOperationRejected("PRIVACY_NOTICE_NOT_CONFIGURED", str(exc)) from None
+        return {"version": WHATSAPP_PRIVACY_NOTICE.code,
+                "vigente_desde": WHATSAPP_PRIVACY_NOTICE.effective_from.isoformat(),
+                "texto": texto, "enlace": enlace}
+
+    def register_customer(self, actor: ServiceActor, payload: Mapping[str, Any]) -> dict:
+        """Alta por WhatsApp SÓLO con el aviso aceptado: crea el cliente con el
+        caso de uso de Clientes (y su dirección), guarda el consentimiento
+        `PRIVACY_NOTICE` con la versión aceptada y vincula la identidad del
+        canal. Reintentar con el mismo `operation_id` no duplica nada."""
+        from backend.application.customer_privacy.use_cases.consent_use_cases import (
+            CaptureConsentUseCase,
+        )
+        from backend.application.customers.authorization import CustomerAuthorizationPolicy
+        from backend.application.customers.use_cases.address_use_cases import (
+            AddCustomerAddressUseCase,
+        )
+        from backend.application.customers.use_cases.lifecycle_use_cases import (
+            CreateCustomerUseCase,
+        )
+        from backend.domain.customer_privacy.privacy_notice import WHATSAPP_PRIVACY_NOTICE
+        from backend.infrastructure.db.repositories.whatsapp_channel.identity_link_repository import (
+            SqliteWhatsAppIdentityLinkRepository,
+            normalized_phone,
+        )
+
+        operation_id = _texto(payload, "operation_id")
+        telefono = normalized_phone(_texto(payload, "telefono"))
+        nombre = _texto(payload, "nombre")
+        direccion = _texto(payload, "direccion")
+        version = _texto(payload, "aviso_version")
+        if not operation_id or not telefono or len(nombre) < 2:
+            raise ChannelRequestError("Faltan operation_id, telefono o nombre")
+        if payload.get("acepta_aviso") is not True:
+            raise ChannelRequestError("Sin aceptar el aviso de privacidad no se registra al cliente")
+        vigente = self.privacy_notice()   # también exige razón social y enlace
+        if version != vigente["version"]:
+            raise ChannelRequestError(
+                f"Aviso aceptado «{version}» no es el vigente «{vigente['version']}»")
+
+        vinculos = SqliteWhatsAppIdentityLinkRepository(self._conn)
+        politica = CustomerAuthorizationPolicy(ServiceIdentityPermissionChecker(self._repo()))
+        cliente = vinculos.customer_for_phone(telefono)
+        if cliente is None:
+            alta = CreateCustomerUseCase(politica).execute(
+                self._conn, actor_user_id=actor.identity_id, display_name=nombre,
+                operation_id=operation_id, source="WHATSAPP", phone_e164=f"+{telefono}")
+            if not alta.success:
+                raise ChannelOperationRejected(alta.error_code or "REJECTED", alta.message)
+            cliente = alta.entity_id
+            if direccion:
+                domicilio = AddCustomerAddressUseCase(politica).execute(
+                    self._conn, actor_user_id=actor.identity_id, customer_id=cliente,
+                    street=direccion, operation_id=operation_id, is_default=True)
+                if not domicilio.success:
+                    raise ChannelOperationRejected(domicilio.error_code or "REJECTED",
+                                                   domicilio.message)
+        consentimiento = CaptureConsentUseCase(politica).execute(
+            self._conn, actor_user_id=actor.identity_id, customer_id=cliente,
+            consent_type="PRIVACY_NOTICE", operation_id=operation_id, channel="WHATSAPP",
+            evidence_reference=WHATSAPP_PRIVACY_NOTICE.evidence(
+                channel_reference=f"whatsapp:+{telefono}"))
+        if not consentimiento.success:
+            raise ChannelOperationRejected(consentimiento.error_code or "REJECTED",
+                                           consentimiento.message)
+        vinculos.link(phone=telefono, customer_id=cliente)
+        self._conn.commit()
+        return {"cliente_id": cliente, "nombre": nombre, "aviso_version": vigente["version"]}
+
     # ── pedidos ──────────────────────────────────────────────────────────
     def create_order(self, actor: ServiceActor, payload: Mapping[str, Any]) -> dict:
         operation_id = _texto(payload, "operation_id")

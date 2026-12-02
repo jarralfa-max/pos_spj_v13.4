@@ -62,6 +62,21 @@ def _run(operacion):
         raise HTTPException(codigo, {"code": exc.code, "message": exc.message}) from None
 
 
+@router.get("/clientes/aviso-privacidad")
+async def privacy_notice(actor=Depends(channel_actor),
+                         workflow=Depends(channel_workflow)) -> dict:
+    """SDLC-WA-034: el aviso simplificado vigente (versión, vigencia, texto)."""
+    return _run(workflow.privacy_notice)
+
+
+@router.post("/clientes/registro")
+async def register_customer(request: Request, actor=Depends(channel_actor),
+                            workflow=Depends(channel_workflow)) -> dict:
+    """SDLC-WA-034: alta con el aviso aceptado; sin aceptación no se guarda nada."""
+    payload = await _json(request)
+    return _run(lambda: workflow.register_customer(actor, payload))
+
+
 @router.post("/pedidos")
 async def create_order(request: Request, actor=Depends(channel_actor),
                        workflow=Depends(channel_workflow)) -> dict:

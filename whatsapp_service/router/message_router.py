@@ -103,6 +103,11 @@ class CancelFlowMiddleware(MessageMiddleware):
         return False
 
 
+#: Estados del registro con aviso de privacidad (SDLC-WA-034).
+REGISTRO_STATES = (FlowState.REGISTRO_AVISO, FlowState.REGISTRO_NOMBRE,
+                   FlowState.REGISTRO_CONFIRMACION, FlowState.REGISTRO_DIRECCION)
+
+
 class CustomerIdentificationMiddleware(MessageMiddleware):
     async def handle(self, rc: RouteContext) -> bool:
         if rc.ctx.cliente_id:
@@ -122,7 +127,10 @@ class CustomerIdentificationMiddleware(MessageMiddleware):
             rc.ctx.cliente_id = cliente["id"]
             rc.ctx.cliente_nombre = cliente["nombre"]
             return False
-        if rc.ctx.state not in (FlowState.REGISTRO_NOMBRE, FlowState.REGISTRO_CONFIRMACION):
+        if getattr(rc.ctx, "invitado", False):
+            # SDLC-WA-034: no aceptó el aviso; sigue como no registrado.
+            return False
+        if rc.ctx.state not in REGISTRO_STATES:
             await rc.router.registro_flow.iniciar(rc.ctx, rc.msg.contact_name)
             rc.router.store.save(rc.ctx)
             return True
@@ -147,7 +155,7 @@ class FlowRegistry:
     async def dispatch_active_flow(self, ctx, intent):
         if ctx.state == FlowState.SELECTING_BRANCH:
             return await self.router._handle_branch_selection(ctx, intent)
-        if ctx.state in (FlowState.REGISTRO_NOMBRE, FlowState.REGISTRO_CONFIRMACION):
+        if ctx.state in REGISTRO_STATES:
             return await self.router.registro_flow.handle(ctx, intent)
         if (ctx.state.value.startswith("pedido_") or ctx.state.value.startswith("cotizacion_"))                 and not ctx.sucursal_id:
             # SDLC-WA-013: sin sucursal resuelta no se inventa una; se pregunta
