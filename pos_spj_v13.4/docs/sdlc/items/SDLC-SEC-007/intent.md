@@ -4,7 +4,7 @@
 - **Nivel de riesgo:** T0
 - **Origen:** decisión del responsable del 2026-12-01 sobre SDLC-SEC-003 (se divide: capacidades de estación ahora, permiso del usuario después)
 - **Estado:** borrador (2026-12-01)
-- **Depende de:** SDLC-SEC-003; Slice 7 de la arquitectura híbrida (usuarios y permisos replicados al central), que hoy no tiene ítem en el backlog
+- **Depende de:** SDLC-SEC-003; SDLC-SYNC-006 (Slice 7: usuarios y permisos replicados al central)
 
 ## Problema
 El central acepta un evento si la estación que lo envía tiene la capacidad para ese tipo de hecho (SDLC-SEC-003). No comprueba que el usuario que hizo la operación tuviera permiso para hacerla. Dentro de lo que su estación tiene permitido, un usuario sin permiso puede generar eventos que el central acepta y proyecta.
@@ -34,5 +34,5 @@ Riesgo de seguridad acotado: un usuario sin permiso, en una estación autorizada
 SDLC-SEC-003 (capacidades por tipo de estación y cuarentena), SDLC-SYNC-002, memoria del pipeline híbrido (Slices 0–6 hechos).
 
 ## Preguntas abiertas
-- El Slice 7 no tiene ítem en el backlog: ¿se crea uno para la réplica de usuarios y permisos al central?
+- ~~El Slice 7 no tiene ítem en el backlog: ¿se crea uno?~~ → respondida 2026-12-02: sí, SDLC-SYNC-006.
 - Si el usuario perdió el permiso entre la operación y la llegada del evento al central, ¿se valida contra el permiso vigente en el momento de la operación?

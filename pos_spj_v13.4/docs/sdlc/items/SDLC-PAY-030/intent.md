@@ -21,7 +21,7 @@ Finanzas y tesorería: el saldo de la 1115 crece sin bajar, los estados financie
 ## Objetivo
 - En Finanzas → Tesorería, una acción «Registrar liquidación» con: medio de cobro (Point, enlace de pago, QR), plazo de liberación, fecha, bruto, comisión real del reporte de Mercado Pago e IVA, cuenta bancaria destino.
 - Muestra la comisión estimada con la tarifa configurada y la diferencia contra la real antes de confirmar.
-- Exige permiso `MODULO.accion` y deja rastro de auditoría.
+- Dos permisos: `TESORERIA.liquidacion.registrar` (captura) y `TESORERIA.liquidacion.aprobar` (aprobación). Al capturarla queda pendiente; el asiento se contabiliza sólo al aprobarla, y el sistema impide que la misma persona capture y apruebe. Todo queda en la auditoría.
 
 ## Alcance
 - **Incluye:** pantalla, presentador y su conexión a `FinanceCommandService`; pruebas que comprueban el asiento resultante.
@@ -34,4 +34,4 @@ Finanzas y tesorería: el saldo de la 1115 crece sin bajar, los estados financie
 SDLC-PAY-004, SDLC-PAY-018, SDLC-PAY-019; memoria FIN-AUD (FinanceCommandService es el único camino de la UI a los comandos).
 
 ## Preguntas abiertas
-- ¿Qué permiso exige registrar una liquidación (p. ej. `FINANZAS.tesoreria_registrar`) y debe tener autorizador distinto de quien la captura?
+- ~~¿Qué permiso y quién aprueba?~~ → respondida 2026-12-02: regla estricta (registrar/aprobar, personas distintas). Alternativa sólo si estorba en la operación: pedir otra persona únicamente cuando la comisión real difiera de la estimada en más de un umbral configurable, con la autoaprobación marcada en la auditoría.
