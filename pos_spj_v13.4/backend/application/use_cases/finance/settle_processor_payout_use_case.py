@@ -72,28 +72,38 @@ FEE_ESTIMATED = "ESTIMATED"
 TARIFFS_KEY = "payments.processor_fee_tariffs"
 
 
-def configured_tariff(connection) -> ProcessorFeeTariff:
+def _scope(branch_id: str | None):
+    from backend.domain.settings.enums import ScopeType
+
+    return {ScopeType.BRANCH: branch_id} if branch_id else None
+
+
+def configured_tariff(connection, *, branch_id: str | None = None) -> ProcessorFeeTariff:
     """Tarifa general de compatibilidad (claves de la fase B)."""
     from backend.application.settings.configuration_reader import ConfigurationReader
 
     lector = ConfigurationReader(connection)
+    contexto = _scope(branch_id)
     return ProcessorFeeTariff(
-        percent=Decimal(str(lector.get("payments.processor_fee_percent"))),
-        fixed=Decimal(str(lector.get("payments.processor_fee_fixed"))),
-        vat_percent=Decimal(str(lector.get("payments.processor_fee_vat_percent"))))
+        percent=Decimal(str(lector.get("payments.processor_fee_percent", context=contexto))),
+        fixed=Decimal(str(lector.get("payments.processor_fee_fixed", context=contexto))),
+        vat_percent=Decimal(str(lector.get("payments.processor_fee_vat_percent",
+                                           context=contexto))))
 
 
 def estimating_tariff(connection, *, collection_method: str | None,
-                      release_days: int | None) -> ProcessorFeeTariff | None:
+                      release_days: int | None,
+                      branch_id: str | None = None) -> ProcessorFeeTariff | None:
     """La tarifa de ESE medio y plazo; si no hay, la general de compatibilidad si
     tiene valores; si tampoco, None (sin estimación: sólo la comisión real)."""
     from backend.application.settings.configuration_reader import ConfigurationReader
 
-    tabla = parse_tariff_table(ConfigurationReader(connection).get(TARIFFS_KEY))
+    tabla = parse_tariff_table(ConfigurationReader(connection).get(
+        TARIFFS_KEY, context=_scope(branch_id)))
     tarifa = tariff_for(tabla, collection_method, release_days)
     if tarifa is not None:
         return tarifa
-    general = configured_tariff(connection)
+    general = configured_tariff(connection, branch_id=branch_id)
     return general if general.configured else None
 
 
@@ -131,15 +141,18 @@ class SettleProcessorPayoutUseCase:
             estimada = tariff if tariff is not None and tariff.configured else (
                 None if tariff is not None else estimating_tariff(
                     connection, collection_method=collection_method,
-                    release_days=release_days))
+                    release_days=release_days, branch_id=branch_id or bank.branch_id))
             comision = _money(known_fee, moneda)
             if comision.amount < 0:
                 raise FinanceDomainError("La comisión real no puede ser negativa")
             if known_fee_vat is not None and str(known_fee_vat).strip() != "":
                 iva = _money(known_fee_vat, moneda)
             else:
-                tasa = (estimada or configured_tariff(connection)).vat_percent
+                tasa = (estimada or configured_tariff(
+                    connection, branch_id=branch_id or bank.branch_id)).vat_percent
                 iva = _money(comision.amount * tasa / Decimal("100"), moneda)
+            if iva.amount < 0:
+                raise FinanceDomainError("El IVA de la comisión no puede ser negativo")
             neto = bruto.subtract(comision).subtract(iva)
             if not neto.is_positive():
                 raise FinanceDomainError("La comisión y su IVA no pueden igualar o superar el bruto")
