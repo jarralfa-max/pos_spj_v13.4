@@ -43,6 +43,7 @@ _CONTEXTOS = {
     "sweepstakes_outbox": "sweepstakes",
     "customer_service_outbox": "customer_service",
     "customer_privacy_outbox": "customer_privacy",
+    "security_outbox": "security",
 }
 
 

@@ -36,6 +36,9 @@ class ReplicationSource:
     table: str
     #: Agregado por omisión cuando la fila no trae `aggregate_type`.
     default_aggregate: str = "record"
+    #: Estados de la fila que NUNCA se suben (p. ej. seguridad con ids legacy no
+    #: UUIDv7, SDLC-SYNC-006): se quedan en la estación, visibles en su outbox.
+    local_only_statuses: frozenset[str] = frozenset()
 
     def exists(self, conn) -> bool:
         return conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
@@ -46,12 +49,16 @@ class ReplicationSource:
 
     def pending_rows(self, conn, *, limit: int) -> list[dict]:
         """Filas del outbox que todavía no tienen sobre, en orden de creación."""
-        orden = "created_at" if "created_at" in self.columns(conn) else "rowid"
+        columnas = self.columns(conn)
+        orden = "created_at" if "created_at" in columnas else "rowid"
+        locales = sorted(self.local_only_statuses) if "status" in columnas else []
+        filtro = (" AND COALESCE(o.status, '') NOT IN (" + ",".join("?" * len(locales)) + ")"
+                  if locales else "")
         cursor = conn.execute(
             f'SELECT o.* FROM "{self.table}" o'
             " WHERE NOT EXISTS (SELECT 1 FROM replication_envelopes r"
             "                   WHERE r.source = ? AND r.source_row_id = o.id)"
-            f" ORDER BY o.{orden}, o.id LIMIT ?", (self.name, limit))
+            f"{filtro} ORDER BY o.{orden}, o.id LIMIT ?", (self.name, *locales, limit))
         nombres = [c[0] for c in cursor.description]
         return [dict(zip(nombres, fila)) for fila in cursor.fetchall()]
 
@@ -156,6 +163,9 @@ DEFAULT_SOURCES: tuple[ReplicationSource, ...] = (
     ReplicationSource("sweepstakes", "sweepstakes_outbox", "campaign"),
     ReplicationSource("quotes", "quote_outbox", "quote"),
     ReplicationSource("organization", "org_outbox", "org_unit"),
+    # SDLC-SYNC-006: usuarios, roles y asignaciones de rol hacia el central.
+    ReplicationSource("security", "security_outbox", "user",
+                      local_only_statuses=frozenset({"LEGACY_USER_ID", "LEGACY_ROLE_ID"})),
 )
 #: Outbox SÓLO-REPLICACIÓN (SDLC-ORD-002, medido el 2026-11-06 con el cableado
 #: real): ninguno de sus eventos tiene suscriptor local, así que no tienen
@@ -167,6 +177,8 @@ DEFAULT_SOURCES: tuple[ReplicationSource, ...] = (
 REPLICATION_ONLY_OUTBOXES: frozenset[str] = frozenset({
     "crm_outbox", "customer_outbox", "quote_outbox", "loyalty_cards_outbox",
     "sweepstakes_outbox", "customer_service_outbox", "customer_privacy_outbox",
+    # SDLC-SYNC-006: las fotos de seguridad sólo van al central.
+    "security_outbox",
 })
 
 # Fuera a propósito: `whatsapp_outbox` y `product_whatsapp_outbox` son colas de

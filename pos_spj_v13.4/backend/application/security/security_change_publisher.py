@@ -29,6 +29,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
+from backend.domain.security.events import SecurityEvents
 from backend.domain.security.replication_snapshot import (
     RoleAssignmentSnapshot,
     RoleSnapshot,
@@ -40,9 +41,9 @@ from backend.infrastructure.db.repositories.security.security_outbox_repository 
 )
 from backend.shared.ids import is_uuidv7, new_uuid
 
-USER_EVENT = "SECURITY_USER_SNAPSHOT"
-ROLE_EVENT = "SECURITY_ROLE_SNAPSHOT"
-ASSIGNMENT_EVENT = "SECURITY_ROLE_ASSIGNMENT_SNAPSHOT"
+USER_EVENT = SecurityEvents.USER_SNAPSHOT
+ROLE_EVENT = SecurityEvents.ROLE_SNAPSHOT
+ASSIGNMENT_EVENT = SecurityEvents.ROLE_ASSIGNMENT_SNAPSHOT
 #: `aggregate_type` de cada fila del outbox (en el central: `security.<tipo>`).
 USER_AGGREGATE = "user"
 ROLE_AGGREGATE = "role"
