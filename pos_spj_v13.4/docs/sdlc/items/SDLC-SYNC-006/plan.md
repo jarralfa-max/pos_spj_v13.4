@@ -2,7 +2,7 @@
 
 - **Spec:** `items/SDLC-SYNC-006/spec.md` (aprobado el 2026-12-02, opción a) en D1–D6)
 - **Rama:** `sdlc/sdlc-sync-006` desde `claude/erp-financial-bounded-context-uqxz6b` @ `d217f8c4` (ya incluye `fix/integracion-ronda-3` y `fix/sdlc-wa-016`, PR #350)
-- **Estado:** borrador (2026-12-02)
+- **Estado:** aprobado (2026-12-02, Alfred: plan y desviaciones DV1–DV6 tal cual)
 
 Rutas relativas a `pos_spj_v13.4/`.
 
