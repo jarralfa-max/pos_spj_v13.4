@@ -99,7 +99,10 @@ class MemoryCentralInbox:
             "station_id": station_id, "sequence_no": envelope.sequence_no,
             "content_hash": envelope.content_hash, "status": status, "error_code": error_code,
             "aggregate": (envelope.aggregate_type, envelope.aggregate_id),
-            "aggregate_version": envelope.aggregate_version, "payload": dict(envelope.payload)}
+            "aggregate_version": envelope.aggregate_version, "payload": dict(envelope.payload),
+            # Lo que el proyector lee de `sync_inbox` (SDLC-SYNC-006, extremo a extremo).
+            "event_type": envelope.event_type, "branch_id": envelope.branch_id,
+            "occurred_at": envelope.occurred_at}
         return True
 
     def station_head(self, aggregate_type, aggregate_id, station_id):
