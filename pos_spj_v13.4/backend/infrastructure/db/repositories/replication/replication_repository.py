@@ -90,6 +90,22 @@ class ReplicationRepository:
                    local_sequence)
                WHERE id=?""", (status, error, now, now, station_id))
 
+    # ── inventario inicial de seguridad (SDLC-SYNC-006, migración 485) ──
+    def supports_security_baseline(self) -> bool:
+        return any(r[1] == "security_baseline_at" for r in self._conn.execute(
+            "PRAGMA table_info(replication_stations)"))
+
+    def security_baseline_at(self, station_id: str) -> str | None:
+        fila = self._conn.execute(
+            "SELECT security_baseline_at FROM replication_stations WHERE id=?",
+            (station_id,)).fetchone()
+        return None if fila is None else fila[0]
+
+    def mark_security_baseline(self, *, station_id: str, now: str) -> None:
+        self._conn.execute(
+            "UPDATE replication_stations SET security_baseline_at=?, updated_at=?"
+            " WHERE id=? AND security_baseline_at IS NULL", (now, now, station_id))
+
     # ── sobres ──────────────────────────────────────────────────────────
     def next_aggregate_version(self, aggregate_type: str, aggregate_id: str) -> int:
         actual = self._conn.execute(

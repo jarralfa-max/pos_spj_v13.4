@@ -63,6 +63,14 @@ class SecurityChangePublisher:
         self._repo = SqliteSecurityOutboxRepository(connection)
         self._clock = clock
 
+    def available(self) -> bool:
+        """`False` en una base anterior a la migración 485."""
+        return self._repo.available()
+
+    def aggregate_ids(self) -> dict[str, list[str]]:
+        """`{"roles", "users", "assignments"}`: ids de todo, para el inventario inicial."""
+        return self._repo.all_ids()
+
     # ── fotos ───────────────────────────────────────────────────────────
     def user_snapshot(self, user_id: str) -> UserSecuritySnapshot:
         fila = self._repo.user(user_id)
