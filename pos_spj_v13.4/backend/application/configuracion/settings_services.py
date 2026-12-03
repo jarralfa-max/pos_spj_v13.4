@@ -39,12 +39,15 @@ class UserManagementService:
     """
 
     def __init__(self, user_directory_repository, audit_log_repository=None,
-                 grant_versions=None) -> None:
+                 grant_versions=None, security_publisher=None) -> None:
         self._repository = user_directory_repository
         self._audit = audit_log_repository
         # Cambiar el rol de alguien o desactivarlo cambia sus permisos: las
         # sesiones abiertas recargan (auditoría de permisos 968e0bc, PER-08).
         self._grant_versions = grant_versions
+        # SDLC-SYNC-006: la foto del usuario va a `security_outbox` en la misma
+        # transacción que el cambio (el publicador no confirma).
+        self._publisher = security_publisher
 
     def list_users(self) -> list[tuple]:
         return self._repository.list_users()
@@ -76,6 +79,7 @@ class UserManagementService:
         )
         if user_id and (rol_anterior or "") != (role or ""):
             self._bump_grants()
+        self._publish(persisted_id, actor=actor, operation_id=operation_id)
         return persisted_id
 
     def set_user_active(
@@ -89,6 +93,12 @@ class UserManagementService:
             entity_id=user_id, operation_id=operation_id, actor=actor,
         )
         self._bump_grants()
+        self._publish(user_id, actor=actor, operation_id=operation_id)
+
+    def _publish(self, user_id: str, *, actor: str, operation_id: str) -> None:
+        if self._publisher is not None:
+            self._publisher.publish_user(user_id, actor=actor or None,
+                                         operation_id=operation_id or None)
 
     def _guard_role_assignment(self, *, actor: str, role: str, previous_role: str | None) -> None:
         """Cuentas raíz y roles de acceso total (auditoría de permisos 968e0bc, PER-07).
@@ -132,9 +142,13 @@ class RoleManagementService:
     alta de usuario — que es lo que administra este servicio.
     """
 
-    def __init__(self, user_directory_repository, audit_log_repository=None) -> None:
+    def __init__(self, user_directory_repository, audit_log_repository=None,
+                 security_publisher=None) -> None:
         self._repository = user_directory_repository
         self._audit = audit_log_repository
+        # SDLC-SYNC-006 (DV2): alta y renombre publican la foto del rol. Los
+        # usuarios llevan su rol por id: renombrar no obliga a republicarlos.
+        self._publisher = security_publisher
 
     def list_roles(self) -> list[tuple]:
         return self._repository.list_roles()
@@ -164,6 +178,9 @@ class RoleManagementService:
                 entity_id=persisted_id, actor=actor, operation_id=operation_id,
                 details=f"nombre={name}",
             )
+        if self._publisher is not None:
+            self._publisher.publish_role(persisted_id, actor=actor or None,
+                                         operation_id=operation_id or None)
         return persisted_id
 
     def active_branches_for_selector(self) -> list[tuple[str, str]]:

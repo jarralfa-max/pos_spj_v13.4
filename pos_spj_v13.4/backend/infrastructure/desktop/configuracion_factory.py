@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable
 
+from backend.application.security.security_change_publisher import SecurityChangePublisher
 from backend.infrastructure.db.repositories.replication.conflict_unit_of_work import (
     ReplicationConflictUnitOfWork,
 )
@@ -41,6 +42,8 @@ class ConfiguracionRepositories:
     grant_versions: Callable[[], SqliteGrantVersionRepository]
     installation_branch_uow: Callable[[], InstallationBranchUnitOfWork]
     replication_conflict_uow: Callable[[], ReplicationConflictUnitOfWork]
+    #: SDLC-SYNC-006: foto de seguridad hacia el central, misma transacción.
+    security_publisher: SecurityChangePublisher
 
 
 def build_configuracion_repositories(connection) -> ConfiguracionRepositories:
@@ -52,4 +55,5 @@ def build_configuracion_repositories(connection) -> ConfiguracionRepositories:
         grant_versions=lambda: SqliteGrantVersionRepository(connection),
         installation_branch_uow=lambda: InstallationBranchUnitOfWork(connection),
         replication_conflict_uow=lambda: ReplicationConflictUnitOfWork(connection),
+        security_publisher=SecurityChangePublisher(connection),
     )

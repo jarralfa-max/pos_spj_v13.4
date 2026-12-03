@@ -9,6 +9,9 @@ Base temporal migrada con el motor oficial (`migrations.engine.up`) y
 aprovisionada como una instalación real (`ProvisionInstallationUseCase`, que es
 quien llama a `CreateInitialOwnerUseCase`). Cada prueba trabaja sobre una copia
 del archivo, así que ninguna depende del orden de las demás.
+
+Desde el paso 5 los servicios se arman como en producción, con el publicador:
+la prueba demuestra que publicar no cambia lo que escriben.
 """
 
 from __future__ import annotations
@@ -29,6 +32,7 @@ from backend.application.configuracion.settings_services import (
     UserManagementService,
 )
 from backend.application.security.role_assignment_service import RoleAssignmentService
+from backend.application.security.security_change_publisher import SecurityChangePublisher
 from backend.application.use_cases.save_role_permissions_use_case import (
     SaveRolePermissionsUseCase,
 )
@@ -143,12 +147,14 @@ def _diff(before, after) -> dict[str, tuple[set, set]]:
 def _users(conn):
     return UserManagementService(SqliteUserDirectoryRepository(conn),
                                  SqliteAuditLogRepository(conn),
-                                 grant_versions=SqliteGrantVersionRepository(conn))
+                                 grant_versions=SqliteGrantVersionRepository(conn),
+                                 security_publisher=SecurityChangePublisher(conn))
 
 
 def _roles(conn):
     return RoleManagementService(SqliteUserDirectoryRepository(conn),
-                                 SqliteAuditLogRepository(conn))
+                                 SqliteAuditLogRepository(conn),
+                                 security_publisher=SecurityChangePublisher(conn))
 
 
 def _new_cashier(conn, ids, username="ana") -> str:
