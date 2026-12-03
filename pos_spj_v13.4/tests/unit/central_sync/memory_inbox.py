@@ -187,3 +187,103 @@ class MemoryCentralInbox:
     def device_events(self, station_id):
         self._inv()
         return [e for e in self.device_log if e["station_id"] == station_id]
+
+
+class MemorySecurityProjection:
+    """Proyección de seguridad EN MEMORIA (SDLC-SYNC-006, SIMULACIÓN).
+
+    Cumple la parte de seguridad de `CentralProjectionRepository` (versiones con
+    vigencia, nunca se sobrescriben; abrir una cierra la anterior) y el lector de
+    versiones en un instante que usa `CentralPermissionRepository`. La misma
+    batería contra PostgreSQL real está en
+    `tests/integration/central_pg/test_security_projection_pg.py` (CI).
+    """
+
+    def __init__(self) -> None:
+        self.hechos: list[dict] = []
+        self.registro: dict[str, tuple[str, str | None]] = {}
+        self.versions: dict[tuple[str, str], list[dict]] = {}
+        self.conflicts: list[dict] = []
+        #: Árbol ACTUAL de unidades (como `central_org_units`, DV5).
+        self.org_units: dict[str, dict] = {}
+
+    # ── ciclo del proyector ──────────────────────────────────────────────
+    def pending_facts(self, *, projector, limit, retry_errors=False):
+        def reintentable(estado):
+            return estado[0] == "ERROR" and (
+                retry_errors or str(estado[1] or "").startswith("DEPENDENCY_MISSING"))
+        nuevos = [h for h in self.hechos if h["event_id"] not in self.registro]
+        esperando = [h for h in self.hechos if h["event_id"] in self.registro
+                     and reintentable(self.registro[h["event_id"]])]
+        return (nuevos + esperando)[:limit]
+
+    @contextmanager
+    def savepoint(self):
+        copia = copy.deepcopy((self.versions, self.conflicts))
+        try:
+            yield
+        except Exception:
+            self.versions, self.conflicts = copia
+            raise
+
+    def log(self, *, event_id, projector, status, error):
+        self.registro[event_id] = (status, error)
+
+    def commit(self):
+        pass
+
+    def add_conflict(self, *, event_id, kind, details):
+        self.conflicts.append({"event_id": event_id, "kind": kind, "details": dict(details)})
+
+    # ── versiones ────────────────────────────────────────────────────────
+    def security_versions(self, kind, aggregate_id):
+        return [dict(v) for v in self.versions.get((kind, str(aggregate_id)), [])]
+
+    def current_security_version(self, kind, aggregate_id):
+        lista = self.versions.get((kind, str(aggregate_id)))
+        return dict(lista[-1]) if lista else None
+
+    def append_security_version(self, row):
+        lista = self.versions.setdefault((row["kind"], str(row["aggregate_id"])), [])
+        if lista:
+            lista[-1]["effective_to"] = row["effective_from"]
+        lista.append({**row, "version": len(lista) + 1, "effective_to": None,
+                      "snapshot": copy.deepcopy(row["snapshot"])})
+
+    def security_identity_by_name(self, kind, name):
+        campo = "username" if kind == "USER" else "name"
+        return [{"aggregate_id": agg, "source_station_id": lista[-1]["source_station_id"]}
+                for (k, agg), lista in self.versions.items()
+                if k == kind and lista
+                and str(lista[-1]["snapshot"].get(campo) or "").lower() == str(name).lower()]
+
+    # ── lector en un instante (CentralPermissionRepository) ──────────────
+    @staticmethod
+    def _vigente(v, at):
+        return v["effective_from"] <= at and (v["effective_to"] is None or at < v["effective_to"])
+
+    def security_version_at(self, kind, aggregate_id, at):
+        return next((dict(v) for v in self.versions.get((kind, str(aggregate_id)), [])
+                     if self._vigente(v, at)), None)
+
+    def security_versions_at(self, kind, at):
+        return [dict(v) for (k, _a), lista in self.versions.items() if k == kind
+                for v in lista if self._vigente(v, at)]
+
+    def org_units_available(self):
+        return bool(self.org_units)
+
+    def org_site_ids_under(self, unit_id):
+        bajo, pendientes = set(), [str(unit_id)]
+        while pendientes:
+            actual = pendientes.pop()
+            if actual in bajo or actual not in self.org_units:
+                continue
+            bajo.add(actual)
+            pendientes += [u for u, f in self.org_units.items() if f.get("parent_id") == actual]
+        return frozenset(u for u in bajo if self.org_units[u]["unit_type"] != "REGION"
+                         and self.org_units[u]["status"] == "ACTIVE")
+
+    def org_unit_type(self, unit_id):
+        fila = self.org_units.get(str(unit_id))
+        return None if fila is None else fila["unit_type"]

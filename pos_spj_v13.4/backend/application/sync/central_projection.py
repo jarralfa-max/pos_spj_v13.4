@@ -37,14 +37,32 @@ Conflictos entre estaciones (SDLC-ARQ-SYNC-001), que quedan OPEN en
   en un almacén que movieron dos o más estaciones. La autoridad del inventario es
   la estación (decisión 2026-11-02), así que se detecta, no se previene. Que una
   sola estación quede en negativo es su propia política, no un conflicto.
+
+Seguridad (SDLC-SYNC-006, Slice 7): usuarios, roles y asignaciones de rol se
+guardan como VERSIONES con vigencia (`central_security_versions`), nunca se
+sobrescriben. Ver `_security`: SUPERSEDED, DEPENDENCY_MISSING,
+`SECURITY_CONCURRENT_CHANGE` (rige lo más restrictivo, D1) y
+`SECURITY_IDENTITY_COLLISION` (sin fusión, D3).
 """
 
 from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any, Callable, Mapping, Protocol
+
+from backend.domain.security.events import SecurityEvents
+from backend.domain.security.replication_snapshot import (
+    ROLE,
+    ROLE_ASSIGNMENT,
+    USER,
+    SnapshotError,
+    merge_restrictive,
+    snapshot_from_dict,
+)
+from backend.shared.ids import SYSTEM_ROLE_UUIDS
 
 logger = logging.getLogger("spj.sync.projection")
 
@@ -339,6 +357,66 @@ def org_unit_row(fact: Mapping[str, Any]) -> dict:
             "updated_at": p["updated_at"]}
 
 
+# ── Seguridad (SDLC-SYNC-006, Slice 7) ───────────────────────────────────────
+SECURITY_EVENT_KINDS = {SecurityEvents.USER_SNAPSHOT: USER,
+                        SecurityEvents.ROLE_SNAPSHOT: ROLE,
+                        SecurityEvents.ROLE_ASSIGNMENT_SNAPSHOT: ROLE_ASSIGNMENT}
+SECURITY_CONCURRENT_CHANGE = "SECURITY_CONCURRENT_CHANGE"
+SECURITY_IDENTITY_COLLISION = "SECURITY_IDENTITY_COLLISION"
+_SYSTEM_ROLE_IDS = frozenset(SYSTEM_ROLE_UUIDS.values())
+
+
+def _instant(valor: Any) -> datetime:
+    if isinstance(valor, datetime):
+        instante = valor
+    else:
+        try:
+            instante = datetime.fromisoformat(str(valor).replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ProjectionError(f"Instante inválido: {valor!r}") from exc
+    return instante if instante.tzinfo else instante.replace(tzinfo=timezone.utc)
+
+
+def security_rows(fact: Mapping[str, Any]) -> dict:
+    """Hecho de seguridad → versión a proyectar (pura). La foto se valida
+    completa y sin campos prohibidos; si no, `ProjectionError`."""
+    kind = SECURITY_EVENT_KINDS[fact["event_type"]]
+    p = fact["payload"]
+    if not isinstance(p, Mapping) or not isinstance(p.get("snapshot"), Mapping):
+        raise ProjectionError("Foto de seguridad sin snapshot")
+    try:
+        foto = snapshot_from_dict(kind, p["snapshot"])
+    except SnapshotError as exc:
+        raise ProjectionError(f"Foto de seguridad inválida: {exc}") from exc
+    if str(foto.aggregate_id) != str(fact["aggregate_id"]):
+        raise ProjectionError("La foto no es del agregado del hecho")
+    return {"kind": kind, "aggregate_id": str(foto.aggregate_id), "snapshot": foto,
+            "base_event_id": p.get("base_event_id") or None,
+            "baseline": p.get("baseline") is True,
+            "effective_from": _instant(p.get("changed_at") or fact["occurred_at"]),
+            "event_id": fact["event_id"], "station_id": str(fact["station_id"])}
+
+
+def security_user_rows(fact: Mapping[str, Any]) -> dict:
+    return security_rows(fact)
+
+
+def security_role_rows(fact: Mapping[str, Any]) -> dict:
+    return security_rows(fact)
+
+
+def security_assignment_rows(fact: Mapping[str, Any]) -> dict:
+    return security_rows(fact)
+
+
+def _identity_name(foto) -> str | None:
+    if foto.kind == USER:
+        return foto.username
+    if foto.kind == ROLE:
+        return foto.name
+    return None
+
+
 # ── ciclo de proyección ──────────────────────────────────────────────────────
 class CentralProjectionRepository(Protocol):
     def pending_facts(self, *, projector: str, limit: int,
@@ -365,6 +443,12 @@ class CentralProjectionRepository(Protocol):
     def upsert_credit_account(self, row: dict) -> None: ...
     def upsert_loyalty_transaction(self, row: dict) -> None: ...
     def upsert_org_unit(self, row: dict) -> None: ...
+    # Seguridad (SDLC-SYNC-006): versiones con vigencia, nunca se sobrescriben.
+    def security_versions(self, kind: str, aggregate_id: str) -> list[Mapping[str, Any]]: ...
+    def current_security_version(self, kind: str,
+                                 aggregate_id: str) -> Mapping[str, Any] | None: ...
+    def append_security_version(self, row: dict) -> None: ...
+    def security_identity_by_name(self, kind: str, name: str) -> list[Mapping[str, Any]]: ...
     def commit(self) -> None: ...
 
 
@@ -399,6 +483,7 @@ class CentralProjector:
             **{evento: self._credit for evento in _CREDIT_STATUS},
             **{evento: self._loyalty for evento in _LOYALTY_LEDGER},
             **{evento: self._org_unit for evento in ORG_UNIT_EVENTS},
+            **{evento: self._security for evento in SECURITY_EVENT_KINDS},
         }
 
     def _stock(self, fact) -> None:
@@ -473,6 +558,97 @@ class CentralProjector:
         self._in_order("org_unit", fila["unit_id"], fact)
         self._repo.upsert_org_unit(fila)
 
+    def _security(self, fact) -> None:
+        """Una versión nueva del agregado, vigente desde el cambio.
+
+        * Más vieja que la última proyectada de la misma estación → SUPERSEDED.
+        * Asignación cuyo usuario o rol aún no tiene versión → DEPENDENCY_MISSING
+          (se reintenta sola cuando llegue).
+        * Concurrencia (DV3): si DESPUÉS de la versión sobre la que se hizo el
+          cambio (`base_event_id`) hay versiones de OTRA estación, el cambio se
+          hizo sin verlas: conflicto `SECURITY_CONCURRENT_CHANGE` y la versión
+          vigente es la más restrictiva de las dos (`merge_restrictive`). Si la
+          foto es idéntica a la vigente no hay nada que resolver.
+        * Mismo nombre de usuario o de rol propio con otro id →
+          `SECURITY_IDENTITY_COLLISION`; se proyecta igual, sin fusionar (D3).
+        """
+        fila = security_rows(fact)
+        kind, agregado, foto = fila["kind"], fila["aggregate_id"], fila["snapshot"]
+        versiones = list(self._repo.security_versions(kind, agregado))
+        if any(str(v["event_id"]) == str(fila["event_id"]) for v in versiones):
+            return   # el mismo hecho ya abrió su versión
+        version = fact.get("aggregate_version")
+        propias = [int(v["source_version"]) for v in versiones
+                   if str(v["source_station_id"]) == fila["station_id"]
+                   and v.get("source_version") is not None]
+        if version is not None and propias and max(propias) >= int(version):
+            raise ProjectionSuperseded(
+                f"versión {version} ≤ {max(propias)} ya proyectada de esta estación")
+        if kind == ROLE_ASSIGNMENT:
+            faltan = [f"{k.lower()} {i}" for k, i in ((USER, foto.user_id), (ROLE, foto.role_id))
+                      if self._repo.current_security_version(k, i) is None]
+            if faltan:
+                raise ProjectionDependencyMissing(
+                    f"la asignación {agregado} nombra {', '.join(faltan)} sin versión")
+        vigente = versiones[-1] if versiones else None
+        desde = fila["effective_from"]
+        restrictiva = False
+        if vigente is not None:
+            # Dos versiones del mismo agregado nunca se traslapan: un reloj atrasado
+            # no abre una versión antes de la vigente.
+            desde = max(desde, _instant(vigente["effective_from"]))
+            if self._concurrent(versiones, fila):
+                actual = snapshot_from_dict(kind, vigente["snapshot"])
+                if actual != foto:
+                    foto = merge_restrictive(actual, foto)
+                    restrictiva = True
+                    self._repo.add_conflict(
+                        event_id=fact["event_id"], kind=SECURITY_CONCURRENT_CHANGE,
+                        details={"kind": kind, "aggregate_id": agregado,
+                                 "current_event_id": str(vigente["event_id"]),
+                                 "current_station_id": str(vigente["source_station_id"]),
+                                 "incoming_event_id": str(fila["event_id"]),
+                                 "incoming_station_id": fila["station_id"],
+                                 "base_event_id": fila["base_event_id"],
+                                 "baseline": fila["baseline"],
+                                 "current": actual.to_dict(),
+                                 "incoming": fila["snapshot"].to_dict(),
+                                 "effective": foto.to_dict()})
+        self._identity(kind, foto, vigente, fact)
+        self._repo.append_security_version({
+            "kind": kind, "aggregate_id": agregado, "event_id": fila["event_id"],
+            "source_station_id": fila["station_id"],
+            "source_version": None if version is None else int(version),
+            "effective_from": desde, "snapshot": foto.to_dict(), "restrictive": restrictiva})
+
+    @staticmethod
+    def _concurrent(versiones: list, fila: dict) -> bool:
+        base = fila["base_event_id"]
+        posicion = next((i for i, v in enumerate(versiones)
+                         if base and str(v["event_id"]) == str(base)), -1)
+        return any(str(v["source_station_id"]) != fila["station_id"]
+                   for v in versiones[posicion + 1:])
+
+    def _identity(self, kind: str, foto, vigente, fact) -> None:
+        nombre = _identity_name(foto)
+        if not nombre:
+            return
+        if kind == ROLE and foto.role_id in _SYSTEM_ROLE_IDS:
+            return   # mismo UUID en toda instalación: no hay ambigüedad
+        if vigente is not None and _identity_name(
+                snapshot_from_dict(kind, vigente["snapshot"])).lower() == nombre.lower():
+            return   # el nombre no cambió: el choque, si lo hay, ya se avisó
+        otros = [o for o in self._repo.security_identity_by_name(kind, nombre)
+                 if str(o["aggregate_id"]) != foto.aggregate_id]
+        if otros:
+            self._repo.add_conflict(
+                event_id=fact["event_id"], kind=SECURITY_IDENTITY_COLLISION,
+                details={"kind": kind, "name": nombre, "aggregate_id": foto.aggregate_id,
+                         "station_id": str(fact["station_id"]),
+                         "existing": [{"aggregate_id": str(o["aggregate_id"]),
+                                       "station_id": str(o.get("source_station_id") or "")}
+                                      for o in otros]})
+
     def run_once(self, *, limit: int = 500, retry_errors: bool = False) -> ProjectionRun:
         hechos = proyectados = saltados = errores = 0
         for hecho in self._repo.pending_facts(projector=PROJECTOR, limit=limit,
@@ -511,6 +687,9 @@ class CentralProjector:
 
 
 __all__ = ["CentralProjectionRepository", "CentralProjector", "DEPENDENCY_MISSING", "PROJECTOR",
+           "SECURITY_CONCURRENT_CHANGE", "SECURITY_EVENT_KINDS", "SECURITY_IDENTITY_COLLISION",
+           "security_assignment_rows", "security_role_rows", "security_rows",
+           "security_user_rows",
            "ProjectionDependencyMissing", "ProjectionError", "ProjectionSuperseded", "SUPERSEDED",
            "ProjectionRun", "cash_cut_row", "cash_movement_row", "cash_reversal_row",
            "ORG_UNIT_EVENTS", "cash_shift_row", "credit_account_row", "journal_rows",
