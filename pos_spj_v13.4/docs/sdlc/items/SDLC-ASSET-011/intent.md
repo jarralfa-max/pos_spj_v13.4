@@ -3,7 +3,7 @@
 - **Prioridad:** P2
 - **Nivel de riesgo:** T1
 - **Origen:** `docs/sdlc/inputs/activos.md` §64, §86, §87, §88 (`/sdlc-plan arquitectura`, 2026-10-29; matriz `docs/sdlc/arquitectura/matriz-activos.md`)
-- **Estado:** borrador
+- **Estado:** aprobado (responsable, 2026-12-02)
 - **Depende de:** SDLC-ASSET-010, SDLC-ASSET-006, SDLC-ASSET-007
 
 ## Problema
