@@ -80,6 +80,8 @@ class CentralInboxRepository(Protocol):
     def add_conflict(self, *, event_id: str, kind: str, details: Mapping[str, Any],
                      now: datetime) -> None: ...
     def touch_station(self, station_id: str, *, now: datetime) -> None: ...
+    def security_baseline_run(self, station_id: str) -> str | None: ...
+    def set_security_baseline_run(self, station_id: str, run_id: str) -> None: ...
     def commit(self) -> None: ...
     def rollback(self) -> None: ...
 
@@ -166,11 +168,17 @@ class CentralIngestionService:
         if sobre.branch_id != str(station["branch_id"]):
             return self._ack(sobre.event_id, "REJECTED", "BRANCH_SCOPE",
                              "La estación no puede escribir en otra sucursal")
+        corrida = None
         if not self._authorizer.allows(sobre, station):
-            return self._quarantine(sobre, station, instante)
+            corrida, motivo = self._security_baseline(sobre, estacion_id)
+            if corrida is None:
+                return self._quarantine(sobre, station, instante, reason=motivo)
         try:
             with self._repo.savepoint():
-                return self._record(sobre, estacion_id, instante)
+                acuse = self._record(sobre, estacion_id, instante)
+                if corrida is not None and acuse.outcome is ReplicationOutcome.ACCEPTED:
+                    self._repo.set_security_baseline_run(estacion_id, corrida)
+                return acuse
         except Exception as exc:   # sólo este sobre se revierte; la estación reintenta
             logger.exception("ingesta: no se pudo registrar %s", sobre.event_id)
             return self._ack(sobre.event_id, "RETRY", "STORAGE_ERROR", str(exc)[:200])
@@ -204,7 +212,24 @@ class CentralIngestionService:
         repo.advance_head(sobre, station_id=estacion_id, now=instante)
         return self._ack(sobre.event_id, "ACCEPTED")
 
-    def _quarantine(self, sobre: ReplicationEnvelope, station, instante) -> ReplicationAck:
+    def _security_baseline(self, sobre: ReplicationEnvelope,
+                           estacion_id: str) -> tuple[str | None, str | None]:
+        """SDLC-SYNC-006 (D4, DV4): una estación sin `CONFIGURATION` sólo envía
+        fotos de seguridad como su inventario inicial, y sólo el PRIMERO: la
+        primera corrida aceptada queda registrada y otra distinta va a cuarentena.
+        Devuelve (corrida admitida, motivo de rechazo)."""
+        from backend.domain.sync.station_capabilities import security_baseline_run_id
+
+        corrida = security_baseline_run_id(sobre.aggregate_type, sobre.payload)
+        if corrida is None or not is_uuidv7(corrida):
+            return None, None
+        registrada = self._repo.security_baseline_run(estacion_id)
+        if registrada is None or str(registrada) == corrida:
+            return corrida, None
+        return None, "SECURITY_BASELINE_ALREADY_RECEIVED"
+
+    def _quarantine(self, sobre: ReplicationEnvelope, station, instante, *,
+                    reason: str | None = None) -> ReplicationAck:
         """SDLC-SEC-003: un hecho que la estación no puede enviar NO se borra: queda
         guardado como conflicto `CAPABILITY_NOT_ALLOWED` (cuarentena) y aparece en
         la bandeja de conflictos del administrador."""
@@ -222,9 +247,9 @@ class CentralIngestionService:
                    "aggregate_type": sobre.aggregate_type, "event_type": sobre.event_type,
                    # Por qué: el área no es de la estación, o es una consecuencia sin
                    # la operación de origen (o con una que la estación no tiene).
-                   "reason": ("CONSEQUENCE_WITHOUT_ALLOWED_ORIGIN"
-                              if allows_context(capacidades, sobre.aggregate_type)
-                              else "CONTEXT_NOT_ALLOWED"),
+                   "reason": reason or ("CONSEQUENCE_WITHOUT_ALLOWED_ORIGIN"
+                                        if allows_context(capacidades, sobre.aggregate_type)
+                                        else "CONTEXT_NOT_ALLOWED"),
                    "origin": ({"context": origen[0], "document_id": origen[1]}
                               if origen else None)}
         try:

@@ -47,6 +47,14 @@ class MemoryCentralInbox:
             n += 1
         self.stations[station_id].update(last_sequence=n, last_seen_at=now)
 
+    def security_baseline_run(self, station_id):
+        return self.stations[station_id].get("security_baseline_run_id")
+
+    def set_security_baseline_run(self, station_id, run_id):
+        # Igual que PostgreSQL: sólo se registra la primera corrida.
+        if self.stations[station_id].get("security_baseline_run_id") is None:
+            self.stations[station_id]["security_baseline_run_id"] = run_id
+
     def max_station_sequence(self, station_id):
         return max((f["sequence_no"] for f in self.facts.values()
                     if f["station_id"] == station_id), default=0)

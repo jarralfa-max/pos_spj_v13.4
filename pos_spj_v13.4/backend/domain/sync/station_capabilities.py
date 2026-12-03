@@ -75,7 +75,8 @@ OWN_CONTEXTS_BY_CAPABILITY: dict[str, frozenset[str]] = {
     "FINANCE": frozenset({"finance"}),
     "HR": frozenset({"hr"}),
     "PRICING": frozenset({"pricing", "products"}),
-    "CONFIGURATION": frozenset({"organization"}),
+    # SDLC-SYNC-006: usuarios, roles y asignaciones sólo desde ADMIN (D4).
+    "CONFIGURATION": frozenset({"organization", "security"}),
 }
 
 #: Áreas que cada capacidad toca sólo como consecuencia de su operación (con origen).
@@ -201,6 +202,22 @@ def origin_of(aggregate_type: str,
     return None
 
 
+#: Contexto de la réplica de seguridad (SDLC-SYNC-006).
+SECURITY_CONTEXT = "security"
+
+
+def security_baseline_run_id(aggregate_type: str,
+                             payload: Mapping[str, Any] | None) -> str | None:
+    """Corrida del inventario inicial de seguridad que trae el hecho, o None si no
+    es una foto de seguridad marcada como inventario inicial (D4, DV4). Que sea
+    la PRIMERA corrida de la estación lo decide quien guarda el estado."""
+    if context_of(aggregate_type) != SECURITY_CONTEXT or not isinstance(payload, Mapping):
+        return None
+    if payload.get("baseline") is not True:
+        return None
+    return _texto(payload.get("baseline_run_id")) or None
+
+
 def allows_fact(capabilities: Iterable[str], aggregate_type: str,
                 payload: Mapping[str, Any] | None) -> bool:
     """Un hecho pasa si es del área propia de alguna capacidad de la estación, o si
@@ -224,5 +241,5 @@ __all__ = [
     "ALL_CAPABILITIES", "CAPABILITIES_BY_STATION_TYPE", "CONSEQUENCE_CONTEXTS_BY_CAPABILITY",
     "CONTEXTS_BY_CAPABILITY", "ORIGIN_DOCUMENT_TYPES", "ORIGIN_MODULE_ALIASES",
     "OWN_CONTEXTS_BY_CAPABILITY", "allows_context", "allows_fact", "capabilities_for",
-    "context_of", "origin_of",
+    "context_of", "origin_of", "SECURITY_CONTEXT", "security_baseline_run_id",
 ]
