@@ -29,6 +29,7 @@ from backend.application.security.permission_query_service import (
     PermissionQueryService,
 )
 from backend.application.security.role_permission_matrix import catalog_codes, role_mode
+from backend.application.security.security_change_publisher import SecurityChangePublisher
 from backend.application.use_cases.base_use_case import BaseUseCase
 from backend.domain.settings.exceptions import (
     ConfigurationInvalidValueError,
@@ -68,6 +69,8 @@ class SaveRolePermissionsUseCase(BaseUseCase[SaveRolePermissionsCommand]):
         self._actor_permissions = PermissionQueryService(SqlitePermissionRepository(connection))
         self._versions = SqliteGrantVersionRepository(connection)
         self._audit = ConfiguracionAuditLogRepository(connection)
+        # SDLC-SYNC-006: una foto del rol por guardado, en la misma transacción.
+        self._publisher = SecurityChangePublisher(connection)
 
     def execute(self, command: SaveRolePermissionsCommand) -> UseCaseResult:
         command.validate_context()
@@ -100,6 +103,8 @@ class SaveRolePermissionsUseCase(BaseUseCase[SaveRolePermissionsCommand]):
                 self._roles.grant(role_id, code)
             for code in revoke:
                 self._roles.revoke(role_id, code)
+            self._publisher.publish_role(role_id, actor=actor or None,
+                                         operation_id=command.operation_id)
             self._audit.record(
                 entity_type="role_permissions", entity_id=role_id, action="ACTUALIZAR_PERMISOS",
                 user_id=actor, operation_id=command.operation_id,
