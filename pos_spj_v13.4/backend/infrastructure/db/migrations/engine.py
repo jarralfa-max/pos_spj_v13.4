@@ -395,6 +395,7 @@ MIGRATIONS = [
     _Migration("482",  "migrations.standalone.482_processor_settlement"),
     _Migration("483",  "migrations.standalone.483_asset_file_limits"),
     _Migration("484",  "migrations.standalone.484_processor_fee_tariffs"),
+    _Migration("485",  "migrations.standalone.485_security_outbox"),
 ]
 
 def _ensure_tracking_table(conn):
@@ -518,6 +519,7 @@ PG_MIGRATIONS = [
     _Migration("p005", "migrations.pg.p005_central_org_units"),
     _Migration("p006", "migrations.pg.p006_device_provisioning"),
     _Migration("p007", "migrations.pg.p007_station_capabilities"),
+    _Migration("p008", "migrations.pg.p008_central_security"),
 ]
 
 #: Clave del bloqueo consultivo (constante arbitraria, estable entre versiones).

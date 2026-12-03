@@ -5,6 +5,42 @@ documentarse aquí antes del commit.
 
 ---
 
+## p008 (carril PostgreSQL central) — réplica central de seguridad con historia (SDLC-SYNC-006) — 2026-12-02
+
+- Decisión del responsable (2026-12-02, D1–D6 opción a; DV3–DV5): `central_security_versions` guarda una
+  versión por foto proyectada de usuario, rol o asignación de rol, vigente desde el cambio; abrir una
+  cierra la anterior, nunca se borra. `UNIQUE (kind, aggregate_id, version)`, `event_id` único (FK a
+  `sync_inbox`), índice abierto único por agregado y EXCLUSIÓN `tstzrange` sin traslape (requiere
+  `btree_gist`, extensión de confianza desde PG 13; se crea en `public`). `restrictive` marca la versión
+  que rige durante un `SECURITY_CONCURRENT_CHANGE`.
+- Vistas `central_security_users_current`, `central_security_roles_current` y
+  `central_security_role_assignments_current`.
+- `sync_stations.security_baseline_run_id` (UUID nula): primera corrida del inventario inicial aceptada
+  de cada estación (DV4).
+- Aditiva e idempotente. Carril `pg`: no se pudo correr aquí (sin `SPJ_TEST_PG_DSN`); la prueban
+  `tests/integration/central_pg/test_security_projection_pg.py` en el job `central-postgres` (segunda
+  corrida = 0 migraciones, reversa y reaplicación).
+- Reversa: `p008_down` borra las vistas, la tabla, la columna y el registro de proyección de los hechos
+  `SECURITY_*` (para reproyectarlos desde `sync_inbox`); la extensión queda.
+
+## 485 — outbox de seguridad hacia el servidor central (SDLC-SYNC-006, Slice 7) — 2026-12-02
+
+- Decisión del responsable (2026-12-02, D1–D6 opción a; plan DV1–DV6): el central guarda una réplica con
+  historia de usuarios, roles con sus permisos y asignaciones de rol con ámbito. Cada cambio deja la
+  foto completa del agregado en `security_outbox` en la misma transacción (`SecurityChangePublisher`).
+- `security_outbox`: mismas columnas que `org_outbox` más `status` (PENDING); índices por `created_at` y
+  por `(aggregate_type, entity_id, created_at)` (el publicador lee de ahí el `base_event_id`, DV3). Es
+  sólo-replicación: el motor único la lee (`replication_sources`). Nunca lleva `password_hash`,
+  `intentos_fallidos`, `bloqueado_hasta` ni `locked_reason` (D5).
+- `replication_stations.security_baseline_at` (TEXT nula): cuándo la estación escribió su inventario
+  inicial de seguridad (DV4). Nula = pendiente.
+- Aditiva e idempotente; ninguna tabla de seguridad cambia. Probada con el motor oficial sobre dos bases
+  temporales del scratchpad (una nueva y una migrada hasta la 484 con una estación ya registrada):
+  mismo esquema, `foreign_key_check` vacío, `integrity_check` ok, 0 migraciones en la segunda corrida;
+  y en `tests/integration/migrations/test_485_security_outbox.py`. No se probó sobre una base real.
+- Reversa: borrar `security_outbox` y dejar nula la columna (o quitarla con `ALTER TABLE
+  replication_stations DROP COLUMN security_baseline_at`).
+
 ## 484 — tarifas del procesador por medio de cobro y plazo (SDLC-PAY-018, fase C) — 2026-12-01
 
 - Respuesta del responsable (2026-12-01): una tarifa por medio de cobro (Point, enlace de pago, QR) y

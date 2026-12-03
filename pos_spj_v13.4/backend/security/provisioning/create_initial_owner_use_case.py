@@ -17,6 +17,7 @@ log in and are re-hashed on that login.
 """
 from __future__ import annotations
 
+from backend.application.security.security_change_publisher import SecurityChangePublisher
 from backend.security.credentials.password_hasher import PasswordHasher
 from backend.security.credentials.password_policy import PasswordPolicy
 from backend.shared.ids import SYSTEM_ROLE_UUIDS, new_uuid
@@ -77,6 +78,9 @@ class CreateInitialOwnerUseCase:
         # Permisos: vía RBAC por rol (rol_permisos, sembrado en la migración
         # 206 para 'system_owner' con acceso total) — no una tabla
         # usuario_modulos, que no forma parte del esquema vigente.
+        # SDLC-SYNC-006: la foto del dueño va a `security_outbox` en la misma
+        # transacción del aprovisionamiento (sin contraseña, D5).
+        SecurityChangePublisher(self._conn).publish_user(user_id, actor=user_id)
         return user_id
 
     @staticmethod

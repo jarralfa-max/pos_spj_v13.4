@@ -290,5 +290,59 @@ class PostgresCentralProjectionRepository:
              row["code"], row["name"], row["status"], row["closed_at"], row["capabilities"],
              row["source_branch_id"], row["event_id"], row["updated_at"]))
 
+    # ── Seguridad (SDLC-SYNC-006, p008) ─────────────────────────────────
+    _SECURITY_COLS = ("version, event_id, source_station_id, source_version, effective_from,"
+                      " effective_to, snapshot, restrictive")
+
+    @staticmethod
+    def _security_row(fila) -> dict:
+        snapshot = fila[6] if isinstance(fila[6], dict) else json.loads(fila[6])
+        return {"version": int(fila[0]), "event_id": str(fila[1]),
+                "source_station_id": str(fila[2]),
+                "source_version": None if fila[3] is None else int(fila[3]),
+                "effective_from": fila[4], "effective_to": fila[5], "snapshot": snapshot,
+                "restrictive": bool(fila[7])}
+
+    def security_versions(self, kind: str, aggregate_id: str) -> list[Mapping[str, Any]]:
+        with self._conn.cursor() as cur:
+            cur.execute(f"SELECT {self._SECURITY_COLS} FROM central_security_versions"
+                        " WHERE kind = %s AND aggregate_id = %s ORDER BY version",
+                        (kind, aggregate_id))
+            return [self._security_row(f) for f in cur.fetchall()]
+
+    def current_security_version(self, kind: str,
+                                 aggregate_id: str) -> Mapping[str, Any] | None:
+        with self._conn.cursor() as cur:
+            cur.execute(f"SELECT {self._SECURITY_COLS} FROM central_security_versions"
+                        " WHERE kind = %s AND aggregate_id = %s ORDER BY version DESC LIMIT 1",
+                        (kind, aggregate_id))
+            fila = cur.fetchone()
+        return None if fila is None else self._security_row(fila)
+
+    def append_security_version(self, row: dict) -> None:
+        """Cierra la versión abierta del agregado y abre la siguiente (nunca borra)."""
+        self._exec("UPDATE central_security_versions SET effective_to = %s"
+                   " WHERE kind = %s AND aggregate_id = %s AND effective_to IS NULL",
+                   (row["effective_from"], row["kind"], row["aggregate_id"]))
+        self._exec(
+            """INSERT INTO central_security_versions (id, kind, aggregate_id, version,
+               effective_from, snapshot, restrictive, event_id, source_station_id,
+               source_version)
+               SELECT %s, %s, %s, COALESCE(MAX(version), 0) + 1, %s, %s::jsonb, %s, %s, %s, %s
+               FROM central_security_versions WHERE kind = %s AND aggregate_id = %s""",
+            (new_uuid(), row["kind"], row["aggregate_id"], row["effective_from"],
+             json.dumps(row["snapshot"], sort_keys=True), bool(row["restrictive"]),
+             row["event_id"], row["source_station_id"], row.get("source_version"),
+             row["kind"], row["aggregate_id"]))
+
+    def security_identity_by_name(self, kind: str, name: str) -> list[Mapping[str, Any]]:
+        campo = "username" if kind == "USER" else "name"
+        with self._conn.cursor() as cur:
+            cur.execute("SELECT aggregate_id, source_station_id FROM central_security_versions"
+                        " WHERE kind = %s AND effective_to IS NULL"
+                        " AND lower(snapshot ->> %s) = lower(%s)", (kind, campo, name))
+            return [{"aggregate_id": str(f[0]), "source_station_id": str(f[1])}
+                    for f in cur.fetchall()]
+
 
 __all__ = ["PostgresCentralProjectionRepository"]

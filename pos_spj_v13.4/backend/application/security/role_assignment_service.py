@@ -31,6 +31,7 @@ from backend.application.organization.org_structure_service import (
 )
 from backend.application.security.grant_scope import GrantScope
 from backend.application.security.permission_query_service import PermissionQueryService
+from backend.application.security.security_change_publisher import SecurityChangePublisher
 from backend.domain.organization.org_unit import OrgUnitStatus
 from backend.domain.organization.role_assignment import (
     RoleAssignment,
@@ -68,6 +69,9 @@ class RoleAssignmentService:
         self._audit = audit_log
         self._grants = grant_versions
         self._permissions = PermissionQueryService(SqlitePermissionRepository(connection))
+        # SDLC-SYNC-006: la foto de la asignación va a `security_outbox` dentro
+        # de la misma unidad de trabajo que la guarda.
+        self._publisher = SecurityChangePublisher(connection)
 
     def _require(self, permiso: str) -> str:
         actor = str(self._actor() or "")
@@ -124,6 +128,7 @@ class RoleAssignmentService:
                 if repo.active_duplicate(asignacion):
                     raise RoleAssignmentError(f"Ya tiene el rol «{rol['nombre']}» en ese ámbito")
                 repo.save(asignacion)
+                self._publisher.publish_assignment(asignacion.id, actor=actor or None)
                 self._after(actor, "ROLE_ASSIGNMENT_GRANTED", asignacion, rol["nombre"],
                             asignacion.reason)
         except AssignmentOutOfScopeError as exc:
@@ -143,6 +148,7 @@ class RoleAssignmentService:
                 self._check_actor_reach(actor, asignacion)
                 asignacion.revoke(by=actor or None, reason=reason)
                 uow.assignments.save(asignacion)
+                self._publisher.publish_assignment(asignacion.id, actor=actor or None)
                 self._after(actor, "ROLE_ASSIGNMENT_REVOKED", asignacion, rol["nombre"],
                             asignacion.revoke_reason or "")
         except AssignmentOutOfScopeError as exc:

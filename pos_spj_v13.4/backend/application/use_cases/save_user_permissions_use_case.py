@@ -33,6 +33,7 @@ from backend.application.security.permission_query_service import (
     PermissionQueryService,
 )
 from backend.application.security.role_permission_matrix import catalog_codes, role_mode
+from backend.application.security.security_change_publisher import SecurityChangePublisher
 from backend.application.security.user_permission_matrix import DENY, GRANT, INHERIT
 from backend.application.use_cases.base_use_case import BaseUseCase
 from backend.domain.settings.exceptions import (
@@ -66,6 +67,8 @@ class SaveUserPermissionsUseCase(BaseUseCase[SaveUserPermissionsCommand]):
         self._permissions = SqlitePermissionRepository(connection)
         self._versions = SqliteGrantVersionRepository(connection)
         self._audit = ConfiguracionAuditLogRepository(connection)
+        # SDLC-SYNC-006: una foto del usuario por guardado, en la misma transacción.
+        self._publisher = SecurityChangePublisher(connection)
 
     def execute(self, command: SaveUserPermissionsCommand) -> UseCaseResult:
         command.validate_context()
@@ -113,6 +116,8 @@ class SaveUserPermissionsUseCase(BaseUseCase[SaveUserPermissionsCommand]):
                     self._users.clear(user_id, code)
                 else:
                     self._users.set(user_id, code, state == GRANT)
+            self._publisher.publish_user(user_id, actor=actor or None,
+                                         operation_id=command.operation_id)
             ambito = {"sucursal_id": scope, "sucursal": branch_name} if scope else {
                 "sucursal": "todas"}
             self._audit.record(

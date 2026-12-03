@@ -114,6 +114,7 @@ def run_station_replication(
         return None
     ReplicationOutboxService.register_station(connection, station_id=config.station_id,
                                               branch_id=config.branch_id, now=now)
+    _security_baseline(connection, config.station_id, now)
     resultado = ReplicationOutboxService(transporte).synchronize(
         connection, station_id=config.station_id, now=now)
     logger.info("replicación periódica %s: %s (enviados=%s sincronizados=%s reintentos=%s "
@@ -121,6 +122,17 @@ def run_station_replication(
                 resultado.sent, resultado.synced, resultado.retries, resultado.conflicts,
                 resultado.dead)
     return resultado
+
+
+def _security_baseline(connection, station_id: str, now: datetime | None) -> None:
+    """Inventario inicial de seguridad (SDLC-SYNC-006, DV4), una sola vez por
+    estación: con la marca puesta no hace nada. Si falla, la replicación del
+    resto sigue y se reintenta en la próxima pasada (su transacción se revierte)."""
+    from backend.application.security.security_baseline import SecurityBaselineUseCase
+    try:
+        SecurityBaselineUseCase().run(connection, station_id, now=now)
+    except Exception as exc:  # noqa: BLE001 — la replicación del resto no se detiene
+        logger.warning("replicación: el inventario inicial de seguridad falló (%s)", exc)
 
 
 __all__ = [

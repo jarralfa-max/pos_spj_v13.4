@@ -89,6 +89,16 @@ class PostgresCentralInboxRepository:
         self._exec("UPDATE sync_stations SET last_seen_at = %s, last_sequence = %s"
                    " WHERE id = %s", (now, actual, station_id))
 
+    # SDLC-SYNC-006 (DV4, migración p008): primera corrida del inventario inicial.
+    def security_baseline_run(self, station_id: str) -> str | None:
+        fila = self._one("SELECT security_baseline_run_id FROM sync_stations WHERE id = %s",
+                         (station_id,))
+        return None if fila is None or fila[0] is None else str(fila[0])
+
+    def set_security_baseline_run(self, station_id: str, run_id: str) -> None:
+        self._exec("UPDATE sync_stations SET security_baseline_run_id = %s"
+                   " WHERE id = %s AND security_baseline_run_id IS NULL", (run_id, station_id))
+
     def max_station_sequence(self, station_id: str) -> int:
         """La secuencia más alta recibida de la estación, con o sin huecos: desde
         aquí reanuda un equipo recuperado (SDLC-SYNC-004)."""

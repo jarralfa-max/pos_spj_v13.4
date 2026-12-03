@@ -194,3 +194,58 @@ def test_pos_ingestion_accepts_sale_consequences_and_quarantines_loose_ones():
         assert repo.facts[sobre["event_id"]]["error_code"] == "CAPABILITY_NOT_ALLOWED"
         aviso = [c for c in repo.conflicts if c["event_id"] == sobre["event_id"]][0]
         assert aviso["details"]["reason"] == "CONSEQUENCE_WITHOUT_ALLOWED_ORIGIN"
+
+
+# ── SDLC-SYNC-006 (criterio 5): fotos de seguridad ──────────────────────────
+def _foto(emitida, seq, *, baseline_run=None):
+    payload = {"snapshot": {"role_id": new_uuid(), "name": "x", "active": True,
+                            "granted_codes": []},
+               "base_event_id": None, "changed_at": T0.isoformat(),
+               "baseline": baseline_run is not None, "baseline_run_id": baseline_run}
+    return _sobre_con(emitida, "security.role", seq, payload)
+
+
+def _estacion(repo, tipo):
+    emitida = CentralStationAdmin(repo).register(station_id=new_uuid(), branch_id=new_uuid(),
+                                                 workstation_type=tipo)
+    return emitida, CentralIngestionService(repo)
+
+
+def test_security_snapshot_from_pos_goes_to_quarantine():
+    repo = MemoryCentralInbox()
+    emitida, servicio = _estacion(repo, "POS")
+    sobre = _foto(emitida, 1)
+    acuse = servicio.ingest(repo.get_station(emitida.station_id), [sobre], now=T0).acks[0]
+    assert (acuse.outcome.value, acuse.error_code) == ("CONFLICT", "CAPABILITY_NOT_ALLOWED")
+    assert repo.facts[sobre["event_id"]]["status"] == "CONFLICT"
+
+
+def test_security_snapshot_from_admin_is_accepted():
+    repo = MemoryCentralInbox()
+    emitida, servicio = _estacion(repo, "ADMIN")
+    acuse = servicio.ingest(repo.get_station(emitida.station_id), [_foto(emitida, 1)],
+                            now=T0).acks[0]
+    assert acuse.outcome.value == "ACCEPTED"
+    assert allows_context(capabilities_for("ADMIN"), "security.user")
+    assert not allows_context(capabilities_for("BACK_OFFICE"), "security.user")
+
+
+def test_first_baseline_from_any_enrolled_station_is_accepted_and_a_second_is_not():
+    repo = MemoryCentralInbox()
+    emitida, servicio = _estacion(repo, "POS")
+    primera, segunda = new_uuid(), new_uuid()
+    acuses = servicio.ingest(repo.get_station(emitida.station_id),
+                             [_foto(emitida, 1, baseline_run=primera),
+                              _foto(emitida, 2, baseline_run=primera)], now=T0).acks
+    assert [a.outcome.value for a in acuses] == ["ACCEPTED", "ACCEPTED"]
+    assert repo.security_baseline_run(emitida.station_id) == primera
+
+    otra = _foto(emitida, 3, baseline_run=segunda)
+    acuse = servicio.ingest(repo.get_station(emitida.station_id), [otra], now=T0).acks[0]
+    assert (acuse.outcome.value, acuse.error_code) == ("CONFLICT", "CAPABILITY_NOT_ALLOWED")
+    aviso = [c for c in repo.conflicts if c["event_id"] == otra["event_id"]][0]
+    assert aviso["details"]["reason"] == "SECURITY_BASELINE_ALREADY_RECEIVED"
+    # Un cambio normal (no inventario) desde la caja sigue en cuarentena.
+    normal = servicio.ingest(repo.get_station(emitida.station_id), [_foto(emitida, 4)],
+                             now=T0).acks[0]
+    assert normal.error_code == "CAPABILITY_NOT_ALLOWED"
