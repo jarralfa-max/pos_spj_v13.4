@@ -5,6 +5,24 @@ documentarse aquí antes del commit.
 
 ---
 
+## p008 (carril PostgreSQL central) — réplica central de seguridad con historia (SDLC-SYNC-006) — 2026-12-02
+
+- Decisión del responsable (2026-12-02, D1–D6 opción a; DV3–DV5): `central_security_versions` guarda una
+  versión por foto proyectada de usuario, rol o asignación de rol, vigente desde el cambio; abrir una
+  cierra la anterior, nunca se borra. `UNIQUE (kind, aggregate_id, version)`, `event_id` único (FK a
+  `sync_inbox`), índice abierto único por agregado y EXCLUSIÓN `tstzrange` sin traslape (requiere
+  `btree_gist`, extensión de confianza desde PG 13; se crea en `public`). `restrictive` marca la versión
+  que rige durante un `SECURITY_CONCURRENT_CHANGE`.
+- Vistas `central_security_users_current`, `central_security_roles_current` y
+  `central_security_role_assignments_current`.
+- `sync_stations.security_baseline_run_id` (UUID nula): primera corrida del inventario inicial aceptada
+  de cada estación (DV4).
+- Aditiva e idempotente. Carril `pg`: no se pudo correr aquí (sin `SPJ_TEST_PG_DSN`); la prueban
+  `tests/integration/central_pg/test_security_projection_pg.py` en el job `central-postgres` (segunda
+  corrida = 0 migraciones, reversa y reaplicación).
+- Reversa: `p008_down` borra las vistas, la tabla, la columna y el registro de proyección de los hechos
+  `SECURITY_*` (para reproyectarlos desde `sync_inbox`); la extensión queda.
+
 ## 485 — outbox de seguridad hacia el servidor central (SDLC-SYNC-006, Slice 7) — 2026-12-02
 
 - Decisión del responsable (2026-12-02, D1–D6 opción a; plan DV1–DV6): el central guarda una réplica con
