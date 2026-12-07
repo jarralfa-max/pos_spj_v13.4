@@ -9,11 +9,10 @@ fallaba sistemáticamente contra el esquema real de la migración 050
 (_insert_wa_event()). El audit trail de eventos WhatsApp no se persistía en
 producción sin que nada lo señalara, violando CLAUDE.md regla 12.
 
-Este archivo usa el esquema EXACTO de
-`migrations/standalone/050_wa_integration.py::run()` para `wa_event_log`
-(no ejecuta migraciones completas) y verifica que ambos puntos de inserción
+Este archivo crea `wa_event_log` con la migración real del canal
+(`migrations/whatsapp_runtime.py::migrate_channel_schema`, SDLC-WA-048) y verifica que ambos puntos de inserción
 efectivamente escriben una fila con un id UUIDv7 válido, y que un fallo real
-de inserción ahora se loguea (WARNING) en vez de silenciarse.
+de inserción se propaga en vez de silenciarse.
 """
 from __future__ import annotations
 
@@ -32,19 +31,12 @@ from whatsapp_service.erp.pos_notifier import POSNotifier
 
 
 def _migrated_db(tmp_path, name: str = "wa_events.db") -> sqlite3.Connection:
-    """`wa_event_log` con el esquema exacto de la migración 050."""
+    """`wa_event_log` con el esquema real: la migración del canal que corre el
+    motor del ERP (SDLC-WA-048: antes era una copia a mano del CREATE)."""
+    from migrations.whatsapp_runtime import migrate_channel_schema
+
     conn = sqlite3.connect(str(tmp_path / name))
-    conn.execute("""
-        CREATE TABLE wa_event_log (
-            id          TEXT NOT NULL    PRIMARY KEY,
-            event_type  TEXT    NOT NULL,
-            data_json   TEXT,
-            sucursal_id TEXT,
-            prioridad   INTEGER DEFAULT 5,
-            timestamp   TEXT    DEFAULT (datetime('now'))
-        )
-    """)
-    conn.commit()
+    migrate_channel_schema(conn)
     return conn
 
 
@@ -73,22 +65,32 @@ def test_emit_inserts_row_with_valid_uuidv7_id(tmp_path):
     _assert_valid_id(row_id)
 
 
-def test_emit_logs_warning_instead_of_silently_swallowing_insert_failure(tmp_path, caplog):
+def test_emit_propagates_insert_failure_instead_of_swallowing_it(tmp_path):
+    """El emisor ya no se traga el fallo: quien emite se entera de que el
+    evento no quedó en el diario (contrato actual de `WAEventEmitter`)."""
+    import pytest
+
     conn = _migrated_db(tmp_path)
     emitter = WAEventEmitter(db_conn=conn)
     conn.close()  # Fuerza que el INSERT falle
 
-    with caplog.at_level("WARNING", logger="wa.events"):
+    with pytest.raises(sqlite3.ProgrammingError):
         emitter.emit("WA_TEST_EVENT_FAIL", {"foo": "bar"})
 
-    assert any("No se pudo insertar wa_event_log" in r.message for r in caplog.records)
 
+def test_validate_tables_reads_the_migrated_schema_and_never_creates_it(tmp_path):
+    """SDLC-WA-016: el microservicio no hace DDL; valida la tabla que crea la
+    migración del ERP y falla si no existe."""
+    import pytest
 
-def test_ensure_tables_schema_matches_migration_050(tmp_path):
-    conn = sqlite3.connect(str(tmp_path / "fresh.db"))
-    emitter = WAEventEmitter(db_conn=conn)
-    emitter.validate_tables()
+    fresh = sqlite3.connect(str(tmp_path / "fresh.db"))
+    with pytest.raises(sqlite3.OperationalError):
+        WAEventEmitter(db_conn=fresh).validate_tables()
+    assert fresh.execute(
+        "SELECT name FROM sqlite_master WHERE name='wa_event_log'").fetchone() is None
 
+    conn = _migrated_db(tmp_path)
+    WAEventEmitter(db_conn=conn).validate_tables()
     cols = {r[1]: r for r in conn.execute("PRAGMA table_info(wa_event_log)").fetchall()}
     assert cols["id"][2].upper() == "TEXT"
     assert cols["id"][5] == 1  # pk

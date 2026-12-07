@@ -9,6 +9,12 @@ from whatsapp_service.parser.intent_parser import ParsedIntent
 class DummyStore:
     def __init__(self, ctx):
         self.ctx = ctx
+        # SDLC-WA-048: el router guarda la intención pendiente en la base de
+        # conversaciones; se usa el esquema real de su migración.
+        import sqlite3
+        from migrations.whatsapp_runtime import migrate_conversation_schema
+        self.db = sqlite3.connect(":memory:")
+        migrate_conversation_schema(self.db)
 
     def get(self, _phone):
         return self.ctx
@@ -29,6 +35,10 @@ class DummyERP:
 
 
 class DummyParser:
+    # SDLC-WA-048: el IntentResolver arma su extractor con `parser.matcher`;
+    # sin catálogo el extractor no reconoce productos.
+    matcher = None
+
     async def parse(self, _msg):
         return ParsedIntent(intent="pedido", confidence=0.5, source="regex")
 

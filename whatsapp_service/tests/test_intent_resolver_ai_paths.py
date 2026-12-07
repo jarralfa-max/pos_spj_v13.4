@@ -9,6 +9,10 @@ from whatsapp_service.parser.intent_parser import ParsedIntent
 
 
 class DummyParser:
+    # SDLC-WA-048: el IntentResolver arma su extractor con `parser.matcher`;
+    # sin catálogo el extractor no reconoce productos.
+    matcher = None
+
     async def parse(self, msg):
         p = ParsedIntent(intent="pedido", confidence=0.66, source="regex")
         return p
