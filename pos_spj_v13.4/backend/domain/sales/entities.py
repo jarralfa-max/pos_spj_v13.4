@@ -40,7 +40,7 @@ from backend.domain.sales.policies.suspension_policies import (
     SaleSuspensionPolicy,
 )
 from backend.domain.sales.services.sale_totals_service import SaleTotalsService
-from backend.domain.sales.value_objects.money import money
+from backend.domain.sales.value_objects.money import money, to_cents
 from backend.domain.sales.value_objects.quantity import Quantity
 from backend.domain.sales.value_objects.sale_payment import SalePayment, SalePaymentVoid
 from backend.domain.sales.value_objects.sale_coupon import SaleCoupon
@@ -103,12 +103,21 @@ class SaleLine:
         return str((self.product_snapshot or {}).get("kind") or "") == INSTRUMENT_LINE_KIND
 
     @property
+    def gross_amount(self) -> Decimal:
+        """`cantidad × precio` al centavo, HALF_UP (SDLC-SALES-002). Sin esto un
+        peso en LB (× 0.45359237) dejaba importes como 111.0265… que un pago
+        con tarjeta no podía igualar."""
+        return to_cents(self.quantity.value * self.unit_price)
+
+    @property
     def line_total(self) -> Decimal:
         """Derived, never stored — so it can never drift from
         quantity/unit_price/discount_total/tax_total (§11 lists line_total as
         its own field, but storing it redundantly risks exactly the kind of
-        drift this domain layer exists to prevent)."""
-        return (self.quantity.value * self.unit_price) - self.discount_total + self.tax_total
+        drift this domain layer exists to prevent). En centavos: bruto,
+        descuento e impuesto de la línea ya lo están."""
+        return (self.gross_amount - to_cents(self.discount_total)
+                + to_cents(self.tax_total))
 
     def update_quantity(self, quantity: Quantity, *, max_sellable: Decimal | None = None) -> None:
         QuantityPolicy.ensure_valid(quantity, max_sellable=max_sellable)
@@ -126,11 +135,11 @@ class SaleLine:
         base = self.quantity.value * self.unit_price
         SaleDiscountPolicy.ensure_valid_discount(
             discount_amount=discount_total, base_amount=base, authorized=authorized)
-        self.discount_total = money(discount_total)
+        self.discount_total = money(to_cents(discount_total))
         self.updated_at = _now()
 
     def apply_tax(self, tax_total: Decimal) -> None:
-        self.tax_total = money(tax_total)
+        self.tax_total = money(to_cents(tax_total))
         self.updated_at = _now()
 
 

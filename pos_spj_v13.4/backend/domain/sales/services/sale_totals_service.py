@@ -11,6 +11,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import TYPE_CHECKING, Iterable
 
+from backend.domain.sales.value_objects.money import to_cents
 from backend.domain.sales.value_objects.sale_totals import SaleTotals
 
 if TYPE_CHECKING:
@@ -28,11 +29,19 @@ class SaleTotalsService:
         loyalty_total: Decimal = Decimal("0"),
         rounding_adjustment: Decimal = Decimal("0"),
     ) -> SaleTotals:
+        # SDLC-SALES-002: centavos POR LÍNEA, HALF_UP (decisión 2026-11-02).
+        # Cada importe entra ya al centavo, así que el total lo está por
+        # construcción y `bruto - descuento == neto` cuadra en Finanzas.
         lines = list(lines)
-        gross_subtotal = sum(
-            (line.quantity.value * line.unit_price for line in lines), Decimal("0"))
-        line_discount_total = sum((line.discount_total for line in lines), Decimal("0"))
-        tax_total = sum((line.tax_total for line in lines), Decimal("0"))
+        gross_subtotal = sum((line.gross_amount for line in lines), Decimal("0"))
+        line_discount_total = sum((to_cents(line.discount_total) for line in lines),
+                                  Decimal("0"))
+        tax_total = sum((to_cents(line.tax_total) for line in lines), Decimal("0"))
+        sale_level_discount = to_cents(sale_level_discount)
+        promotion_total = to_cents(promotion_total)
+        coupon_total = to_cents(coupon_total)
+        loyalty_total = to_cents(loyalty_total)
+        rounding_adjustment = to_cents(rounding_adjustment)
         discount_total = line_discount_total + sale_level_discount
 
         total = (
