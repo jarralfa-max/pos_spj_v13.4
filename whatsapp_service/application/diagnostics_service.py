@@ -15,7 +15,7 @@ cada mecanismo nuevo desde WA-4.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
 
@@ -54,6 +54,7 @@ class DiagnosticsService:
             "delivery_requests": self._by_status("whatsapp_delivery_requests"),
             "order_drafts": self._by_status("whatsapp_order_drafts"),
             "quote_drafts": self._by_status("whatsapp_quote_drafts"),
+            "webhook_rejections": self._webhook_rejections(),
         }
 
     # ── Helpers ──────────────────────────────────────────────────────────────
@@ -128,6 +129,24 @@ class DiagnosticsService:
         return {
             "by_status": self._by_status("whatsapp_handoff_requests"),
             "oldest_open_age_seconds": _age_seconds(oldest),
+        }
+
+    def _webhook_rejections(self) -> Dict[str, Any]:
+        """SDLC-WA-010: contador de intentos rechazados de los webhooks (firma
+        inválida, sin secreto, repetición) para alertas."""
+        since = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+        rows = []
+        try:
+            rows = self._conn().execute(
+                "SELECT reason, COUNT(*) FROM whatsapp_webhook_rejections "
+                "WHERE received_at >= ? GROUP BY reason", (since,)).fetchall()
+        except Exception:
+            rows = []
+        by_reason = {str(r[0]): int(r[1]) for r in rows}
+        return {
+            "last_hour": sum(by_reason.values()),
+            "by_reason": by_reason,
+            "total": self._scalar("SELECT COUNT(*) FROM whatsapp_webhook_rejections"),
         }
 
     def _idempotency(self) -> Dict[str, Any]:

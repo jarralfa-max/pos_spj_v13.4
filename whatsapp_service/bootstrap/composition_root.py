@@ -42,6 +42,7 @@ import sqlite3
 
 from whatsapp_service.bootstrap.service_registry import ServiceRegistry
 from whatsapp_service.bootstrap.webhook_authenticator import WebhookAuthenticator
+from whatsapp_service.infrastructure.webhooks.delivery_ledger import WebhookDeliveryLedger
 from whatsapp_service.domain.whatsapp.repository_ports import (
     WhatsAppAccountRepository,
     WhatsAppConversationRepository,
@@ -133,9 +134,10 @@ OUTBOUND_DISPATCHER = "whatsapp_outbound_dispatcher"
 NOTIFICATION_SERVICE = "whatsapp_notification_service"
 DIAGNOSTICS_SERVICE = "whatsapp_diagnostics_service"
 WEBHOOK_AUTHENTICATOR = "whatsapp_webhook_authenticator"
+WEBHOOK_DELIVERY_LEDGER = "whatsapp_webhook_delivery_ledger"
 
 # Todo lo que este root SÍ construye hoy — dependency_graph_validator.py
-# exige que las 42 estén presentes tras `_build()`.
+# exige que las 43 estén presentes tras `_build()`.
 REQUIRED_SERVICES = (
     DB_CONNECTION,
     SECRET_STORE,
@@ -179,6 +181,7 @@ REQUIRED_SERVICES = (
     NOTIFICATION_SERVICE,
     DIAGNOSTICS_SERVICE,
     WEBHOOK_AUTHENTICATOR,
+    WEBHOOK_DELIVERY_LEDGER,
 )
 
 
@@ -269,6 +272,8 @@ class WhatsAppCompositionRoot:
         self.registry.register(DIAGNOSTICS_SERVICE, DiagnosticsService(connection=self.connection))
         # SDLC-WA-016: firma del webhook de Meta, extraída de webhook/whatsapp.py.
         self.registry.register(WEBHOOK_AUTHENTICATOR, WebhookAuthenticator.from_settings())
+        # SDLC-WA-010: registro de entregas y rechazos de los webhooks (490).
+        self.registry.register(WEBHOOK_DELIVERY_LEDGER, WebhookDeliveryLedger(self._conn))
 
     def _build_consent_client(self) -> None:
         """WA-14 — igual que `_build_erp_clients` (WA-9): degrada a
@@ -546,3 +551,7 @@ class WhatsAppCompositionRoot:
     @property
     def webhook_authenticator(self) -> WebhookAuthenticator:
         return self.registry.get(WEBHOOK_AUTHENTICATOR)
+
+    @property
+    def webhook_delivery_ledger(self) -> WebhookDeliveryLedger:
+        return self.registry.get(WEBHOOK_DELIVERY_LEDGER)
