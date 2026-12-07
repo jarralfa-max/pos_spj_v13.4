@@ -214,7 +214,7 @@ def test_sin_turno_abierto_no_se_cobra_ni_se_mueve_nada(conn, bus):
 def _autorizador(conn, *, permisos=(("POS", "venta.sin_existencia"),)) -> str:
     conn.executescript(
         """
-        CREATE TABLE IF NOT EXISTS usuarios (id TEXT PRIMARY KEY, rol TEXT);
+        CREATE TABLE IF NOT EXISTS usuarios (id TEXT PRIMARY KEY, rol TEXT, sucursal_id TEXT);
         CREATE TABLE IF NOT EXISTS roles (id TEXT PRIMARY KEY, nombre TEXT);
         CREATE TABLE IF NOT EXISTS rol_permisos (
             rol_id TEXT, modulo TEXT, accion TEXT, permitido INTEGER);

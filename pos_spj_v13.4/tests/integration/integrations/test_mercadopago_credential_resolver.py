@@ -8,7 +8,6 @@ the original hardcoded behavior.
 
 from __future__ import annotations
 
-from unittest.mock import patch
 
 import pytest
 
@@ -70,56 +69,5 @@ class TestResolveMercadopagoSecretName:
         assert secret_name == "mp_access_token"  # PaymentProviderSettingsService.SECRET_NAME
 
 
-class TestMercadoPagoServiceGetTokenCutover:
-    def test_an_already_configured_token_is_found_through_the_bootstrapped_catalog(self, conn):
-        class _FakeSecretStore:
-            def get_secret(self, name):
-                return "APP_USR-real-token" if name == "mp_access_token" else None
-
-        with patch(
-            "backend.security.secrets.default_secret_store.build_default_secret_store",
-            return_value=_FakeSecretStore(),
-        ):
-            from services.mercado_pago_service import MercadoPagoService
-
-            service = MercadoPagoService(conn=conn)
-
-        assert service._token == "APP_USR-real-token"
-
-    def test_no_token_configured_degrades_to_empty_string_same_as_before(self, conn):
-        class _EmptySecretStore:
-            def get_secret(self, name):
-                return None
-
-        with patch(
-            "backend.security.secrets.default_secret_store.build_default_secret_store",
-            return_value=_EmptySecretStore(),
-        ):
-            from services.mercado_pago_service import MercadoPagoService
-
-            service = MercadoPagoService(conn=conn)
-
-        assert service._token == ""
-
-    def test_an_admin_repointed_reference_is_actually_used_by_the_real_service(self, conn):
-        resolve_mercadopago_secret_name(conn)
-        definition = SqliteIntegrationDefinitionRepository(conn).get_by_code("MERCADOPAGO")
-        instance_repo = SqliteIntegrationInstanceRepository(conn)
-        instance = instance_repo.list_by_definition(definition.id)[0]
-        instance.set_credential_reference("mp_access_token", "sandbox_token")
-        instance_repo.save(instance)
-        conn.commit()
-
-        class _FakeSecretStore:
-            def get_secret(self, name):
-                return {"sandbox_token": "APP_USR-sandbox-value"}.get(name)
-
-        with patch(
-            "backend.security.secrets.default_secret_store.build_default_secret_store",
-            return_value=_FakeSecretStore(),
-        ):
-            from services.mercado_pago_service import MercadoPagoService
-
-            service = MercadoPagoService(conn=conn)
-
-        assert service._token == "APP_USR-sandbox-value"
+# `TestMercadoPagoServiceGetTokenCutover` se retiró (SDLC-CORE-011): probaba
+# `services/mercado_pago_service.py`, que se eliminó con la carpeta `services/`.
