@@ -83,14 +83,51 @@ def _vigente(alias: str) -> str:
             f"OR substr({alias}.effective_to, 1, 10) >= :today)")
 
 
-_BASE_QUERY = (_BASE_QUERY.replace("__ACTIVE_BASE__", _ACTIVE_BASE_LIST)
-               .replace("__VIGENTE_PPB__", _vigente("ppb"))
-               .replace("__VIGENTE_PP__", _vigente("pp")))
+def _revision(alias: str) -> str:
+    """Precio de la revisión vigente de la línea (SDLC-PRICE-001): la que
+    empezó más tarde, mismo criterio que `governing_revision`."""
+    return (f"(SELECT r.sale_price FROM product_price_revision r "
+            f"WHERE r.product_price_id = {alias}.id "
+            f"AND substr(r.effective_from, 1, 10) <= :today "
+            f"AND (r.effective_to IS NULL OR r.effective_to = '' "
+            f"OR substr(r.effective_to, 1, 10) >= :today) "
+            f"ORDER BY r.effective_from DESC LIMIT 1)")
+
+
+_LEGACY_QUERY = (_BASE_QUERY.replace("__ACTIVE_BASE__", _ACTIVE_BASE_LIST)
+                 .replace("__VIGENTE_PPB__", _vigente("ppb"))
+                 .replace("__VIGENTE_PP__", _vigente("pp")))
+
+# Con revisiones de línea, la línea se une SIN filtrar su vigencia: una revisión
+# vigente rige aunque la fila original haya vencido, igual que en el cobro
+# (`PricingRepository.effective_price`). Si la línea no tiene revisión vigente,
+# cuenta su propia vigencia, como antes.
+_REVISION_QUERY = (_BASE_QUERY.replace("__ACTIVE_BASE__", _ACTIVE_BASE_LIST)
+                   .replace("AND __VIGENTE_PPB__", "")
+                   .replace("AND __VIGENTE_PP__", "")
+                   .replace("COALESCE(ppb.sale_price, pp.sale_price, '0')",
+                            f"COALESCE({_revision('ppb')}, "
+                            f"CASE WHEN {_vigente('ppb')} THEN ppb.sale_price END, "
+                            f"{_revision('pp')}, "
+                            f"CASE WHEN {_vigente('pp')} THEN pp.sale_price END, '0')"))
+
+#: Consulta por omisión (bases sin la tabla de revisiones: pruebas con tablas
+#: hechas a mano). `SalesCatalogQueryService` elige la que corresponde.
+_BASE_QUERY = _LEGACY_QUERY
 
 
 class SalesCatalogQueryService:
     def __init__(self, connection) -> None:
         self._conn = connection
+        self._query = None
+
+    def _base_query(self) -> str:
+        if self._query is None:
+            tiene = self._conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' "
+                "AND name='product_price_revision'").fetchone() is not None
+            self._query = _REVISION_QUERY if tiene else _LEGACY_QUERY
+        return self._query
 
     @staticmethod
     def _base_params(branch_id: str) -> dict:
@@ -103,7 +140,7 @@ class SalesCatalogQueryService:
     ) -> tuple[ProductCatalogEntryDTO, ...]:
         """`offset` (auditoría V08): la cuadrícula pide por páginas en vez de
         traer y dibujar 200 tarjetas cada vez."""
-        query = _BASE_QUERY
+        query = self._base_query()
         params = self._base_params(branch_id)
         if search:
             query += (
@@ -184,7 +221,7 @@ class SalesCatalogQueryService:
         distinct from `search()`, which does a fuzzy `LIKE` match against
         name too and is meant for the catalog grid, not for a scanner that
         must resolve to exactly one product or none at all."""
-        query = _BASE_QUERY + " AND (p.code = :code OR EXISTS (" \
+        query = self._base_query() + " AND (p.code = :code OR EXISTS (" \
             "SELECT 1 FROM product_barcodes b WHERE b.product_id = p.id " \
             "AND b.barcode_value = :code))"
         cursor = self._conn.execute(query, {**self._base_params(branch_id), "code": code})

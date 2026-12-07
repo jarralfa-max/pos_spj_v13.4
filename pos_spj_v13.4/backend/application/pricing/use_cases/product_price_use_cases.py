@@ -403,3 +403,108 @@ class SetVolumePriceUseCase(_BasePriceUseCase):
             raise
         return PricingResult.ok("Escala por volumen registrada", entity_id=escala.id,
                                 operation_id=operation_id)
+
+
+class ReviseProductPriceUseCase(_BasePriceUseCase):
+    """«Cambiar precio» de UNA línea de una lista aprobada o activa
+    (SDLC-PRICE-001).
+
+    Antes la única salida era duplicar la lista completa. Ahora se crea una
+    revisión de la línea con vigencia, motivo, autor, aprobador y mínimo; la
+    fila original no se reescribe. La consulta canónica
+    (`PricingRepository.effective_price`) elige la revisión vigente.
+
+    Decisión del responsable (2026-11-02): basta el permiso de editar precio,
+    sin segundo usuario — el aprobador registrado es el propio autor. Se
+    permite programar una vigencia futura.
+
+    No hay excepción bajo el mínimo aquí: una revisión con precio bajo su
+    mínimo se rechaza. Las listas en Borrador o En revisión se editan directo
+    (`SetProductPriceUseCase`); las inactivas son historia.
+    """
+
+    def execute(self, connection, *, actor_user_id: str, product_price_id: str,
+                sale_price, effective_from: str, reason: str, operation_id: str,
+                min_price=None, effective_to: str | None = None,
+                currency: str | None = None, allowed_branches=None) -> PricingResult:
+        from datetime import date as _date
+
+        from backend.domain.pricing.entities.price_revision import (
+            PriceRevision,
+            ensure_no_conflict,
+        )
+        from backend.domain.pricing.enums import PriceListStatus
+
+        repo = PricingRepository(connection)
+        linea = repo.get_price_by_id(product_price_id)
+        if linea is None:
+            return PricingResult.fail("El precio elegido no existe", "NOT_FOUND",
+                                      operation_id=operation_id)
+        fallo = self._authorize_price_write(actor_user_id, linea.branch_id,
+                                            allowed_branches=allowed_branches,
+                                            operation_id=operation_id)
+        if fallo is not None:
+            return fallo
+        lista, fallo = load_list(repo, linea.price_list_id, operation_id=operation_id)
+        if fallo is not None:
+            return fallo
+        if lista.is_editable:
+            return PricingResult.fail(
+                f"La lista «{lista.code}» todavía acepta cambios directos: edita el "
+                "precio en lugar de programar un cambio.", "LIST_EDITABLE",
+                operation_id=operation_id)
+        if lista.status is PriceListStatus.INACTIVE:
+            return PricingResult.fail(
+                f"La lista «{lista.code}» está Inactiva: sus precios son historia y "
+                "no se modifican.", "LIST_INACTIVE", operation_id=operation_id)
+
+        moneda = currency or linea.sale_price.currency
+        try:
+            revision = PriceRevision(
+                product_price_id=linea.id, price_list_id=linea.price_list_id,
+                product_id=linea.product_id, branch_id=linea.branch_id,
+                sale_price=_money(sale_price, moneda),
+                min_price=_money(min_price, moneda) if min_price not in (None, "") else None,
+                effective_from=effective_from, effective_to=effective_to or None,
+                reason=reason, created_by_user_id=actor_user_id,
+                approved_by_user_id=actor_user_id, operation_id=operation_id)
+            ensure_no_conflict(revision, repo.revisions_of_line(linea.id))
+        except PricingDomainError as exc:
+            codigo = "OVERLAP" if type(exc).__name__ == "PriceRevisionOverlapError" \
+                else "VALIDATION"
+            return PricingResult.fail(str(exc), codigo, operation_id=operation_id)
+
+        anterior = repo.effective_price(
+            price_list_id=linea.price_list_id, product_id=linea.product_id,
+            branch_id=linea.branch_id, on_date=revision.effective_from)
+        try:
+            repo.save_revision(revision)
+            repo.log_price_change(
+                product_id=linea.product_id, branch_id=linea.branch_id,
+                field="sale_price",
+                old_value=anterior.sale_price if anterior else None,
+                new_value=revision.sale_price, operation_id=operation_id,
+                user_id=actor_user_id, reason=revision.reason)
+            self._emit(repo, PricingEvents.PRODUCT_PRICE_CHANGED, entity_id=linea.id,
+                       operation_id=operation_id, user_id=actor_user_id,
+                       product_id=linea.product_id, branch_id=linea.branch_id,
+                       sale_price=str(revision.sale_price.amount),
+                       currency=revision.sale_price.currency,
+                       revision_id=revision.id,
+                       effective_from=revision.effective_from,
+                       effective_to=revision.effective_to)
+            connection.commit()
+        except Exception:
+            self._rollback(connection)
+            logger.exception("No se pudo registrar el cambio de precio de %s",
+                             linea.product_id)
+            raise
+        hoy = _date.today().isoformat()
+        cuando = ("desde hoy" if revision.effective_from <= hoy
+                  else f"a partir del {revision.effective_from}")
+        return PricingResult.ok(f"Cambio de precio registrado; rige {cuando}",
+                                entity_id=revision.id, operation_id=operation_id,
+                                product_price_id=linea.id,
+                                sale_price=str(revision.sale_price.amount),
+                                effective_from=revision.effective_from,
+                                effective_to=revision.effective_to)

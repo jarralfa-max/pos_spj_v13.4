@@ -16,6 +16,7 @@ from frontend.desktop.components.dialogs import MessageDialog
 from frontend.desktop.modules.pricing.dialogs.pricing_dialogs import (
     BulkPriceDialog,
     DuplicatePriceListDialog,
+    PriceRevisionDialog,
 )
 from frontend.desktop.modules.pricing.pages import product_prices_page as pagina_mod
 from frontend.desktop.modules.pricing.presenter import PricingPresenter
@@ -39,6 +40,7 @@ class _PresentadorFalso:
         self._resumen = resumen or {}
         self.duplicados = []
         self.guardados = []
+        self.revisados = []
 
     def can(self, code):
         return "*" in self._permisos or code in self._permisos
@@ -76,6 +78,10 @@ class _PresentadorFalso:
     def set_product_price(self, **fields):
         self.guardados.append(fields)
         return True, "Precio actualizado", {}
+
+    def revise_product_price(self, **fields):
+        self.revisados.append(fields)
+        return True, "Cambio de precio registrado", {}
 
 
 _ACTIVA = {"id": "l-act", "label": "BASE01 · Lista base", "status": "ACTIVE",
@@ -119,9 +125,11 @@ def test_sin_permiso_para_crear_listas_solo_explica(app, mensajes):
     assert "duplícala" in mensajes["warning"][0]
 
 
-def test_editar_precio_de_lista_activa_ofrece_duplicar_y_abre_la_copia(
+def test_editar_precio_de_lista_inactiva_ofrece_duplicar_y_abre_la_copia(
         app, mensajes, monkeypatch):
-    detalle = {"id": "pp-1", "price_list_id": "l-act", "list_status": "ACTIVE",
+    # SDLC-PRICE-001: una lista ACTIVA ya no se duplica (se cambia el precio);
+    # la salida de duplicar queda para la historia (lista inactiva).
+    detalle = {"id": "pp-1", "price_list_id": "l-act", "list_status": "INACTIVE",
                "list_code": "BASE01", "list_name": "Lista base", "product_id": "p1",
                "product_name": "Arrachera", "branch_id": "", "sale_price": "100"}
     p = _PresentadorFalso(state=ListCaptureState(editable=(("copia-1", "BASE01-2"),)),
@@ -141,7 +149,7 @@ def test_editar_precio_de_lista_activa_ofrece_duplicar_y_abre_la_copia(
 
     page._edit()
 
-    assert "está Activa y es de solo lectura" in mensajes["question"][0]
+    assert "está Inactiva" in mensajes["question"][0]
     assert p.duplicados[0]["source_list_id"] == "l-act"
     assert p.duplicados[0]["code"] == "BASE01-2"
     # El precio se abre sobre la COPIA, con el producto ya elegido.
@@ -176,3 +184,43 @@ def test_el_lote_entrega_la_vigencia_solo_si_se_programa(app):
     assert "effective_from" not in d.values()
     d._scheduled.setChecked(True)
     assert {"effective_from", "effective_to"} <= set(d.values())
+
+
+def test_editar_precio_de_lista_activa_cambia_el_precio_sin_duplicar(
+        app, mensajes, monkeypatch):
+    """SDLC-PRICE-001: antes preguntaba «¿Duplicar la lista ahora…?»."""
+    detalle = {"id": "pp-1", "price_list_id": "l-act", "list_status": "ACTIVE",
+               "list_code": "BASE01", "list_name": "Lista base", "product_id": "p1",
+               "product_name": "Arrachera", "branch_id": "", "sale_price": "100",
+               "min_price": "80"}
+    p = _PresentadorFalso(state=ListCaptureState(), detalle=detalle,
+                          resumen={"l-act": {"status_recognized": True}})
+    page = pagina_mod.ProductPricesPage(p)
+    monkeypatch.setattr(page.table, "selected_row_id", lambda: "pp-1")
+
+    def _capturar(self):
+        self._price.set_decimal_value("120")
+        self._reason.setText("Ajuste de proveedor")
+        return True
+    monkeypatch.setattr(pagina_mod.PriceRevisionDialog, "exec_", _capturar)
+
+    page._edit()
+
+    assert not mensajes["question"] and p.duplicados == []
+    assert p.revisados and p.revisados[0]["product_price_id"] == "pp-1"
+    assert p.revisados[0]["reason"] == "Ajuste de proveedor"
+    assert p.revisados[0]["effective_to"] is None
+    assert "Cambio de precio registrado" in mensajes["information"][0]
+
+
+def test_dialogo_cambiar_precio_exige_motivo_y_entrega_vigencia(app):
+    d = PriceRevisionDialog(initial={"sale_price": "100", "min_price": "80"})
+    assert d._error() == "Escribe el motivo del cambio."
+    d._reason.setText("x")
+    d._price.set_decimal_value("70")
+    assert "mínimo" in d._error()
+    d._price.set_decimal_value("110")
+    d._bounded.setChecked(True)
+    valores = d.values()
+    assert valores["effective_to"] == valores["effective_from"]
+    assert valores["min_price"] is not None and valores["reason"] == "x"

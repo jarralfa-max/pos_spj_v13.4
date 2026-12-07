@@ -6177,3 +6177,16 @@ Se agrega `backend/domain/payments` con `PaymentIntent`, catálogos de canal/mé
 - Probada sobre bases temporales en memoria (cadena completa m000 + motor, y re-ejecución idempotente);
   no se probó sobre una copia de la base real (fuera del worktree del lote).
 - Reversa: borrar las cinco tablas, las filas `ACTIVOS:*` de `document_number_sequences` y la versión 450.
+
+### 525 — revisiones de una línea de precio (2026-12-07, SDLC-PRICE-001)
+
+- Tabla `product_price_revision` en `backend/infrastructure/db/schema/pricing_schema.py`; la 525
+  re-ejecuta el idempotente `create_pricing_schema` (patrón de la 259). Sólo agrega una tabla y un
+  índice; ninguna fila de `product_price` cambia.
+- «Cambiar precio» sobre una lista aprobada o activa registra una revisión de la línea (vigencia,
+  motivo, autor, aprobador = autor por decisión del 2026-11-02, mínimo). Rige la revisión vigente que
+  empezó más tarde; una revisión con fin no se interrumpe; misma fecha de inicio se rechaza.
+- Probada con el motor completo sobre bases temporales (nueva y migrada sin la 525, con un precio
+  previo) en `tests/integration/migrations/test_525_product_price_revision.py`; no sobre una copia de
+  la base real (fuera del worktree del lote).
+- Reversa: eliminar la tabla y la versión 525; el precio vuelve a ser el de la línea.

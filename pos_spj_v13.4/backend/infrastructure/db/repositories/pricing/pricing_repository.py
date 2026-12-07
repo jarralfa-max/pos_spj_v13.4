@@ -10,6 +10,10 @@ from __future__ import annotations
 from decimal import Decimal
 
 from backend.domain.pricing.entities.price_list import PriceList
+from backend.domain.pricing.entities.price_revision import (
+    PriceRevision,
+    governing_revision,
+)
 from backend.domain.pricing.entities.product_cost import ProductCost
 from backend.domain.pricing.entities.product_price import ProductPrice, VolumePrice
 from backend.domain.pricing.enums import CostMethod, PriceListKind, PriceListStatus
@@ -155,30 +159,84 @@ class PricingRepository:
     def effective_price(self, *, price_list_id: str, product_id: str,
                         branch_id: str | None, on_date: str) -> ProductPrice | None:
         """El precio que RIGE en `on_date` (AAAA-MM-DD): el de la sucursal si
-        está vigente, si no el de todas las sucursales si está vigente.
+        rige, si no el de todas las sucursales si rige.
 
         `get_price` no mira fechas, y el motor lo usaba: un precio programado
         con "Programar vigencia" se cobraba desde el día en que se capturaba, y
         uno vencido se seguía cobrando (medido el 2026-09-18). `get_price` se
         conserva tal cual para quien edita precios: ésos buscan la FILA guardada
         (upsert por lista/producto/sucursal), no el precio vigente.
+
+        SDLC-PRICE-001: si la línea tiene una REVISIÓN vigente ese día, rige la
+        revisión (con el `id` de la línea, para que sus escalas por volumen
+        sigan aplicando); si no, la fila con su propia vigencia.
         """
-        vigente = ("AND (effective_from IS NULL OR effective_from='' OR "
-                   "substr(effective_from,1,10) <= ?) "
-                   "AND (effective_to IS NULL OR effective_to='' OR "
-                   "substr(effective_to,1,10) >= ?)")
-        row = None
-        if branch_id:
+        dia = str(on_date)[:10]
+        for sucursal in ((branch_id,) if branch_id else ()) + ("",):
             row = self._conn.execute(
                 "SELECT * FROM product_price WHERE price_list_id=? AND product_id=? "
-                f"AND branch_id=? {vigente}",
-                (price_list_id, product_id, branch_id, on_date, on_date)).fetchone()
-        if row is None:
-            row = self._conn.execute(
-                "SELECT * FROM product_price WHERE price_list_id=? AND product_id=? "
-                f"AND branch_id='' {vigente}",
-                (price_list_id, product_id, on_date, on_date)).fetchone()
-        return self._row_to_price(row) if row else None
+                "AND branch_id=?", (price_list_id, product_id, sucursal)).fetchone()
+            if row is None:
+                continue
+            linea = self._row_to_price(row)
+            revision = governing_revision(self.revisions_of_line(linea.id), dia)
+            if revision is not None:
+                return ProductPrice(
+                    id=linea.id, price_list_id=linea.price_list_id,
+                    product_id=linea.product_id, branch_id=linea.branch_id,
+                    sale_price=revision.sale_price, min_price=revision.min_price,
+                    effective_from=revision.effective_from,
+                    effective_to=revision.effective_to)
+            if self._row_is_current(row, dia):
+                return linea
+        return None
+
+    @staticmethod
+    def _row_is_current(row, dia: str) -> bool:
+        desde = str(row["effective_from"] or "")[:10]
+        hasta = str(row["effective_to"] or "")[:10]
+        return (not desde or desde <= dia) and (not hasta or hasta >= dia)
+
+    # ── revisiones de línea (SDLC-PRICE-001) ──────────────────────────────
+    def _has_revisions_table(self) -> bool:
+        """Bases hechas a mano (pruebas, herramientas) pueden no tenerla: sin
+        tabla no hay revisiones, y el precio es el de la línea como antes."""
+        if not hasattr(self, "_revisions_table"):
+            self._revisions_table = self._conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' "
+                "AND name='product_price_revision'").fetchone() is not None
+        return self._revisions_table
+
+    def save_revision(self, rev: PriceRevision) -> None:
+        self._conn.execute(
+            """INSERT INTO product_price_revision (id, product_price_id, price_list_id,
+                product_id, branch_id, sale_price, sale_price_currency, min_price,
+                min_price_currency, effective_from, effective_to, reason,
+                created_by_user_id, approved_by_user_id, operation_id)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (rev.id, rev.product_price_id, rev.price_list_id, rev.product_id,
+             rev.branch_id or "", str(rev.sale_price.amount), rev.sale_price.currency,
+             None if rev.min_price is None else str(rev.min_price.amount),
+             None if rev.min_price is None else rev.min_price.currency,
+             rev.effective_from, rev.effective_to, rev.reason,
+             rev.created_by_user_id, rev.approved_by_user_id, rev.operation_id))
+
+    def revisions_of_line(self, product_price_id: str) -> list[PriceRevision]:
+        if not self._has_revisions_table():
+            return []
+        rows = self._conn.execute(
+            "SELECT * FROM product_price_revision WHERE product_price_id=? "
+            "ORDER BY effective_from", (product_price_id,)).fetchall()
+        return [PriceRevision(
+            id=r["id"], product_price_id=r["product_price_id"],
+            price_list_id=r["price_list_id"], product_id=r["product_id"],
+            branch_id=r["branch_id"] or None,
+            sale_price=_money(r["sale_price"], r["sale_price_currency"]),
+            min_price=_money(r["min_price"], r["min_price_currency"]),
+            effective_from=r["effective_from"], effective_to=r["effective_to"],
+            reason=r["reason"], created_by_user_id=r["created_by_user_id"],
+            approved_by_user_id=r["approved_by_user_id"],
+            operation_id=r["operation_id"]) for r in rows]
 
     def active_channel_list(self, channel: str | None) -> PriceList | None:
         """La lista de CANAL activa de ESE canal, o ninguna.

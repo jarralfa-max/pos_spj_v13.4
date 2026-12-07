@@ -102,6 +102,7 @@ def create_pricing_view(connection, session_context):
         CreatePriceListUseCase,
         DeactivatePriceListUseCase,
         DuplicatePriceListUseCase,
+        ReviseProductPriceUseCase,
         SetProductPriceUseCase,
         SetVolumePriceUseCase,
         SubmitPriceListUseCase,
@@ -147,6 +148,7 @@ def create_pricing_view(connection, session_context):
             "deactivate_list": DeactivatePriceListUseCase(authorization),
             "duplicate_list": DuplicatePriceListUseCase(authorization),
             "set_price": SetProductPriceUseCase(authorization, authorizer_authorization),
+            "revise_price": ReviseProductPriceUseCase(authorization),
             "set_volume": SetVolumePriceUseCase(authorization),
             # La selección por categoría se resuelve con el contrato compartido
             # de Productos, no con una consulta propia de Precios.
