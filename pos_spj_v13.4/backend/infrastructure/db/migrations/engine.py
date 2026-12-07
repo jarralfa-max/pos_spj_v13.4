@@ -396,6 +396,7 @@ MIGRATIONS = [
     _Migration("483",  "migrations.standalone.483_asset_file_limits"),
     _Migration("484",  "migrations.standalone.484_processor_fee_tariffs"),
     _Migration("485",  "migrations.standalone.485_security_outbox"),
+    _Migration("486",  "migrations.standalone.486_processor_settlement_reconciliation"),
 ]
 
 def _ensure_tracking_table(conn):

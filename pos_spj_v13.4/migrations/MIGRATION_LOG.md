@@ -23,6 +23,21 @@ documentarse aquí antes del commit.
 - Reversa: `p008_down` borra las vistas, la tabla, la columna y el registro de proyección de los hechos
   `SECURITY_*` (para reproyectarlos desde `sync_inbox`); la extensión queda.
 
+## 486 — conciliación de liquidaciones del procesador (SDLC-PAY-019) — 2026-12-07
+
+- Decisión del responsable (2026-11-02): la liquidación de Mercado Pago llega como CSV.
+- `processor_settlement_imports` (huella SHA-256 ÚNICA por proveedor, `operation_id` ÚNICO),
+  `processor_settlement_lines` (renglones tal como vinieron y su resultado) y `processor_captures`
+  (un renglón por pago de venta con el procesador, `sale_payment_id` ÚNICO, estado CAPTURED →
+  AWAITING_SETTLEMENT → SETTLED → RECONCILED o de excepción con CHECK). Importes TEXT Decimal, ids
+  UUIDv7 con CHECK.
+- No asienta: importar un reporte es información; el dinero lo asienta la liquidación de Tesorería
+  (SDLC-PAY-018) y la conciliación sólo une cobros cuyo neto suma exactamente ese depósito.
+- Aditiva e idempotente. Probada con el motor oficial sobre una base nueva del scratchpad
+  (segunda corrida sin cambios, `integrity_check` ok, `foreign_key_check` vacío) y en
+  `tests/integration/payments/test_processor_settlement_reconciliation.py`. No se probó sobre una base real.
+- Reversa: borrar las tres tablas y la versión 486.
+
 ## 485 — outbox de seguridad hacia el servidor central (SDLC-SYNC-006, Slice 7) — 2026-12-02
 
 - Decisión del responsable (2026-12-02, D1–D6 opción a; plan DV1–DV6): el central guarda una réplica con
