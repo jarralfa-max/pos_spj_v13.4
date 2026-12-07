@@ -14,6 +14,7 @@ from frontend.desktop.components import (
 )
 from frontend.desktop.components.dialogs import MessageDialog
 from frontend.desktop.modules.configuracion.dialogs import (
+    CredentialLifecycleDialog,
     IntegrationDefinitionCreateDialog,
     IntegrationDefinitionEditDialog,
     IntegrationInstanceCreateDialog,
@@ -121,7 +122,13 @@ class IntegracionesPage(ConfiguracionWorkspacePage):
         self.credentials_table.setAccessibleName("Credenciales de la instancia seleccionada")
         self.instances_card.add(self.credentials_table)
         self.set_credential_button = create_secondary_button(self.instances_card, "Configurar credencial")
-        self.instances_card.add(_button_row(self.instances_card, self.set_credential_button))
+        # SDLC-PAY-022: ambiente, rotación y revocación con rastro.
+        self.environment_button = create_secondary_button(self.instances_card, "Cambiar ambiente")
+        self.rotate_credential_button = create_secondary_button(self.instances_card, "Rotar credencial")
+        self.revoke_credential_button = create_danger_button(self.instances_card, "Revocar credencial")
+        self.instances_card.add(_button_row(
+            self.instances_card, self.set_credential_button, self.environment_button,
+            self.rotate_credential_button, self.revoke_credential_button))
 
         self.layout().addWidget(self.instances_card)
 
@@ -130,6 +137,11 @@ class IntegracionesPage(ConfiguracionWorkspacePage):
         self.activate_instance_button.clicked.connect(lambda: self._on_change_instance_status("ACTIVATE"))
         self.deactivate_instance_button.clicked.connect(lambda: self._on_change_instance_status("DEACTIVATE"))
         self.set_credential_button.clicked.connect(self._on_set_credential)
+        self.environment_button.clicked.connect(self._on_change_environment)
+        self.rotate_credential_button.clicked.connect(
+            lambda: self._on_credential_lifecycle(CredentialLifecycleDialog.ROTATE))
+        self.revoke_credential_button.clicked.connect(
+            lambda: self._on_credential_lifecycle(CredentialLifecycleDialog.REVOKE))
         self.instances_table.itemSelectionChanged.connect(self._on_instance_selected)
 
     def _reload_instances(self) -> None:
@@ -174,7 +186,7 @@ class IntegracionesPage(ConfiguracionWorkspacePage):
         if instance is not None and definition is not None:
             for credential_name in definition.required_credential_names:
                 reference = instance.credential_references.get(credential_name)
-                status = self._presenter.get_credential_status(reference)
+                status = self._presenter.get_credential_status(reference, instance.entity_id)
                 rows.append([credential_name, status])
                 row_ids.append(credential_name)
         self.credentials_table.load_rows(rows, row_ids=row_ids)
@@ -254,6 +266,41 @@ class IntegracionesPage(ConfiguracionWorkspacePage):
         (MessageDialog.information if ok else MessageDialog.warning)(self, "Integraciones", message)
         if ok:
             self._reload_credentials()
+
+    def _on_change_environment(self) -> None:
+        instance_id = self._selected_instance()
+        if not instance_id:
+            return
+        instance = self._instances_by_id.get(instance_id)
+        current = (instance.config or {}).get("environment", "PRODUCTION") if instance else "PRODUCTION"
+        dlg = CredentialLifecycleDialog(self, mode=CredentialLifecycleDialog.ENVIRONMENT,
+                                        current_environment=current)
+        if dlg.exec_() != QDialog.Accepted:
+            return
+        ok, message = self._presenter.change_integration_environment(instance_id=instance_id, **dlg.values())
+        (MessageDialog.information if ok else MessageDialog.warning)(self, "Integraciones", message)
+        if ok:
+            self._reload_instances()
+            self._reload_health()
+
+    def _on_credential_lifecycle(self, mode: str) -> None:
+        instance_id = self._selected_instance()
+        if not instance_id:
+            return
+        row_id = self.credentials_table.selected_row_id()
+        if not row_id:
+            MessageDialog.warning(self, "Integraciones", "Selecciona una credencial primero.")
+            return
+        dlg = CredentialLifecycleDialog(self, mode=mode)
+        if dlg.exec_() != QDialog.Accepted:
+            return
+        action = (self._presenter.rotate_integration_credential if mode == CredentialLifecycleDialog.ROTATE
+                  else self._presenter.revoke_integration_credential)
+        ok, message = action(instance_id=instance_id, credential_name=row_id, **dlg.values())
+        (MessageDialog.information if ok else MessageDialog.warning)(self, "Integraciones", message)
+        if ok:
+            self._reload_credentials()
+            self._reload_health()
 
     # ── Webhooks ─────────────────────────────────────────────────────────
 

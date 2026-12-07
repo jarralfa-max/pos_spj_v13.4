@@ -659,10 +659,18 @@ class ConfiguracionWorkspaceQueryService:
         checks = SqliteIntegrationHealthCheckRepository(self._conn).list_for_instance(instance_id)
         return current_status(checks).value
 
-    def get_credential_status(self, credential_reference: str | None) -> str:
+    def get_credential_status(self, credential_reference: str | None,
+                              instance_id: str | None = None) -> str:
         """UI-safe: only ever calls `describe()`, never `get_secret()` —
         `SecretStoreGateway`'s own docstring says the UI layer must not
-        read a raw secret back."""
+        read a raw secret back.
+
+        SDLC-PAY-022: que el secreto exista no significa que funcione. Con
+        `instance_id`, «Conectado» sólo si la ÚLTIMA prueba AUTOMÁTICA de la
+        instancia salió bien y es posterior a la última vez que se guardó o
+        rotó el secreto; si falló, «Falla de conexión»; si no hay prueba
+        vigente, «Configurado (sin verificar)». Un chequeo capturado a mano no
+        cuenta."""
         if not credential_reference:
             return "Sin configurar"
         secret_store = self._secret_store
@@ -675,7 +683,22 @@ class ConfiguracionWorkspaceQueryService:
             return "Sin configurar"
         if reference.status == "REVOKED":
             return "Expirada"
-        return "Configurado"
+        if instance_id is None:
+            return "Configurado"
+        from backend.application.use_cases.configuracion.integration_management_use_cases import (
+            AUTOMATIC_CHECK_PREFIX,
+        )
+        checks = sorted(SqliteIntegrationHealthCheckRepository(self._conn)
+                        .list_for_instance(instance_id), key=lambda c: (c.checked_at, c.id))
+        rotated = str(getattr(reference, "last_rotated_at", "") or "")
+        latest = checks[-1] if checks else None
+        if latest is None or (rotated and latest.checked_at < rotated):
+            return "Configurado (sin verificar)"
+        if not latest.success:
+            return "Falla de conexión"
+        if not str(latest.message or "").startswith(AUTOMATIC_CHECK_PREFIX):
+            return "Configurado (sin verificar)"
+        return "Conectado"
 
     def _page_feature_flags(self, search: str) -> ConfigPageViewModel:
         columns = (

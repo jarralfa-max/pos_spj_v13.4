@@ -175,6 +175,45 @@ class SetCredentialDialog(FormDialog):
         }
 
 
+class CredentialLifecycleDialog(FormDialog):
+    """SDLC-PAY-022: cambiar ambiente, rotar o revocar. Nunca muestra el
+    secreto guardado: sólo escribe uno nuevo (rotar) o pide el motivo."""
+
+    ENVIRONMENT = "ENVIRONMENT"
+    ROTATE = "ROTATE"
+    REVOKE = "REVOKE"
+
+    def __init__(self, parent=None, *, mode: str, current_environment: str = "PRODUCTION") -> None:
+        titles = {self.ENVIRONMENT: "Cambiar ambiente", self.ROTATE: "Rotar credencial",
+                  self.REVOKE: "Revocar credencial"}
+        super().__init__(parent, title=titles[mode])
+        self._mode = mode
+        if mode == self.ENVIRONMENT:
+            self.environment = SearchableComboBox(self)
+            self.environment.set_options([("PRODUCTION", "Producción"),
+                                          ("SANDBOX", "Sandbox (pruebas)")])
+            self.environment.set_current_id(current_environment)
+            self.environment.setAccessibleName("Ambiente del proveedor")
+            self.form.addRow("Ambiente:", self.environment)
+        elif mode == self.ROTATE:
+            self.new_value = StandardLineEdit(self)
+            self.new_value.setEchoMode(self.new_value.Password)
+            self.new_value.setAccessibleName("Nuevo valor del secreto")
+            self.form.addRow("Nuevo valor:", self.new_value)
+        else:
+            self.reason = StandardLineEdit(self)
+            self.reason.setAccessibleName("Motivo de la revocación")
+            self.form.addRow("Motivo:", self.reason)
+        self.add_button_box(ok_text="Aplicar")
+
+    def values(self) -> dict:
+        if self._mode == self.ENVIRONMENT:
+            return {"environment": self.environment.current_id()}
+        if self._mode == self.ROTATE:
+            return {"new_value": self.new_value.text().strip()}
+        return {"reason": self.reason.text().strip()}
+
+
 class WebhookEndpointCreateDialog(FormDialog):
     def __init__(self, parent=None) -> None:
         super().__init__(parent, title="Nuevo webhook")

@@ -57,7 +57,7 @@ def _mp_instance(conn, code="mercadopago", with_credential=True):
 
 
 def _use_case(conn, *, ok=True, seen=None, secrets=None):
-    def verify(token):
+    def verify(token, config=None):  # SDLC-PAY-022: recibe la config no secreta
         if seen is not None:
             seen.append(token)
         return DiagnosticResult.success("Token válido") if ok else DiagnosticResult.failure("Token inválido")

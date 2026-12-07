@@ -143,6 +143,11 @@ EXPECTED = {
         "ChangeIntegrationInstanceStatusUseCase": {
             "ACTIVATE": P.INTEGRACIONES_ACTIVAR, "DEACTIVATE": P.INTEGRACIONES_DESACTIVAR},
         "SetIntegrationInstanceCredentialUseCase": P.INTEGRACIONES_SECRETOS,
+        # SDLC-PAY-022: ambiente y ciclo de vida de la credencial, mismo permiso
+        # que guardarla (Sistemas).
+        "ChangeIntegrationEnvironmentUseCase": P.INTEGRACIONES_SECRETOS,
+        "RotateIntegrationCredentialUseCase": P.INTEGRACIONES_SECRETOS,
+        "RevokeIntegrationCredentialUseCase": P.INTEGRACIONES_SECRETOS,
         "CreateWebhookEndpointUseCase": P.WEBHOOKS_GESTIONAR,
         "ChangeWebhookEndpointStatusUseCase": P.WEBHOOKS_GESTIONAR,
         "RecordIntegrationHealthCheckUseCase": P.INTEGRACIONES_PROBAR,
@@ -185,6 +190,7 @@ NOT_WRITES = {"PreviewLogoUseCase"}
 #: Argumentos posicionales extra del constructor (almacenes, impresoras).
 _EXTRA_CTOR_ARGS = {
     "SetIntegrationInstanceCredentialUseCase": 1, "TestIntegrationConnectionUseCase": 1,
+    "RotateIntegrationCredentialUseCase": 1, "RevokeIntegrationCredentialUseCase": 1,
     "ImportDisplayMediaUseCase": 1, "ImportLogoUseCase": 1, "SetDeviceWindowsPrinterUseCase": 1,
 }
 

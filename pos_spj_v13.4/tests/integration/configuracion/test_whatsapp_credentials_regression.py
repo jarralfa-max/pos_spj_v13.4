@@ -78,7 +78,8 @@ def test_ui_reload_reads_persisted_instance_instead_of_cached_reference(saved_ch
     SetIntegrationInstanceCredentialUseCase(conn, vault).execute(instance_id=instance.id,
         credential_name="wa_meta_token", secret_name="branch-token", secret_value="never-display-this")
     IntegracionesPage._reload_credentials(page)
-    assert rows == [["wa_meta_token", "Configurado"]]
+    # SDLC-PAY-022: guardado no es conectado; falta la prueba automática.
+    assert rows == [["wa_meta_token", "Configurado (sin verificar)"]]
     assert "never-display-this" not in str(rows)
 
 

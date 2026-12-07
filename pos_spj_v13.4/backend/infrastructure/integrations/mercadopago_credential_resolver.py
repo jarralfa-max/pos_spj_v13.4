@@ -1,27 +1,35 @@
-"""resolve_mercadopago_secret_name — SET-19 cutover: `_get_token()`'s
-real, previously-hardcoded credential resolution moved onto the
-Integrations catalog (`IntegrationDefinition`/`IntegrationInstance`)
-SET-19's own domain built with zero callers.
+"""Fuente ÚNICA del Access Token de Mercado Pago en el backend (SDLC-PAY-022).
 
-Designed conservatively — this touches live payment credential
-resolution, the highest-risk surface this refactor track has cut over.
-The bootstrapped default `credential_references` points at the EXACT
-SAME secret name (`_DEFAULT_SECRET_NAME`) already in use, so an already-configured MercadoPago token is found immediately
-on first use — no re-entry, no behavior change — until an admin
-deliberately repoints the reference via the real Configuración
-"Integraciones" UI. Any failure anywhere in this resolution (bootstrap,
-lookup, missing reference) falls back to that same hardcoded constant,
-never raises — `services/mercado_pago_service.py::_get_token()` must
-degrade exactly as it always has, never block a real payment link.
+Antes este módulo era huérfano: creaba en silencio la definición y la
+instancia la primera vez, y ante cualquier error devolvía el nombre de
+secreto fijo ``mp_access_token`` para no "bloquear un enlace de pago" del
+servicio legacy, que ya no existe. Esa tolerancia escondía justo lo que
+importa en pagos: qué cuenta y qué ambiente cobran.
+
+Ahora resuelve, SIN escribir nada:
+
+- la definición ``MERCADOPAGO`` activa;
+- la ÚNICA instancia activa del ambiente pedido (SANDBOX o PRODUCTION;
+  decisión del responsable 2026-11-02: ambos en la misma pantalla);
+- su referencia ``mp_access_token`` y el secreto detrás, en el almacén
+  protegido de la máquina (PAY-001: temporalmente, en cada caja).
+
+Cualquier hueco es un error explícito (``MissingCredentialError``): nunca se
+cobra con un token adivinado. El token no se registra en logs.
 """
 
 from __future__ import annotations
 
-import logging
+from dataclasses import dataclass
 
-from backend.domain.integrations.entities.integration_definition import IntegrationDefinition
-from backend.domain.integrations.entities.integration_instance import IntegrationInstance
-from backend.domain.integrations.enums import IntegrationCategory
+from backend.domain.integrations.entities.integration_instance import (
+    ENVIRONMENT_PRODUCTION,
+    ENVIRONMENTS,
+)
+from backend.domain.integrations.exceptions import (
+    IntegrationsInvalidValueError,
+    MissingCredentialError,
+)
 from backend.infrastructure.db.repositories.integrations.integration_definition_repository import (
     SqliteIntegrationDefinitionRepository,
 )
@@ -29,49 +37,49 @@ from backend.infrastructure.db.repositories.integrations.integration_instance_re
     SqliteIntegrationInstanceRepository,
 )
 
-logger = logging.getLogger(__name__)
-
-_DEFINITION_CODE = "MERCADOPAGO"
-_CREDENTIAL_NAME = "mp_access_token"
-
-#: Nombre del secreto bajo el que se guarda el token. Era
-#: `PaymentProviderSettingsService.SECRET_NAME`, que se fue con `core/`; el
-#: valor está fijado por `save_payment_provider_settings_use_case` (que guarda
-#: bajo esta clave) y por las pruebas de integraciones, que afirman
-#: `credential_references == {"mp_access_token": "mp_access_token"}`.
-#:
-#: NO RENOMBRAR: una instalación con MercadoPago ya configurado guarda su token
-#: bajo este nombre exacto. Cambiarlo no da error — el cobro simplemente deja de
-#: encontrar el token y el enlace de pago no se genera.
-_DEFAULT_SECRET_NAME = "mp_access_token"
+DEFINITION_CODE = "MERCADOPAGO"
+CREDENTIAL_NAME = "mp_access_token"
 
 
-def resolve_mercadopago_secret_name(connection) -> str:
-    fallback = _DEFAULT_SECRET_NAME
-    try:
-        definitions = SqliteIntegrationDefinitionRepository(connection)
-        instances = SqliteIntegrationInstanceRepository(connection)
+@dataclass(frozen=True, slots=True)
+class MercadoPagoCredential:
+    access_token: str
+    environment: str
+    instance_id: str
+    #: Cuenta cobradora esperada (``config["account_id"]``), si se declaró.
+    account_id: str | None = None
 
-        definition = definitions.get_by_code(_DEFINITION_CODE)
-        if definition is None:
-            definition = IntegrationDefinition.create(
-                code=_DEFINITION_CODE, name="MercadoPago", category=IntegrationCategory.PAYMENTS,
-                required_credential_names=(_CREDENTIAL_NAME,),
-            )
-            definitions.save(definition)
-            connection.commit()
+    def __repr__(self) -> str:  # el token nunca se imprime
+        return (f"MercadoPagoCredential(environment={self.environment!r}, "
+                f"instance_id={self.instance_id!r}, account_id={self.account_id!r})")
 
-        existing = instances.list_by_definition(definition.id)
-        instance = existing[0] if existing else None
-        if instance is None:
-            instance = IntegrationInstance.create(
-                definition_id=definition.id, name="MercadoPago",
-                credential_references={_CREDENTIAL_NAME: fallback},
-            )
-            instances.save(instance)
-            connection.commit()
 
-        return instance.credential_references.get(_CREDENTIAL_NAME) or fallback
-    except Exception:
-        logger.exception("No se pudo resolver la referencia de credencial de MercadoPago; usando el nombre legacy")
-        return fallback
+def resolve_mercadopago_credential(connection, secret_store, *,
+                                   environment: str = ENVIRONMENT_PRODUCTION
+                                   ) -> MercadoPagoCredential:
+    environment = str(environment or "").strip().upper()
+    if environment not in ENVIRONMENTS:
+        raise IntegrationsInvalidValueError(f"Ambiente inválido {environment!r}")
+    definition = SqliteIntegrationDefinitionRepository(connection).get_by_code(DEFINITION_CODE)
+    if definition is None or not definition.active:
+        raise MissingCredentialError(
+            "Mercado Pago no está dado de alta en Configuración → Integraciones")
+    instances = [
+        i for i in SqliteIntegrationInstanceRepository(connection).list_by_definition(definition.id)
+        if i.active and i.environment == environment
+    ]
+    if len(instances) != 1:
+        raise MissingCredentialError(
+            f"Se necesita exactamente una instancia activa de Mercado Pago en {environment}; "
+            f"hay {len(instances)}")
+    instance = instances[0]
+    secret_name = instance.credential_references.get(CREDENTIAL_NAME)
+    if not secret_name:
+        raise MissingCredentialError(
+            f"La instancia «{instance.name}» no tiene la credencial «{CREDENTIAL_NAME}»")
+    token = (secret_store.get_secret(secret_name) or "").strip()
+    if not token:
+        raise MissingCredentialError(
+            f"La credencial de «{instance.name}» está vacía o fue revocada")
+    account = str((instance.config or {}).get("account_id") or "").strip() or None
+    return MercadoPagoCredential(token, environment, instance.id, account)
