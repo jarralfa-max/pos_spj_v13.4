@@ -5,9 +5,9 @@ estado que no está en la tabla es DESCONOCIDO: se resuelve consultando de
 nuevo, nunca se supone aprobado ni rechazado.
 
 Cubre los estados de la orden (Orders API: Point/QR) y del pago (Payments
-API: Checkout). **No verificado** contra la documentación oficial vigente:
-esta sesión no consultó la API (ver `MERCADO_PAGO_INTEGRATION_DATA_MODEL.md`
-§3); PAY-009 la revalida al construir el adaptador real.
+API: Checkout). Estados de la orden de Point revalidados por SDLC-PAY-009 contra la
+documentación vigente (2026-12-07). ``action_required`` sigue PENDIENTE: la
+terminal pide confirmación; lo resuelve la consulta o una persona.
 """
 from __future__ import annotations
 
@@ -36,7 +36,10 @@ EXTERNAL_TO_INTERNAL: dict[str, S] = {
 }
 
 #: Detalles con los que una orden "processed" sí es un cobro acreditado.
-_ACCREDITED_DETAILS = frozenset({"", "accredited"})
+#: SDLC-PAY-009 (documentación de Point consultada el 2026-12-07): la orden
+#: procesada y acreditada llega como processed/processed; processed/accredited
+#: es la captura en modo manual; processed/partially_refunded va a revisión.
+_ACCREDITED_DETAILS = frozenset({"", "accredited", "processed"})
 
 
 def translate_status(external_status: str | None, status_detail: str | None = None) -> S:
