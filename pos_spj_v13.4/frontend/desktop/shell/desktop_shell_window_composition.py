@@ -209,6 +209,9 @@ LOYALTY_SALES_INTERVAL_MS = 2 * 60 * 1000
 SESSION_GRANTS_INTERVAL_MS = 3 * 1000
 #: SDLC-SYNC-005: replicación de la estación hacia el servidor central.
 REPLICATION_INTERVAL_MS = 60 * 1000
+#: SDLC-PAY-011: consulta de cobros electrónicos sin resolver (webhook perdido,
+#: timeout, reinicio del POS).
+PAYMENTS_RECOVERY_INTERVAL_MS = 2 * 60 * 1000
 
 
 def _build_background_services(*, context: ApplicationContext, connection,
@@ -300,6 +303,11 @@ def _build_background_services(*, context: ApplicationContext, connection,
         _replication_tick(connection), interval_ms=REPLICATION_INTERVAL_MS,
         name="sincronización con el servidor central"))
     registry.register(BackgroundServiceDescriptor(
+        "payments.recovery", "Recuperación de cobros electrónicos pendientes"))
+    supervisor.bind("payments.recovery", PeriodicTaskService(
+        _payments_recovery_tick(connection), interval_ms=PAYMENTS_RECOVERY_INTERVAL_MS,
+        name="recuperación de cobros electrónicos"))
+    registry.register(BackgroundServiceDescriptor(
         "software_updates.maintenance_window", "Actualización en la ventana de mantenimiento"))
     supervisor.bind("software_updates.maintenance_window", PeriodicTaskService(
         _scheduled_update_tick(connection), interval_ms=SCHEDULED_UPDATE_INTERVAL_MS,
@@ -320,6 +328,18 @@ def _build_background_services(*, context: ApplicationContext, connection,
     supervisor.bind("notifications.inbox", PeriodicTaskService(
         feed.refresh, interval_ms=INBOX_REFRESH_INTERVAL_MS, name="bandeja de avisos"))
     return supervisor, feed
+
+
+def _payments_recovery_tick(connection):
+    """SDLC-PAY-011: consulta (nunca crea) los cobros que siguen esperando al
+    proveedor. Sin cobros abiertos o sin credencial no hace nada."""
+    def tick():
+        from backend.application.payments.recovery import (
+            mercado_pago_provider_factory,
+            run_payment_recovery,
+        )
+        return run_payment_recovery(connection, mercado_pago_provider_factory)
+    return tick
 
 
 def _cash_outbox_tick(connection):

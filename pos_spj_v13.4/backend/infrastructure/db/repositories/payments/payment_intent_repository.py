@@ -58,6 +58,22 @@ class PaymentIntentRepository:
             (aggregate_type, aggregate_id)).fetchall()
         return [self._hydrate(r) for r in rows]
 
+    def list_open(self, *, provider: str | None = None, updated_before: str | None = None,
+                  limit: int = 50) -> list[PaymentIntent]:
+        """Intenciones que todavía esperan al proveedor (SDLC-PAY-011), las más
+        viejas primero. ``updated_before`` deja en paz las recién tocadas."""
+        sql = f"{_SELECT} WHERE status IN ('CREATED','PENDING','UNKNOWN')"
+        params: list = []
+        if provider is not None:
+            sql += " AND provider=?"
+            params.append(provider)
+        if updated_before is not None:
+            sql += " AND updated_at <= ?"
+            params.append(updated_before)
+        sql += " ORDER BY updated_at, id LIMIT ?"
+        params.append(max(1, int(limit)))
+        return [self._hydrate(r) for r in self._conn.execute(sql, tuple(params)).fetchall()]
+
     def find_by_provider_reference(self, *, provider_order_id: str | None = None,
                                    provider_payment_id: str | None = None,
                                    external_reference: str | None = None
