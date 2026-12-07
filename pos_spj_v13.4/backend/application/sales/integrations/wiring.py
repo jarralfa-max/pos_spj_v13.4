@@ -85,13 +85,20 @@ def wire_sales(bus, connection) -> dict:
     return {"subscribed": suscritos, "count": len(suscritos)}
 
 
+#: SDLC-SALES-003: tras tantos intentos fallidos el evento pasa a DEAD_LETTER:
+#: sigue visible (`sales_outbox_health`) con su último error, pero deja de
+#: reintentarse en cada operación del POS. Mismo valor que `cash_outbox`.
+MAX_ATTEMPTS = 10
+
+
 def dispatch_sales_outbox(connection, bus, *, limit: int = 500) -> dict:
     """Publica los eventos PENDIENTES de `sales_outbox`, en orden.
 
-    Estricto: si un suscriptor falla, el evento queda PENDIENTE y se reintenta
-    en el siguiente despacho (los manejadores de Finanzas son idempotentes por
-    `event_id`). El bus en modo normal traga el error y el evento se marcaría
-    despachado sin haber llegado a contabilidad.
+    Estricto: si un suscriptor falla, el evento queda PENDIENTE con su intento
+    y su error registrados, y se reintenta en el siguiente despacho (los
+    manejadores de Finanzas son idempotentes por `event_id`); tras
+    `MAX_ATTEMPTS` pasa a DEAD_LETTER. El bus en modo normal traga el error y
+    el evento se marcaría despachado sin haber llegado a contabilidad.
     """
     from backend.infrastructure.db.repositories.sales.outbox_repository import (
         SalesOutboxRepository,
@@ -115,9 +122,28 @@ def dispatch_sales_outbox(connection, bus, *, limit: int = 500) -> dict:
             # conexión, no se lleva de paso lo ya despachado.
             connection.commit()
             despachados += 1
-        except Exception:
+        except Exception as exc:  # noqa: BLE001 - se registra y se reintenta
             fallidos += 1
             logger.exception("sales outbox: no se pudo despachar %s (%s)",
                              fila.get("id"), fila.get("event_name"))
+            try:
+                connection.rollback()
+                outbox.mark_attempt_failed(
+                    fila["id"], error=f"{type(exc).__name__}: {exc}",
+                    dead=int(fila.get("attempt_count") or 0) + 1 >= MAX_ATTEMPTS)
+                connection.commit()
+            except Exception:  # noqa: BLE001
+                logger.exception("sales outbox: no se pudo registrar el fallo de %s",
+                                 fila.get("id"))
     return {"pending": len(pendientes), "dispatched": despachados, "failed": fallidos,
             "without_consumer": sin_consumidor}
+
+
+def sales_outbox_health(connection, *, limit: int = 50) -> dict:
+    """Salud del outbox de ventas (SDLC-SALES-003): cuántos eventos esperan,
+    cuántos agotaron sus reintentos y el detalle (evento, intentos, último
+    error) de estos últimos — las ventas que no llegaron al mayor."""
+    from backend.infrastructure.db.repositories.sales.outbox_repository import (
+        SalesOutboxRepository,
+    )
+    return SalesOutboxRepository(connection).health(limit=limit)

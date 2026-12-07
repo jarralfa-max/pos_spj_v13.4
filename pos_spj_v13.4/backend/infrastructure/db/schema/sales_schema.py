@@ -214,7 +214,9 @@ _DDL = (
         operation_id TEXT NOT NULL,
         status TEXT NOT NULL DEFAULT 'PENDING',   -- PENDING | DISPATCHED | DEAD_LETTER
         created_at TEXT NOT NULL,
-        dispatched_at TEXT
+        dispatched_at TEXT,
+        attempt_count INTEGER NOT NULL DEFAULT 0, -- SDLC-SALES-003 (migración 526)
+        last_error TEXT
     )
     """,
     # ── operaciones ya aplicadas (SDLC-ARQ-IDEM-002, migración 400) ────────
@@ -291,6 +293,9 @@ def create_payment_reference_index(conn, *, captured_after: str | None = None) -
 _UPGRADE_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("sale_payments", "operation_id", "TEXT"),
     ("sale_payment_voids", "operation_id", "TEXT"),
+    # SDLC-SALES-003 (migración 526): intentos y último error del outbox.
+    ("sales_outbox", "attempt_count", "INTEGER NOT NULL DEFAULT 0"),
+    ("sales_outbox", "last_error", "TEXT"),
 )
 
 

@@ -6190,3 +6190,13 @@ Se agrega `backend/domain/payments` con `PaymentIntent`, catálogos de canal/mé
   previo) en `tests/integration/migrations/test_525_product_price_revision.py`; no sobre una copia de
   la base real (fuera del worktree del lote).
 - Reversa: eliminar la tabla y la versión 525; el precio vuelve a ser el de la línea.
+
+### 526 — intentos y último error del outbox de ventas (2026-12-07, SDLC-SALES-003)
+
+- `sales_outbox.attempt_count` (INTEGER NOT NULL DEFAULT 0) y `last_error` (TEXT) vía
+  `create_sales_schema` (`_UPGRADE_COLUMNS`, patrón 356). Filas existentes: 0 intentos, sin error.
+- `dispatch_sales_outbox` cuenta cada fallo y guarda el error; tras `MAX_ATTEMPTS` (10, como
+  `cash_outbox`) el evento pasa a DEAD_LETTER y deja de reintentarse. `sales_outbox_health` lo muestra.
+- Probada en `tests/integration/migrations/test_526_sales_outbox_attempts.py` (motor completo sobre
+  base nueva; forma anterior de la tabla con un evento pendiente). No sobre copia de la base real.
+- Reversa: quitar las dos columnas; `UPDATE sales_outbox SET status='PENDING' WHERE status='DEAD_LETTER'`.
