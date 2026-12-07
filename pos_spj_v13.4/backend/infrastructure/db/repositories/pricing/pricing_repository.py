@@ -299,10 +299,18 @@ class PricingRepository:
             "VALUES (?,?)", (customer_id, price_list_id))
 
     def customer_list_id(self, customer_id: str) -> str | None:
+        """La lista de cliente que rige: la ACTIVA asignada más recientemente.
+
+        Antes era `LIMIT 1` sin `ORDER BY`: con dos listas asignadas, el precio
+        cobrado dependía del orden físico de las filas (SDLC-PRICE-002). El
+        desempate por id de lista sólo hace estable el caso de dos asignaciones
+        en el mismo instante.
+        """
         row = self._conn.execute(
             "SELECT cpl.price_list_id FROM customer_price_list cpl "
             "JOIN price_list pl ON pl.id = cpl.price_list_id "
-            "WHERE cpl.customer_id=? AND pl.status='ACTIVE' LIMIT 1",
+            "WHERE cpl.customer_id=? AND pl.status='ACTIVE' "
+            "ORDER BY cpl.assigned_at DESC, cpl.price_list_id DESC LIMIT 1",
             (customer_id,)).fetchone()
         return row["price_list_id"] if row else None
 
