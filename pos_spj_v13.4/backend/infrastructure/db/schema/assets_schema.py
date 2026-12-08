@@ -18,6 +18,7 @@ from __future__ import annotations
 from enum import Enum
 
 from backend.domain.assets.enums import (
+    AssetAssignmentType,
     AssetCategoryStatus,
     AssetCondition,
     AssetCriticality,
@@ -286,4 +287,69 @@ def create_assets_operations_schema(conn) -> None:
     for statement in _OPERATIONS_DDL:
         conn.execute(statement)
     for index in _OPERATIONS_INDEXES:
+        conn.execute(index)
+
+
+# ── SDLC-ASSET-014 (migración 496): custodia y préstamos ─────────────────────
+ASSET_CUSTODY_TABLES: tuple[str, ...] = ("asset_assignments", "asset_loans")
+
+_CUSTODY_DDL = (
+    # §19: historial completo; devolver cierra la fila, nunca la sobrescribe.
+    f"""
+    CREATE TABLE IF NOT EXISTS asset_assignments (
+        id                       TEXT NOT NULL PRIMARY KEY CHECK({_uuid('id')}),
+        asset_id                 TEXT NOT NULL REFERENCES asset_registry(id),
+        assignment_type          TEXT NOT NULL CHECK({_in('assignment_type', AssetAssignmentType)}),
+        branch_id                TEXT NOT NULL CHECK(trim(branch_id)<>''),
+        employee_id              TEXT,
+        user_id                  TEXT,
+        location_id              TEXT REFERENCES asset_locations(id),
+        assigned_by              TEXT,
+        condition_at_assignment  TEXT,
+        condition_at_return      TEXT,
+        notes                    TEXT NOT NULL DEFAULT '',
+        operation_id             TEXT NOT NULL UNIQUE CHECK(trim(operation_id)<>''),
+        assigned_at              TEXT NOT NULL,
+        returned_at              TEXT,
+        returned_by              TEXT,
+        CHECK(employee_id IS NOT NULL OR user_id IS NOT NULL)
+    )
+    """,
+    # §21: préstamo temporal con fecha de regreso y autorizador.
+    f"""
+    CREATE TABLE IF NOT EXISTS asset_loans (
+        id                  TEXT NOT NULL PRIMARY KEY CHECK({_uuid('id')}),
+        asset_id            TEXT NOT NULL REFERENCES asset_registry(id),
+        borrower            TEXT NOT NULL CHECK(trim(borrower)<>''),
+        borrower_kind       TEXT NOT NULL CHECK(borrower_kind IN ('EMPLOYEE','USER')),
+        branch_id           TEXT,
+        expected_return_at  TEXT NOT NULL,
+        authorized_by       TEXT NOT NULL CHECK(trim(authorized_by)<>''),
+        operation_id        TEXT NOT NULL UNIQUE CHECK(trim(operation_id)<>''),
+        condition_out       TEXT,
+        condition_in        TEXT,
+        checkout_at         TEXT NOT NULL,
+        returned_at         TEXT,
+        returned_by         TEXT
+    )
+    """,
+)
+
+_CUSTODY_INDEXES = (
+    # Una sola custodia activa y un solo préstamo activo por activo (§88, restricción en BD).
+    "CREATE UNIQUE INDEX IF NOT EXISTS ux_asset_assignments_active"
+    " ON asset_assignments(asset_id) WHERE returned_at IS NULL",
+    "CREATE UNIQUE INDEX IF NOT EXISTS ux_asset_loans_active"
+    " ON asset_loans(asset_id) WHERE returned_at IS NULL",
+    "CREATE INDEX IF NOT EXISTS ix_asset_assignments_asset ON asset_assignments(asset_id, assigned_at)",
+    "CREATE INDEX IF NOT EXISTS ix_asset_assignments_employee ON asset_assignments(employee_id)",
+    "CREATE INDEX IF NOT EXISTS ix_asset_loans_due ON asset_loans(returned_at, expected_return_at)",
+)
+
+
+def create_assets_custody_schema(conn) -> None:
+    """Idempotente. La llama la migración 496 (SDLC-ASSET-014)."""
+    for statement in _CUSTODY_DDL:
+        conn.execute(statement)
+    for index in _CUSTODY_INDEXES:
         conn.execute(index)

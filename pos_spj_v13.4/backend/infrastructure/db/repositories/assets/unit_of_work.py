@@ -18,6 +18,10 @@ from backend.infrastructure.db.repositories.assets.catalog_repositories import (
     SqliteAssetCategoryRepository,
     SqliteAssetLocationRepository,
 )
+from backend.infrastructure.db.repositories.assets.custody_repositories import (
+    SqliteAssetAssignmentRepository,
+    SqliteAssetLoanRepository,
+)
 from backend.infrastructure.db.repositories.assets.operations_repositories import (
     SqliteAssetAuditLog,
     SqliteAssetOutboxRepository,
@@ -42,4 +46,7 @@ class AssetsUnitOfWork(TransactionalUnitOfWork):
         self.outbox = SqliteAssetOutboxRepository(connection)
         self.operations = SqliteAssetProcessedOperations(connection)
         self.processed_events = SqliteAssetProcessedEvents(connection)
+        # SDLC-ASSET-014: custodia y préstamos.
+        self.assignments = SqliteAssetAssignmentRepository(connection)
+        self.loans = SqliteAssetLoanRepository(connection)
         self._completed = False

@@ -6189,3 +6189,16 @@ Se agrega `backend/domain/payments` con `PaymentIntent`, catálogos de canal/mé
 - Probada sobre bases temporales en memoria (cadena completa m000 + motor) en
   `tests/integration/test_assets_registry_use_cases.py`; no sobre una copia de la base real.
 - Reversa: borrar las cuatro tablas y la versión 495 de `schema_migrations`.
+
+### 496 — custodia y préstamos de activos (2026-12-08, SDLC-ASSET-014)
+
+- `create_assets_custody_schema` (en `assets_schema.py`, sólo la llama la 496): `asset_assignments`
+  (historial de custodia §19: devolver cierra la fila con `returned_at`/`returned_by`, nunca la
+  sobrescribe; empleado o usuario obligatorio) y `asset_loans` (§21: prestatario empleado/usuario,
+  fecha de regreso, autorizador, condición de salida y regreso).
+- Una sola custodia activa y un solo préstamo activo por activo: índices únicos parciales
+  `WHERE returned_at IS NULL` (restricción en BD, §88). `UNIQUE(operation_id)` en ambas.
+- UUIDv7 TEXT con CHECK, sin REAL. Sólo agrega; idempotente.
+- Probada sobre bases temporales en memoria (cadena completa) en
+  `tests/integration/test_assets_custody_use_cases.py`; no sobre una copia de la base real.
+- Reversa: borrar las dos tablas y la versión 496 de `schema_migrations`.

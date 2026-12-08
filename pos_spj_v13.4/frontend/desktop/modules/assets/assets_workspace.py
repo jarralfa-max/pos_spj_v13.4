@@ -29,6 +29,7 @@ from frontend.desktop.components.side_nav import SideNav
 from frontend.desktop.components.tooltip import apply_tooltip
 from frontend.desktop.components.view_states import ViewState, create_state_widget
 from frontend.desktop.modules.assets.assets_routes import GROUP_ICONS, grouped_routes, visible_routes
+from frontend.desktop.modules.assets.pages.asset_custody_page import AssetCustodyPage
 from frontend.desktop.modules.assets.pages.asset_detail_page import AssetDetailPage
 from frontend.desktop.modules.assets.pages.assets_directory_page import AssetsDirectoryPage
 from frontend.desktop.modules.assets.pages.maintenance_agenda_page import MaintenanceAgendaPage
@@ -128,6 +129,10 @@ class AssetsWorkspace(QWidget):
         if route_id == "assets.detail":
             self._detail_page = AssetDetailPage(self._presenter, self)
             return self._detail_page
+        if route_id == "assets.custody":
+            return AssetCustodyPage(self._presenter, self)
+        if route_id == "assets.loans":
+            return AssetCustodyPage(self._presenter, self, loans=True)
         if route_id == "assets.maintenance.work_orders":
             return WorkOrdersBoardPage(self._presenter, self)
         if route_id == "assets.maintenance.calendar":

@@ -62,6 +62,7 @@ def create_assets_view(connection, session_context):
     """
     from backend.application.assets.queries.composition import build_asset_query_services
     from backend.application.assets.scope_resolver import AssetScopeResolver
+    from backend.application.assets.use_cases.composition import build_asset_command_service
     from frontend.desktop.modules.assets.assets_presenter import AssetsPresenter
     from frontend.desktop.modules.assets.assets_workspace import AssetsWorkspace
 
@@ -70,6 +71,8 @@ def create_assets_view(connection, session_context):
         query_services=build_asset_query_services(connection),
         # SDLC-ASSET-007: el alcance sale del resolvedor común de sucursales.
         scope_resolver=AssetScopeResolver.from_connection(connection),
+        # SDLC-ASSET-011/014: los casos de uso, con el verificador de la sesión.
+        commands=build_asset_command_service(connection, session_context),
     )
     return AssetsWorkspace(presenter)
 

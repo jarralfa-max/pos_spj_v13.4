@@ -9,6 +9,10 @@ from backend.infrastructure.db.repositories.assets.catalog_repositories import (
     SqliteAssetCategoryRepository,
     SqliteAssetLocationRepository,
 )
+from backend.infrastructure.db.repositories.assets.custody_repositories import (
+    SqliteAssetAssignmentRepository,
+    SqliteAssetLoanRepository,
+)
 from backend.infrastructure.db.repositories.assets.operations_repositories import (
     SqliteAssetAuditLog,
     SqliteAssetOutboxRepository,
@@ -21,11 +25,13 @@ from backend.infrastructure.db.repositories.assets.unit_of_work import AssetsUni
 __all__ = [
     "AssetNumberGenerator",
     "AssetsUnitOfWork",
+    "SqliteAssetAssignmentRepository",
     "SqliteAssetAuditLog",
     "SqliteAssetCategoryRepository",
     "SqliteAssetOutboxRepository",
     "SqliteAssetProcessedEvents",
     "SqliteAssetProcessedOperations",
+    "SqliteAssetLoanRepository",
     "SqliteAssetLocationRepository",
     "SqliteAssetNumberSettingsRepository",
     "SqliteAssetRepository",

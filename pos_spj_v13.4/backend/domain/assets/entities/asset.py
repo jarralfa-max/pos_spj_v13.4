@@ -185,3 +185,43 @@ class Asset:
 
     def is_available_for_assignment(self) -> bool:
         return self.status is AssetStatus.AVAILABLE
+
+    # ── custodia y préstamos (§19, §21, SDLC-ASSET-014) ─────────────────────
+    def assign_custody(self, *, user_id: str | None, employee_id: str | None) -> None:
+        """AVAILABLE → ASSIGNED; el activo guarda a su custodio vigente."""
+        self._assert_not_terminal()
+        if self.status is not AssetStatus.AVAILABLE:
+            raise AssetStateInvalidError(
+                f"Sólo un activo disponible se asigna (estado actual: {self.status.value})")
+        if not user_id and not employee_id:
+            raise AssetDomainError("La custodia requiere un usuario o un empleado")
+        self.custodian_user_id = user_id
+        self.responsible_employee_id = employee_id
+        self.status = AssetStatus.ASSIGNED
+        self._touch()
+
+    def release_custody(self) -> None:
+        """ASSIGNED → AVAILABLE al devolver; se limpia el custodio."""
+        if self.status is not AssetStatus.ASSIGNED:
+            raise AssetStateInvalidError(
+                f"El activo no está asignado (estado actual: {self.status.value})")
+        self.custodian_user_id = None
+        self.responsible_employee_id = None
+        self.status = AssetStatus.AVAILABLE
+        self._touch()
+
+    def lend(self) -> None:
+        """AVAILABLE → LOANED (préstamo temporal, §21)."""
+        self._assert_not_terminal()
+        if self.status is not AssetStatus.AVAILABLE:
+            raise AssetStateInvalidError(
+                f"Sólo un activo disponible se presta (estado actual: {self.status.value})")
+        self.status = AssetStatus.LOANED
+        self._touch()
+
+    def receive_from_loan(self) -> None:
+        if self.status is not AssetStatus.LOANED:
+            raise AssetStateInvalidError(
+                f"El activo no está prestado (estado actual: {self.status.value})")
+        self.status = AssetStatus.AVAILABLE
+        self._touch()

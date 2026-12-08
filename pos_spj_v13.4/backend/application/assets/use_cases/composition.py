@@ -13,6 +13,12 @@ from typing import Any
 from backend.application.assets.authorization import AssetAuthorizationPolicy
 from backend.application.assets.outbox_dispatcher import drain_asset_outbox
 from backend.application.assets.use_cases.base import AssetCommandContext
+from backend.application.assets.use_cases.custody_use_cases import (
+    AssignAssetUseCase,
+    LoanAssetUseCase,
+    ReturnAssetUseCase,
+    ReturnLoanedAssetUseCase,
+)
 from backend.application.assets.use_cases.registry_use_cases import (
     ChangeAssetConditionUseCase,
     CommissionAssetUseCase,
@@ -31,6 +37,11 @@ REGISTRY_USE_CASES: dict[str, type] = {
     "suspend_asset": SuspendAssetUseCase,
     "reactivate_asset": ReactivateAssetUseCase,
     "change_condition": ChangeAssetConditionUseCase,
+    # SDLC-ASSET-014: custodia y préstamos (§65).
+    "assign_asset": AssignAssetUseCase,
+    "return_asset": ReturnAssetUseCase,
+    "loan_asset": LoanAssetUseCase,
+    "return_loaned_asset": ReturnLoanedAssetUseCase,
 }
 
 
@@ -75,7 +86,11 @@ def build_asset_command_service(connection, session_context=None, *, checker=Non
 
 def _extra_dependencies(connection) -> dict[str, dict[str, Any]]:
     """Dependencias propias de algunos casos de uso (lookups de RRHH/Compras)."""
-    return {}
+    from backend.application.assets.integrations.hr_employee_lookup import HrEmployeeLookup
+
+    employees = {"employee_lookup": HrEmployeeLookup(connection)}
+    return {name: employees for name in ("assign_asset", "return_asset", "loan_asset",
+                                         "return_loaned_asset")}
 
 
 __all__ = ["AssetCommandContext", "AssetCommandService", "build_asset_command_service"]

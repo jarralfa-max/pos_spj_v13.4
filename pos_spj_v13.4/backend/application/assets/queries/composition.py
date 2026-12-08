@@ -17,8 +17,14 @@ from backend.application.assets.queries.asset_read_services import (
 
 
 def build_asset_query_services(connection) -> dict[str, object]:
+    from backend.application.assets.integrations.hr_employee_lookup import HrEmployeeLookup
+    from backend.application.assets.queries.custody_query_service import (
+        AssetCustodyQueryService,
+    )
     from backend.infrastructure.db.repositories.assets import (
+        SqliteAssetAssignmentRepository,
         SqliteAssetCategoryRepository,
+        SqliteAssetLoanRepository,
         SqliteAssetLocationRepository,
         SqliteAssetRepository,
         SqliteAssetTagRepository,
@@ -32,10 +38,15 @@ def build_asset_query_services(connection) -> dict[str, object]:
     locations = SqliteAssetLocationRepository(connection)
     tags = SqliteAssetTagRepository(connection)
     names = SqliteAssetDisplayNames(connection)
+    assignments = SqliteAssetAssignmentRepository(connection)
     return {
         "dashboard": AssetDashboardQueryService(assets),
         "directory": AssetDirectoryQueryService(assets, categories, locations,
                                                 tags=tags, names=names),
-        "detail": AssetDetailQueryService(assets, categories, locations, None,
+        # SDLC-ASSET-014: el detalle ya lee la custodia real.
+        "detail": AssetDetailQueryService(assets, categories, locations, assignments,
                                           tags=tags, names=names),
+        "custody": AssetCustodyQueryService(
+            assets, assignments, SqliteAssetLoanRepository(connection), names=names,
+            employees=HrEmployeeLookup(connection)),
     }
