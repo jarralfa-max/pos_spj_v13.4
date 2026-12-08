@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import calendar
 from datetime import date
-from decimal import Decimal
 
 from backend.application.services.finance.posting_engine import (
     PostingEngine,
@@ -56,11 +55,16 @@ def depreciate_asset_in(uow: FinanceUnitOfWork, engine: PostingEngine,
 def record_run_in(uow: FinanceUnitOfWork, period_code: str, lines: list, *,
                   operation_id: str, created_by: str | None) -> str:
     """Corrida registrada: detalle por activo, auditoría y evento."""
-    currency = lines[0][1].currency_code
+    # La suma va por Money (SDLC-CORE-006): activos en monedas distintas lanzan
+    # CurrencyMismatchError en vez de sumarse con la moneda del primero.
+    total_money = lines[0][1]
+    for _, amount, _ in lines[1:]:
+        total_money = total_money + amount
+    currency = total_money.currency_code
+    total = total_money.amount
     run_id = uow.fixed_assets.save_run(period_code=period_code, lines=lines,
                                        run_by=created_by, operation_id=operation_id,
                                        currency_code=currency)
-    total = sum((amount.amount for _, amount, _ in lines), Decimal("0"))
     uow.audit(AuditAction.DEPRECIATION_RUN, entity_type="depreciation_run",
               entity_id=run_id, operation_id=operation_id, user_id=created_by,
               after={"period": period_code, "assets": len(lines),

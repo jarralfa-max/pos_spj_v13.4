@@ -43,6 +43,22 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+
+def _decimal_totals(rows: list[dict], *, label: str) -> list[dict]:
+    """Agrupa por ``k`` y suma ``q`` en Decimal, de mayor a menor (SDLC-CORE-006).
+
+    Sustituye a la suma SQL con CAST a REAL: SQLite sumaba en binario y 0.1 + 0.2
+    no daba 0.3. ``label`` es la columna que se muestra como categoría.
+    """
+    totals: dict = {}
+    labels: dict = {}
+    for row in rows:
+        key = row["k"] if row["k"] is not None else row.get(label)
+        totals[key] = totals.get(key, Decimal("0")) + to_decimal(row["q"] or 0)
+        labels.setdefault(key, row.get(label, key))
+    ordered = sorted(totals.items(), key=lambda kv: kv[1], reverse=True)
+    return [{label: labels[key], "q": total} for key, total in ordered]
+
 class InventoryAnalyticsService(InventoryRepositoryBase):
     # ── KPIs ─────────────────────────────────────────────────────────────────
     def kpis(self, *, branch_id: str) -> list[InventoryKpiDTO]:
@@ -91,10 +107,10 @@ class InventoryAnalyticsService(InventoryRepositoryBase):
             freshness_state=FreshnessState.LIVE)
 
     def stock_by_warehouse_chart(self, *, branch_id: str) -> ChartDataDTO:
-        rows = self._query(
-            "SELECT warehouse_id, COALESCE(SUM(CAST(quantity AS REAL)),0) AS q"
-            " FROM inventory_balances WHERE branch_id=? AND inventory_status='AVAILABLE'"
-            " GROUP BY warehouse_id ORDER BY q DESC", (branch_id,))
+        rows = _decimal_totals(self._query(
+            "SELECT warehouse_id AS k, quantity AS q"
+            " FROM inventory_balances WHERE branch_id=? AND inventory_status='AVAILABLE'",
+            (branch_id,)), label="warehouse_id")
         if not rows:
             return ChartDataDTO.empty("inv_stock_wh", ChartType.BAR,
                                       "Disponible por almacén")
@@ -125,14 +141,13 @@ class InventoryAnalyticsService(InventoryRepositoryBase):
         Mermas da la gráfica vacía en vez de tumbar toda la analítica."""
         import sqlite3
         try:
-            rows = self._query(
-                "SELECT COALESCE(NULLIF(trim(c.display_name),''), c.code) AS waste_type, "
-                "COALESCE(SUM(CAST(l.quantity AS REAL)),0) AS q "
+            rows = _decimal_totals(self._query(
+                "SELECT c.id AS k, COALESCE(NULLIF(trim(c.display_name),''), c.code)"
+                " AS waste_type, l.quantity AS q "
                 "FROM loss_cases lc "
                 "JOIN loss_classifications c ON c.id=lc.classification_id "
                 "JOIN loss_lines l ON l.loss_case_id=lc.id "
-                "WHERE lc.branch_id=? GROUP BY c.id, waste_type "
-                " ORDER BY q DESC", (branch_id,))
+                "WHERE lc.branch_id=?", (branch_id,)), label="waste_type")
         except sqlite3.OperationalError:
             rows = []
         if not rows:

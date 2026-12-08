@@ -7,6 +7,7 @@ tolerate their absence (return zeros) so the supplier context stays decoupled.
 from __future__ import annotations
 
 import sqlite3
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from backend.application.suppliers.queries.supplier_search_query_service import (
@@ -29,6 +30,11 @@ def _mask_clabe(clabe: str | None) -> str:
     return ("•" * max(0, len(digits) - 4)) + digits[-4:] if digits else ""
 
 
+def _money_text(amount: Decimal) -> str:
+    """Importe a dos decimales, redondeo comercial, sin pasar por float."""
+    return format(amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP), "f")
+
+
 class _Base:
     def __init__(self, connection: Any) -> None:
         self._conn = connection
@@ -44,6 +50,15 @@ class _Base:
         except sqlite3.OperationalError:
             return default
         return row[0] if row and row[0] is not None else default
+
+    def _money_sum(self, sql: str, params: tuple = ()) -> Decimal:
+        """Suma importes en Decimal (SDLC-CORE-006); sin la tabla, cero."""
+        try:
+            rows = self._conn.execute(sql, params).fetchall()
+        except sqlite3.OperationalError:
+            return Decimal("0")
+        return sum((Decimal(str(r[0])) for r in rows if r[0] not in (None, "")),
+                   Decimal("0"))
 
 
 class SearchSuppliersQueryService(_Base):
@@ -188,33 +203,31 @@ class SupplierDashboardQueryService(_Base):
         expiring = int(self._scalar(
             "SELECT COUNT(*) FROM supplier_documents WHERE status IN ('EXPIRING','EXPIRED')"))
         # payables come from the finance context; tolerate their absence
-        payable = self._scalar(
-            "SELECT COALESCE(SUM(CAST(outstanding_amount AS NUMERIC)),0) FROM payables"
-            f" WHERE status IN {_OPEN_PAYABLES}", default=0)
-        overdue = self._scalar(
-            "SELECT COALESCE(SUM(CAST(outstanding_amount AS NUMERIC)),0) FROM payables"
-            f" WHERE due_date < date('now') AND status IN {_OPEN_PAYABLES}",
-            default=0)
+        payable = self._money_sum(
+            "SELECT outstanding_amount FROM payables"
+            f" WHERE status IN {_OPEN_PAYABLES}")
+        overdue = self._money_sum(
+            "SELECT outstanding_amount FROM payables"
+            f" WHERE due_date < date('now') AND status IN {_OPEN_PAYABLES}")
         return SupplierDashboardDTO(
             active_suppliers=active, pending_approval=pending, blocked=blocked,
-            payable_balance=f"{float(payable):.2f}", overdue_balance=f"{float(overdue):.2f}",
+            payable_balance=_money_text(payable), overdue_balance=_money_text(overdue),
             documents_expiring=expiring)
 
 
 class SupplierFinancialSummaryQueryService(_Base):
     def summary(self, supplier_id: str) -> dict:
-        balance = self._scalar(
-            "SELECT COALESCE(SUM(CAST(outstanding_amount AS NUMERIC)),0) FROM payables"
-            f" WHERE supplier_id=? AND status IN {_OPEN_PAYABLES}",
-            (supplier_id,), default=0)
-        overdue = self._scalar(
-            "SELECT COALESCE(SUM(CAST(outstanding_amount AS NUMERIC)),0) FROM payables"
+        balance = self._money_sum(
+            "SELECT outstanding_amount FROM payables"
+            f" WHERE supplier_id=? AND status IN {_OPEN_PAYABLES}", (supplier_id,))
+        overdue = self._money_sum(
+            "SELECT outstanding_amount FROM payables"
             " WHERE supplier_id=? AND due_date < date('now')"
-            f" AND status IN {_OPEN_PAYABLES}", (supplier_id,), default=0)
+            f" AND status IN {_OPEN_PAYABLES}", (supplier_id,))
         open_docs = int(self._scalar(
             f"SELECT COUNT(*) FROM payables WHERE supplier_id=? AND status IN {_OPEN_PAYABLES}",
             (supplier_id,), default=0))
-        return {"balance": f"{float(balance):.2f}", "overdue": f"{float(overdue):.2f}",
+        return {"balance": _money_text(balance), "overdue": _money_text(overdue),
                 "open_documents": open_docs}
 
 

@@ -48,6 +48,12 @@ from backend.application.loyalty.authorization import LoyaltyAuthorizationPolicy
 from backend.domain.document_output.value_objects.loyalty_summary import LoyaltySummary
 
 
+def _as_decimal(value) -> Decimal:
+    """Importes de la vista previa en Decimal (SDLC-CORE-006): antes se pasaban a
+    float porque el servicio legacy hablaba en float."""
+    return value if isinstance(value, Decimal) else Decimal(str(value))
+
+
 class SalesLoyaltyClient:
     def __init__(
         self, connection, *, actor_branch_id: str = "",
@@ -115,15 +121,15 @@ class SalesLoyaltyClient:
             "enabled": bool(str(customer_id or "").strip()) and preview.available_points > 0,
             "cliente_id": customer_id,
             "puntos_disponibles": preview.available_points,
-            "valor_por_punto": float(settings.point_value),
+            "valor_por_punto": _as_decimal(settings.point_value),
             "min_puntos_canje": settings.min_points,
-            "max_pct_canje": float(settings.max_percent),
+            "max_pct_canje": _as_decimal(settings.max_percent),
             "puntos_maximos_canjeables": preview.max_redeemable_points,
-            "descuento_maximo": float(preview.max_discount),
+            "descuento_maximo": _as_decimal(preview.max_discount),
             "puntos_solicitados": preview.requested_points,
-            "descuento": float(preview.discount),
-            "total_original": float(preview.subtotal),
-            "total_con_descuento": float(preview.total_after_discount),
+            "descuento": _as_decimal(preview.discount),
+            "total_original": _as_decimal(preview.subtotal),
+            "total_con_descuento": _as_decimal(preview.total_after_discount),
             "nivel": "",
             "mensaje": "",
         }

@@ -143,21 +143,21 @@ class SalesReceiptClient:
             "cliente": receipt.cliente_nombre,
             "items": [
                 {
-                    "nombre": line.name, "unidad": line.unit, "cantidad": float(line.quantity),
-                    "precio_unitario": float(line.unit_price), "total": float(line.line_total),
+                    "nombre": line.name, "unidad": line.unit, "cantidad": line.quantity,
+                    "precio_unitario": line.unit_price, "total": line.line_total,
                 }
                 for line in receipt.lines
             ],
             "totales": {
-                "subtotal": float(receipt.subtotal),
-                "descuento": float(receipt.discount_total),
-                "impuestos": float(receipt.tax_total),
-                "total_final": float(receipt.total),
+                "subtotal": receipt.subtotal,
+                "descuento": receipt.discount_total,
+                "impuestos": receipt.tax_total,
+                "total_final": receipt.total,
             },
             "pago": {
                 "forma_pago": receipt.forma_pago,
-                "efectivo_recibido": float(receipt.efectivo_recibido),
-                "cambio": float(receipt.cambio),
+                "efectivo_recibido": receipt.efectivo_recibido,
+                "cambio": receipt.cambio,
             },
         }
         if receipt.payment_references:
