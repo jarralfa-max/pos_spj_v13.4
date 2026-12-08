@@ -8,6 +8,7 @@ import logging
 from typing import Dict, List, Optional
 from whatsapp_service.messaging.sender import send_template
 
+from whatsapp_service.infrastructure.security.redaction import redact_phone
 logger = logging.getLogger("wa.templates")
 
 # ── Registro de templates ─────────────────────────────────────────────────────
@@ -82,7 +83,7 @@ async def send_event_template(to: str, event_name: str,
     if missing:
         logger.error(
             "No se envió el template %r a %s: faltan parámetros %s (recibidos: %s)",
-            event_name, to, missing, sorted(params.keys()),
+            event_name, redact_phone(to), missing, sorted(params.keys()),
         )
         return False
 

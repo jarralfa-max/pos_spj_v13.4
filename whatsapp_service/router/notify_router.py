@@ -20,6 +20,7 @@ from pydantic import BaseModel
 from whatsapp_service.middleware.service_auth import require_service_auth
 from whatsapp_service.webhook.dependencies import bind_sender
 
+from whatsapp_service.infrastructure.security.redaction import redact_phone
 logger = logging.getLogger("wa.notify")
 router = APIRouter(
     prefix="/api/notify",
@@ -62,7 +63,7 @@ async def _send(phone: str, text: str) -> bool:
         from whatsapp_service.messaging.sender import send_text
         return await send_text(phone, text)
     except Exception as e:
-        logger.error("send_text %s: %s", phone, e)
+        logger.error("send_text %s: %s", redact_phone(phone), e)
         return False
 
 

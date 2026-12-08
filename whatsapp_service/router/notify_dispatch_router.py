@@ -27,6 +27,7 @@ from pydantic import BaseModel
 from whatsapp_service.middleware.service_auth import require_service_auth
 from whatsapp_service.webhook.dependencies import bind_sender, get_runtime
 
+from whatsapp_service.infrastructure.security.redaction import redact_phone
 logger = logging.getLogger("wa.notify_v2")
 router = APIRouter(
     prefix="/api/notify/v2",
@@ -102,6 +103,6 @@ async def send_message(req: SendMessageRequest, request: Request):
     try:
         message = await service.send_custom(phone=req.phone, message=req.message)
     except Exception as exc:
-        logger.error("send_custom %s: %s", req.phone, exc)
+        logger.error("send_custom %s: %s", redact_phone(req.phone), exc)
         raise HTTPException(status_code=500, detail=str(exc))
     return {"ok": message.status.value == "SENT", "outbox_id": message.id, "status": message.status.value}

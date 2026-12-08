@@ -281,3 +281,33 @@ def get_mp_signature_max_age_seconds() -> int:
 
 def _read_erp_config(key: str, default: str = "") -> str:
     return _secret_store.get(key, default)
+
+
+# ── Retención de mensajes (SDLC-WA-011) ──────────────────────────────────────
+def _retention_days(var: str) -> int:
+    from whatsapp_service.domain.whatsapp.value_objects.message_retention_policy import (
+        DEFAULT_RETENTION_DAYS,
+    )
+
+    raw = os.getenv(var, "").strip()
+    if not raw:
+        return DEFAULT_RETENTION_DAYS
+    try:
+        days = int(raw)
+    except ValueError:
+        days = 0
+    if days <= 0:
+        logger.warning("%s inválido (%r); se usa %d.", var, raw, DEFAULT_RETENTION_DAYS)
+        return DEFAULT_RETENTION_DAYS
+    return days
+
+
+def get_message_retention_policy():
+    """Días de retención de mensajes y media, leídos en cada llamada
+    (`WA_MESSAGE_RETENTION_DAYS`, `WA_MEDIA_RETENTION_DAYS`; 7 por omisión)."""
+    from whatsapp_service.domain.whatsapp.value_objects.message_retention_policy import (
+        MessageRetentionPolicy,
+    )
+
+    return MessageRetentionPolicy(message_days=_retention_days("WA_MESSAGE_RETENTION_DAYS"),
+                                  media_days=_retention_days("WA_MEDIA_RETENTION_DAYS"))

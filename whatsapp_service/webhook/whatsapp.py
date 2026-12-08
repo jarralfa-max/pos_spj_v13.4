@@ -19,6 +19,7 @@ from whatsapp_service.infrastructure.webhooks.delivery_ledger import (
     META, REASON_INVALID_SIGNATURE, REASON_REPLAY, REASON_UNSIGNED, meta_event_id,
 )
 
+from whatsapp_service.infrastructure.security.redaction import redact_phone
 logger = logging.getLogger("wa.webhook")
 router = APIRouter()
 
@@ -151,7 +152,7 @@ async def _process_incoming(msg: IncomingMessage, runtime: ChannelRuntime) -> bo
     # Rate limiting: el limitador es del runtime de esta app (ajuste 2026-12-02).
     rate_limiter = runtime.rate_limiter
     if rate_limiter is not None and not rate_limiter.is_allowed(msg.from_number):
-        logger.warning("Rate limited: %s", msg.from_number)
+        logger.warning("Rate limited: %s", redact_phone(msg.from_number))
         return True
 
     # Registrar mensaje: el INSERT con message_id UNIQUE es el reclamo. Si otro
@@ -173,7 +174,7 @@ async def _process_incoming(msg: IncomingMessage, runtime: ChannelRuntime) -> bo
             await message_router.route(msg, numero_cfg)
     except Exception as e:
         logger.error("Error procesando mensaje de %s: %s; queda para reentrega",
-                     msg.from_number, e, exc_info=True)
+                     redact_phone(msg.from_number), e, exc_info=True)
         if store and hasattr(store, "forget_message"):
             store.forget_message(msg.message_id)
         return False

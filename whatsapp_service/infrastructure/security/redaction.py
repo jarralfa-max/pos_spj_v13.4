@@ -12,6 +12,8 @@ logging, no porque el valor en sí sea sensible como un token.
 """
 from __future__ import annotations
 
+import re
+
 
 def redact_phone(phone: str) -> str:
     """Conserva los últimos 4 dígitos, enmascara el resto (ej. `***4567`)."""
@@ -33,3 +35,22 @@ def redact_secret(value: str) -> str:
     if not value or len(value) <= 8:
         return "***"
     return value[:4] + "*" * (len(value) - 8) + value[-4:]
+
+
+# SDLC-WA-011: contenido sensible dentro del texto de un mensaje. Secuencias de
+# 8 o más dígitos (teléfonos, tarjetas, CLABE; admiten espacios, guiones y
+# puntos entre grupos) conservan sólo sus últimos 4; los correos se ocultan.
+_EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+_DIGIT_RUN_RE = re.compile(r"\+?\d(?:[\s.-]?\d){7,}")
+
+
+def _mask_digit_run(match: "re.Match[str]") -> str:
+    digits = "".join(ch for ch in match.group(0) if ch.isdigit())
+    return "***" + digits[-4:]
+
+
+def redact_sensitive_text(text: str) -> str:
+    """Enmascara teléfonos, tarjetas, cuentas y correos dentro de un texto libre."""
+    if not text:
+        return text or ""
+    return _DIGIT_RUN_RE.sub(_mask_digit_run, _EMAIL_RE.sub("***@***", text))

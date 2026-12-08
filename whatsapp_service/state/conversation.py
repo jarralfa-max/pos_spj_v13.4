@@ -13,6 +13,7 @@ from typing import Optional
 from whatsapp_service.models.context import ConversationContext, FlowState, PedidoItem
 from whatsapp_service.config.settings import CONTEXT_DB_PATH, CONVERSATION_TIMEOUT_MINUTES
 from backend.shared.ids import new_uuid
+from whatsapp_service.infrastructure.security.redaction import redact_sensitive_text
 
 logger = logging.getLogger("wa.state")
 
@@ -124,7 +125,10 @@ class ConversationStore:
             self.db.execute(
                 "INSERT INTO message_log (id, message_id, phone, direction, content) "
                 "VALUES (?, ?, ?, ?, ?)",
-                (new_uuid(), message_id, phone, direction, content[:500]))
+                # SDLC-WA-011: el contenido se guarda con teléfonos, tarjetas y
+                # correos enmascarados; la purga lo borra al vencer la retención.
+                (new_uuid(), message_id, phone, direction,
+                 redact_sensitive_text((content or "")[:500])))
             self.db.commit()
             return True
         except sqlite3.IntegrityError:
