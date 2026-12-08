@@ -9,7 +9,10 @@ acuse inequívoco por cada uno (ACCEPTED, DUPLICATE, CONFLICT, REJECTED, RETRY).
   credenciales compartidas ni de administrador; el error no dice qué falló. Un
   equipo suspendido o dado de baja recibe 403 con `X-SPJ-Error-Code`.
 * Límites: cuerpo ≤ 8 MiB, ≤ 500 sobres, y un tope de solicitudes por estación
-  por minuto (429 con `Retry-After`).
+  por minuto (429 con `Retry-After`). El tope se cobra a la estación YA
+  autenticada, no a la cabecera `X-SPJ-Station-Id`, que cualquiera escribe; los
+  intentos con credencial inválida se topan por dirección de origen
+  (SDLC-SEC-005).
 * `X-Request-ID` se acepta o se genera, se devuelve y queda en el log.
 * El router no decide nada de negocio: delega en el flujo de `app.state`.
 """
@@ -36,7 +39,11 @@ MAX_ENVELOPES = 500
 
 class SyncWorkflow(Protocol):
     def handle(self, *, station_id: str | None, secret: str | None,
-               envelopes: list, signed=None) -> list[dict]: ...
+               envelopes: list, signed=None, admit=None) -> list[dict]: ...
+
+
+class StationRateLimitedError(Exception):
+    """La estación autenticada agotó su tope por minuto."""
 
 
 class StationRateLimiter:
@@ -50,13 +57,33 @@ class StationRateLimiter:
     def allow(self, key: str, now: float | None = None) -> bool:
         instante = time.monotonic() if now is None else now
         with self._lock:
-            golpes = self._hits[key]
-            while golpes and instante - golpes[0] > 60:
-                golpes.popleft()
+            golpes = self._recent(key, instante)
             if len(golpes) >= self._limit:
                 return False
             golpes.append(instante)
             return True
+
+    def exhausted(self, key: str, now: float | None = None) -> bool:
+        """¿Agotado, sin cobrar esta consulta?"""
+        instante = time.monotonic() if now is None else now
+        with self._lock:
+            return len(self._recent(key, instante)) >= self._limit
+
+    def record(self, key: str, now: float | None = None) -> None:
+        instante = time.monotonic() if now is None else now
+        with self._lock:
+            self._recent(key, instante).append(instante)
+
+    def _recent(self, key: str, instante: float) -> deque:
+        golpes = self._hits[key]
+        while golpes and instante - golpes[0] > 60:
+            golpes.popleft()
+        return golpes
+
+
+def _demasiadas() -> HTTPException:
+    return HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Demasiadas solicitudes",
+                         headers={"Retry-After": "60"})
 
 
 def _bearer(request: Request) -> str | None:
@@ -75,10 +102,15 @@ async def push_events(request: Request, response: Response) -> dict:
                             "Sincronización central no configurada")
     estacion = request.headers.get("x-spj-station-id")
     limitador: StationRateLimiter = request.app.state.sync_rate_limiter
-    clave = estacion or (request.client.host if request.client else "desconocido")
-    if not limitador.allow(clave):
-        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Demasiadas solicitudes",
-                            headers={"Retry-After": "60"})
+    fallidos: StationRateLimiter = request.app.state.sync_auth_failure_limiter
+    origen = request.client.host if request.client else "desconocido"
+    if fallidos.exhausted(origen):
+        raise _demasiadas()
+
+    def admitir(estacion_autenticada: str) -> None:
+        # SDLC-SEC-005: se cobra tras autenticar y antes de ingerir.
+        if not limitador.allow(estacion_autenticada):
+            raise StationRateLimitedError(estacion_autenticada)
     declarado = request.headers.get("content-length")
     if declarado and declarado.isdigit() and int(declarado) > MAX_BODY_BYTES:
         raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "Lote demasiado grande")
@@ -105,11 +137,15 @@ async def push_events(request: Request, response: Response) -> dict:
         firmado = (request.method, ruta, request.headers, cuerpo)
     try:
         if firmado is None:
-            acuses = flujo.handle(station_id=estacion, secret=_bearer(request), envelopes=sobres)
+            acuses = flujo.handle(station_id=estacion, secret=_bearer(request), envelopes=sobres,
+                                  admit=admitir)
         else:
             acuses = flujo.handle(station_id=estacion, secret=None, envelopes=sobres,
-                                  signed=firmado)
+                                  signed=firmado, admit=admitir)
+    except StationRateLimitedError:
+        raise _demasiadas() from None
     except StationAuthenticationError:
+        fallidos.record(origen)
         logger.warning("sync %s: credencial inválida (estación %s)", request_id, estacion)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Credencial de estación inválida",
                             headers={"WWW-Authenticate": "Bearer"}) from None

@@ -46,9 +46,11 @@ class CentralSyncWorkflow:
     def connection_factory(self) -> Callable:
         return self._connect
 
-    def handle(self, *, station_id, secret, envelopes, signed=None) -> list[dict]:
+    def handle(self, *, station_id, secret, envelopes, signed=None, admit=None) -> list[dict]:
         """`signed`: `(método, ruta, encabezados, cuerpo)` cuando la solicitud viene
-        firmada con la llave del equipo (Fase 4); si no, se usa el secreto."""
+        firmada con la llave del equipo (Fase 4); si no, se usa el secreto.
+        `admit(station_id)`: se llama con la estación YA autenticada y antes de
+        ingerir; si lanza, no se ingiere nada (tope por estación, SDLC-SEC-005)."""
         from backend.application.sync.central_ingestion import CentralIngestionService
 
         conexion = self._connect()
@@ -59,6 +61,8 @@ class CentralSyncWorkflow:
                 estacion = self._signed_station(repositorio, signed)
             else:
                 estacion = servicio.authenticate(station_id, secret)
+            if admit is not None:
+                admit(str(estacion["id"]))
             acuses = [acuse.to_dict() for acuse in servicio.ingest(estacion, envelopes).acks]
             self._project(conexion)
             return acuses
@@ -154,6 +158,7 @@ def create_central_app(workflow: CentralSyncWorkflow | None = None, *,
     app = FastAPI(title=API_TITLE, version=API_VERSION)
     app.state.sync_workflow = workflow
     app.state.sync_rate_limiter = StationRateLimiter(requests_per_minute)
+    app.state.sync_auth_failure_limiter = StationRateLimiter(requests_per_minute)
     app.state.device_workflow = device_workflow
     app.state.enroll_rate_limiter = StationRateLimiter(enrollments_per_minute)
     app.include_router(sync_router, prefix="/api")
