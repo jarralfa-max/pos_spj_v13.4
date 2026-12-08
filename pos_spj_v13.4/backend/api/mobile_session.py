@@ -32,22 +32,42 @@ class CredentialVerifier(Protocol):
                             device_id: str) -> MobileIdentity | None: ...
 
 
+class GrantRevalidator(Protocol):
+    """SDLC-ARQ-OFF-002: revocaciones durante la vida del token.
+
+    `grant_version()` es la MISMA versión de concesiones que vigila la sesión
+    de escritorio (`security_grant_versions`, PER-08). `revalidate()` vuelve a
+    resolver la identidad con las concesiones vigentes, o devuelve `None` si
+    la cuenta ya no puede tener sesión móvil (baja, permiso retirado)."""
+
+    def grant_version(self) -> int: ...
+
+    def revalidate(self, identity: MobileIdentity) -> MobileIdentity | None: ...
+
+
 class MobileSessionTokenService:
     def __init__(self, secret: bytes, verifier: CredentialVerifier,
-                 *, lifetime_seconds: int = 900) -> None:
+                 *, lifetime_seconds: int = 900,
+                 grants: GrantRevalidator | None = None) -> None:
         if len(secret) < 32:
             raise ValueError("Mobile session secret must contain at least 32 bytes")
         self._secret = secret
         self._verifier = verifier
         self._lifetime = lifetime_seconds
+        self._grants = grants
 
     def login(self, username: str, password: str, device_id: str) -> tuple[str, MobileIdentity]:
+        # La versión se lee ANTES de resolver la identidad: un cambio que llegue
+        # entre ambas lecturas deja el token con una versión vieja y se revalida.
+        grant_version = self._current_grant_version() if self._grants is not None else None
         identity = self._verifier.authenticate_mobile(username, password, device_id)
         if identity is None or not identity.user_id or not identity.branch_id or not identity.warehouse_id:
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Credenciales o contexto inválidos")
         now = int(time.time())
         payload = {**asdict(identity), "permissions": list(identity.permissions),
                    "iat": now, "exp": now + self._lifetime}
+        if grant_version is not None:
+            payload["gv"] = grant_version
         encoded = self._encode(json.dumps(payload, separators=(",", ":")).encode())
         signature = self._encode(hmac.new(self._secret, encoded.encode(), hashlib.sha256).digest())
         return f"{encoded}.{signature}", identity
@@ -62,12 +82,34 @@ class MobileSessionTokenService:
             payload = json.loads(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)))
             if int(payload["exp"]) <= int(time.time()):
                 raise ValueError("expired")
-            return MobileIdentity(
+            identity = MobileIdentity(
                 payload["user_id"], payload["display_name"], payload["branch_id"],
                 payload["branch_name"], payload["warehouse_id"], payload["warehouse_name"],
                 payload["device_id"], tuple(payload["permissions"]))
         except (ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sesión móvil inválida") from exc
+        if self._grants is None:
+            return identity
+        # SDLC-ARQ-OFF-002: la fotografía de permisos del token sólo vale mientras
+        # la versión de concesiones no cambie; si cambió, se resuelve de nuevo
+        # en cada petición (una cuenta revocada deja de operar al instante).
+        if payload.get("gv") == self._current_grant_version():
+            return identity
+        try:
+            current = self._grants.revalidate(identity)
+        except Exception as exc:  # noqa: BLE001 - sin poder revalidar, no se opera
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE,
+                                "No se pudo verificar la sesión móvil") from exc
+        if current is None:
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sesión móvil revocada")
+        return current
+
+    def _current_grant_version(self) -> int:
+        try:
+            return int(self._grants.grant_version())
+        except Exception as exc:  # noqa: BLE001 - falla cerrado: sin versión no hay sesión
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE,
+                                "No se pudo verificar la sesión móvil") from exc
 
     @staticmethod
     def _encode(value: bytes) -> str:
