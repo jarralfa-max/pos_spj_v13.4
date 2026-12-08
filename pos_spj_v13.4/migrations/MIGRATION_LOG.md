@@ -6200,3 +6200,15 @@ Se agrega `backend/domain/payments` con `PaymentIntent`, catálogos de canal/mé
 - Probada en `tests/integration/migrations/test_526_sales_outbox_attempts.py` (motor completo sobre
   base nueva; forma anterior de la tabla con un evento pendiente). No sobre copia de la base real.
 - Reversa: quitar las dos columnas; `UPDATE sales_outbox SET status='PENDING' WHERE status='DEAD_LETTER'`.
+
+### 527 — CHECK de `sales.status` por trigger (2026-12-07, SDLC-ARQ-IDEM-005)
+
+- Dos triggers (`trg_sales_status_check_insert`, `trg_sales_status_check_update`) vía
+  `create_sales_schema` rechazan un estado que no esté en `SaleStatus` (una tabla existente no admite
+  agregar CHECK sin reconstruirla). No modifica filas; las ya inválidas sólo se cuentan en el log.
+- Vocabulario común `backend/shared/operation_state.py` (DRAFT/PENDING/CONFIRMED/REJECTED/COMPENSATED)
+  con mapa por contrato (venta, pago de Caja, outbox, replicación); los eventos terminales de venta
+  llevan `operation_state` en su payload (lo leen Finanzas y la replicación).
+- Probada en `tests/integration/migrations/test_527_sales_status_check.py` (motor completo sobre base
+  nueva; esquema sin triggers con una venta guardada). No sobre copia de la base real.
+- Reversa: quitar los dos triggers.

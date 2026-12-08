@@ -15,6 +15,10 @@ Rules (REGLA CERO / §8 / §9):
   truth for valid transitions, matching this repo's own established
   convention (confirmed: inventory_schema.py has zero enum CHECK
   constraints either, despite also being a "born-clean" schema).
+  EXCEPCIÓN (SDLC-ARQ-IDEM-005, migración 527): ``sales.status`` sí se
+  restringe a los valores de ``SaleStatus`` con triggers (el CHECK de una
+  tabla existente no se puede agregar sin reconstruirla). Las transiciones
+  siguen siendo del dominio; la base sólo rechaza un estado que no existe.
 
 Canonical English names (``sales``, ``sale_lines``) do NOT collide with the
 legacy operational tables this bounded context does not touch or replace
@@ -320,6 +324,32 @@ _TRIGGERS: tuple[str, ...] = (
 )
 
 
+def _sale_status_triggers() -> tuple[str, ...]:
+    """CHECK de `sales.status` (SDLC-ARQ-IDEM-005): sólo valores de `SaleStatus`."""
+    from backend.domain.sales.enums import SaleStatus
+
+    validos = ",".join(f"'{s.value}'" for s in SaleStatus)
+    mensaje = "estado de venta inexistente (ver SaleStatus)"
+    return (
+        "CREATE TRIGGER IF NOT EXISTS trg_sales_status_check_insert"
+        f" BEFORE INSERT ON sales WHEN NEW.status NOT IN ({validos}) BEGIN"
+        f" SELECT RAISE(ABORT, '{mensaje}'); END",
+        "CREATE TRIGGER IF NOT EXISTS trg_sales_status_check_update"
+        f" BEFORE UPDATE OF status ON sales WHEN NEW.status NOT IN ({validos}) BEGIN"
+        f" SELECT RAISE(ABORT, '{mensaje}'); END",
+    )
+
+
+def invalid_sale_status_count(conn) -> int:
+    """Ventas ya guardadas con un estado que no existe (el trigger no las toca)."""
+    from backend.domain.sales.enums import SaleStatus
+
+    validos = tuple(s.value for s in SaleStatus)
+    marcas = ",".join("?" * len(validos))
+    return int(conn.execute(
+        f"SELECT COUNT(*) FROM sales WHERE status NOT IN ({marcas})", validos).fetchone()[0])
+
+
 def create_sales_schema(conn) -> None:
     """Create the canonical Sales/POS schema (idempotent). DDL lives only here."""
     for statement in _DDL:
@@ -327,7 +357,7 @@ def create_sales_schema(conn) -> None:
     _upgrade_columns(conn)
     for index in _INDEXES:
         conn.execute(index)
-    for trigger in _TRIGGERS:
+    for trigger in _TRIGGERS + _sale_status_triggers():
         conn.execute(trigger)
 
 
