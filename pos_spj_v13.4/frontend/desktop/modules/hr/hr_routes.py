@@ -162,14 +162,3 @@ def _dispatch_hr_outbox(connection) -> dict:
     from backend.application.use_cases.hr.finance_wiring import dispatch_hr_outbox
     from backend.shared.events.application_bus import get_bus
     return dispatch_hr_outbox(connection, get_bus())
-
-
-def create_hr_view(container, parent=None):
-    """Factory used by navigation. Extracts only what the module needs."""
-    from frontend.desktop.modules.hr.hr_view import HRView
-
-    connection = getattr(container, "db", None) or getattr(container, "db_conn", None)
-    session_context = getattr(container, "session_context", None)
-    presenter = build_hr_presenter(connection, session_context)
-    return HRView(presenter, parent)
-

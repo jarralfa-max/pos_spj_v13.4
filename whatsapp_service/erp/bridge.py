@@ -457,19 +457,6 @@ class ERPBridge(CustomerGateway, OrderGateway, QuoteGateway,
             return None
         return self._api_get("/api/v1/clientes/promociones/estado", telefono=telefono)
 
-    def close(self) -> None:
-        """Cierra la conexión SQLite y el cliente HTTP si se abrieron."""
-        if self._conn is not None:
-            try:
-                self._conn.close()
-            finally:
-                self._conn = None
-        if self._http is not None:
-            try:
-                self._http.close()
-            finally:
-                self._http = None
-
     def get_crm_summary(self, cliente_id: str) -> Optional[Dict]:
         """CRM-21: loyalty tier/points + order-history summary from the
         Customer Master's read-side integration layer
@@ -795,27 +782,6 @@ class ERPBridge(CustomerGateway, OrderGateway, QuoteGateway,
                            metodo: str = "mercadopago") -> int:
         return self.payment_gateway.register_advance(venta_id, monto, metodo)
 
-    def _registrar_anticipo_impl(self, venta_id: str, monto: Decimal,
-                                 metodo: str = "mercadopago") -> int:
-        if self._use_api:
-            try:
-                data = self._api_post("/api/v1/anticipos", {
-                    "venta_id": venta_id, "monto": monto, "metodo": metodo,
-                })
-                return data["anticipo_id"]
-            except Exception as exc:
-                self._handle_api_write_failure("registrar_anticipo", exc)
-
-        self._assert_sqlite_write_allowed("registrar_anticipo")
-        # Fallback SQLite — usado cuando ERP_API_URL no está configurado.
-        # Endpoint REST disponible: POST /api/v1/anticipos
-        cursor = self.db.execute("""
-            INSERT INTO anticipos (venta_id, monto, metodo, estado, fecha)
-            VALUES (?, ?, ?, 'pendiente', datetime('now'))
-        """, (venta_id, monto, metodo))
-        self.db.commit()
-        return cursor.lastrowid
-
     # ── Staff / RRHH ──────────────────────────────────────────────────────────
 
     def get_staff_phones(self, sucursal_id: str,
@@ -942,40 +908,6 @@ class ERPBridge(CustomerGateway, OrderGateway, QuoteGateway,
                                  metodo: str = "mercadopago") -> bool:
         return self.payment_gateway.confirm_payment(venta_id, monto, referencia, metodo)
 
-    def _confirmar_pago_anticipo_impl(self, venta_id: str, monto: Decimal,
-                                      referencia: str = "",
-                                      metodo: str = "mercadopago") -> bool:
-        if self._use_api:
-            try:
-                # Obtener anticipo_id del venta_id
-                row = self.db.execute(
-                    "SELECT id FROM anticipos WHERE venta_id=? AND estado='pendiente' LIMIT 1",
-                    (venta_id,)
-                ).fetchone()
-                if row:
-                    self._api_post(f"/api/v1/anticipos/{row[0]}/confirmar", {
-                        "monto": monto, "referencia": referencia, "metodo": metodo,
-                    })
-                    return True
-            except Exception as exc:
-                self._handle_api_write_failure("confirmar_pago_anticipo", exc)
-
-        self._assert_sqlite_write_allowed("confirmar_pago_anticipo")
-        try:
-            self.db.execute("""
-                UPDATE anticipos SET estado='pagado', fecha_pago=datetime('now'),
-                    referencia=? WHERE venta_id=? AND estado='pendiente'
-            """, (referencia, venta_id))
-            self.db.execute(
-                "UPDATE ventas SET estado='confirmada', anticipo_pagado=? WHERE id=?",
-                (monto, venta_id)
-            )
-            self.db.commit()
-            return True
-        except Exception as e:
-            logger.warning("confirmar_pago_anticipo: %s", e)
-            return False
-
     # ── Verificar stock y generar OC ──────────────────────────────────────────
 
     def verificar_stock_items(self, items: List[Dict],
@@ -1064,34 +996,6 @@ class ERPBridge(CustomerGateway, OrderGateway, QuoteGateway,
                             fecha_entrega: str = "",
                             telefono_cliente: str = "") -> bool:
         return self.delivery_gateway.schedule(venta_id, direccion, fecha_entrega, telefono_cliente)
-
-    def _programar_delivery_impl(self, venta_id: str, direccion: str,
-                                 fecha_entrega: str = "",
-                                 telefono_cliente: str = "") -> bool:
-        if self._use_api:
-            try:
-                self._api_patch(
-                    f"/api/v1/pedidos/{venta_id}/estado",
-                    estado="confirmado",
-                    notas=f"delivery:{direccion}",
-                )
-                # Fallthrough to also update delivery fields via DB
-            except Exception as exc:
-                self._handle_api_write_failure("programar_delivery", exc)
-
-        self._assert_sqlite_write_allowed("programar_delivery")
-        try:
-            self.db.execute("""
-                UPDATE ventas SET tipo_entrega='domicilio',
-                    direccion_entrega=?,
-                    fecha_entrega_programada=COALESCE(NULLIF(?,''),(datetime('now','+1 day')))
-                WHERE id=?
-            """, (direccion, fecha_entrega, venta_id))
-            self.db.commit()
-            return True
-        except Exception as e:
-            logger.warning("programar_delivery: %s", e)
-            return False
 
     # ── Compras / OC staff phones ─────────────────────────────────────────────
 
