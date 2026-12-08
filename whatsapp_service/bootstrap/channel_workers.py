@@ -48,7 +48,7 @@ class ChannelWorkers:
         # SDLC-WA-011: purga programada de mensajes vencidos.
         self._retention = retention
         self._retention_interval = retention_interval_seconds
-        self._last_retention: Optional[float] = None
+        self._last_retention: Optional[int] = None  # time.monotonic_ns()
 
     @property
     def running(self) -> bool:
@@ -86,8 +86,9 @@ class ChannelWorkers:
     def _run_retention_if_due(self) -> None:
         if self._retention is None:
             return
-        now = time.monotonic()
-        if self._last_retention is not None and now - self._last_retention < self._retention_interval:
+        now = time.monotonic_ns()
+        interval_ns = int(self._retention_interval) * 1_000_000_000
+        if self._last_retention is not None and now - self._last_retention < interval_ns:
             return
         self._last_retention = now
         try:
