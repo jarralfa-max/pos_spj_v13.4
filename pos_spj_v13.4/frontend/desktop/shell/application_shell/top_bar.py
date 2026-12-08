@@ -38,6 +38,7 @@ class TopBar(QWidget):
     logout_requested = pyqtSignal()
     exit_requested = pyqtSignal()
     lock_requested = pyqtSignal()
+    switch_branch_requested = pyqtSignal()
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -62,6 +63,13 @@ class TopBar(QWidget):
         self._connection_state = "connected"
 
         self.file_menu = QMenu("Archivo", self)
+        # SDLC-UI-016: «Cambiar sucursal» en Archivo y en el menú de usuario. Se
+        # habilita sólo si el usuario alcanza otra sucursal (lo decide backend).
+        self.switch_branch_action = QAction("Cambiar sucursal", self)
+        IconProvider.bind(self.switch_branch_action, Icons.BRANCH)
+        self.switch_branch_action.setEnabled(False)
+        self.switch_branch_action.triggered.connect(self.switch_branch_requested.emit)
+        self.file_menu.addAction(self.switch_branch_action)
         # SDLC-ARQ-SESS-002: «Bloquear sesión» en Archivo y en el menú de usuario.
         self.lock_action = QAction("Bloquear sesión", self)
         IconProvider.bind(self.lock_action, Icons.LOCK)
@@ -85,6 +93,7 @@ class TopBar(QWidget):
         IconProvider.bind(self.profile_action, Icons.USER)
         self.profile_action.triggered.connect(self.profile_requested.emit)
         self.user_menu.addAction(self.profile_action)
+        self.user_menu.addAction(self.switch_branch_action)
         self.user_menu.addSeparator()
         self.user_menu.addAction(self.lock_action)
         # Both entry points share the same action and confirmation flow.

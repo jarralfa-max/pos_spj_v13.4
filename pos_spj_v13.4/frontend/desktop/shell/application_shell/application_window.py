@@ -86,6 +86,8 @@ class ApplicationWindow(StandardWindow):
         self.session_follower = None
         # SDLC-ARQ-SESS-002: bloqueo de pantalla y vencimiento de la sesión.
         self.session_lock = None
+        # SDLC-UI-016: «Cambiar sucursal» de la sesión (`SessionBranchSwitcher`).
+        self.branch_switcher = None
 
         self.top_bar = TopBar(self)
         self.content_host = ContentHost(self)
@@ -99,6 +101,7 @@ class ApplicationWindow(StandardWindow):
         self.top_bar.settings_requested.connect(self._open_settings)
         self.top_bar.profile_requested.connect(self._open_profile)
         self.top_bar.lock_requested.connect(self._lock_session)
+        self.top_bar.switch_branch_requested.connect(self._switch_branch)
         self.notification_drawer.unread_count_changed.connect(self.top_bar.set_unread_notification_count)
         if self.sidebar is not None:
             self.sidebar.item_activated.connect(self._navigate_from_sidebar)
@@ -203,6 +206,21 @@ class ApplicationWindow(StandardWindow):
         self.top_bar.lock_action.setEnabled(controller is not None)
         if controller is not None:
             controller.attach(self)
+
+    def set_branch_switcher(self, switcher) -> None:
+        self.branch_switcher = switcher
+        if switcher is not None:
+            switcher.attach(self)
+        self.refresh_branch_switch_action()
+
+    def refresh_branch_switch_action(self) -> None:
+        switcher = self.branch_switcher
+        self.top_bar.switch_branch_action.setEnabled(
+            switcher is not None and switcher.has_options())
+
+    def _switch_branch(self) -> None:
+        if self.branch_switcher is not None:
+            self.branch_switcher.open_dialog()
 
     def _lock_session(self) -> None:
         if self.session_lock is not None:

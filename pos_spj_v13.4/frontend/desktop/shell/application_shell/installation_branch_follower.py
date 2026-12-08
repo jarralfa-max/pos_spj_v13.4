@@ -39,12 +39,18 @@ class InstallationBranchFollower:
             logger.warning("La sesión no puede seguir al ancla %s: %s", branch_id, exc)
             return False, f"{exc}\n\nHay que cerrar la sesión para continuar."
 
+        logger.info("La sesión pasó a %s al re-anclar la estación.", context.branch_name)
+        return self.apply(context, f"La sesión ya opera en «{context.branch_name}».")
+
+    def apply(self, context, message: str) -> tuple[bool, str]:
+        """Aplica un contexto nuevo de la MISMA sesión ya autorizado en backend:
+        sesión compartida, router, barras y menú (SDLC-SET-001; también lo usa
+        «Cambiar sucursal», SDLC-UI-016). `False`: hay que cerrar la sesión."""
+        window = self._window
         self._session.rebind(context)
         window.update_context(context)
         items = self._resolve_sidebar_items(context)
         window.sidebar.set_items(items)
-        logger.info("La sesión pasó a %s al re-anclar la estación.", context.branch_name)
-        message = f"La sesión ya opera en «{context.branch_name}»."
         if window.router.current_route_still_allowed():
             return True, message
         return self._leave_denied_route(items, message)

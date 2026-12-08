@@ -474,6 +474,14 @@ def build_application_window(
                                service_supervisor=supervisor)
     inbox_feed.attach(window.notification_drawer, navigate=window.navigate)
     branch_follower.attach(window)
+    # SDLC-UI-016: «Cambiar sucursal» — contraseña y alcance se verifican en backend.
+    from frontend.desktop.shell.application_shell.session_branch_switcher import (
+        SessionBranchSwitcher,
+    )
+    window.set_branch_switcher(SessionBranchSwitcher(
+        use_case=ApplicationContextBuilder(connection).switch_session_branch_use_case(
+            user_id=context.user_id),
+        branch_follower=branch_follower))
     grant_follower.attach(window)
     window.session_follower = grant_follower
     window.set_session_lock(lock_controller)

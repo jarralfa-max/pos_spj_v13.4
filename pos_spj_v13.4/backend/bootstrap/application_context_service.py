@@ -120,6 +120,27 @@ class ApplicationContextService:
         })
         return self._rebuild_at(context, branch_id)
 
+    def switch_session_branch(
+        self, context: ApplicationContext, *, branch_id: str,
+    ) -> ApplicationContext:
+        """«Cambiar sucursal» del shell (SDLC-UI-016): la sesión opera otra sucursal
+        y el anclaje de la estación se conserva.
+
+        Decisión del responsable (2026-11-02): lo que autoriza el cambio es que el
+        usuario tenga acceso en la sucursal destino (y que vuelva a escribir su
+        contraseña, que verifica `SwitchSessionBranchUseCase`), no el permiso plano
+        `APPLICATION_CONTEXT_SWITCH`, que no está en el catálogo. Sin verificador de
+        alcance se niega (falla cerrado): no se puede saber si el usuario tiene
+        acceso allí. Un turno de caja abierto no lo impide.
+        """
+        if self._covers is None:
+            raise ContextSwitchNotAllowedError(
+                "No se puede verificar su acceso a otras sucursales en esta base.")
+        self._audit(APPLICATION_CONTEXT_CHANGING, {
+            "user_id": context.user_id, "from_branch_id": context.branch_id, "to_branch_id": branch_id,
+        })
+        return self._rebuild_at(context, branch_id)
+
     def _rebuild_at(self, context: ApplicationContext, new_branch_id: str) -> ApplicationContext:
         branch = self._resolve_branch(new_branch_id)
         if branch is None:
