@@ -83,8 +83,13 @@ def wire_sales(bus, connection) -> dict:
             subscribe(evento, _a_finanzas)
         suscritos.append(f"out:{evento}->finance")
     # SDLC-SALES-004: al cerrar la caja expiran las suspendidas de ese cajero.
+    # Nunca propaga: el cierre de caja (Finanzas, asistencia) no se detiene por
+    # Ventas; lo que quede suspendido lo recoge el barrido de 8 h.
     def _al_cerrar_caja(envelope: dict) -> None:
-        on_cash_shift_closed(connection, envelope)
+        try:
+            on_cash_shift_closed(connection, envelope)
+        except Exception:  # noqa: BLE001
+            logger.exception("No se pudieron expirar las suspendidas al cerrar la caja")
     try:
         subscribe(CASH_SHIFT_CLOSED, _al_cerrar_caja, priority=80,
                   label="sales_expire_suspended_on_shift_close")
