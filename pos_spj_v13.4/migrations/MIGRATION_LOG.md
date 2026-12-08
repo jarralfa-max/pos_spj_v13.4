@@ -6177,3 +6177,15 @@ Se agrega `backend/domain/payments` con `PaymentIntent`, catálogos de canal/mé
 - Probada sobre bases temporales en memoria (cadena completa m000 + motor, y re-ejecución idempotente);
   no se probó sobre una copia de la base real (fuera del worktree del lote).
 - Reversa: borrar las cinco tablas, las filas `ACTIVOS:*` de `document_number_sequences` y la versión 450.
+
+### 495 — auditoría, outbox e idempotencia de Activos (2026-12-08, SDLC-ASSET-011)
+
+- `create_assets_operations_schema` en `backend/infrastructure/db/schema/assets_schema.py` (sólo la llama
+  la 495): `asset_audit_log` (campos de §86: usuario, autorizador, operación, activo, entidad, acción,
+  antes/después, motivo, sucursal, ubicación, estación, correlación, cuándo), `asset_outbox` (PENDING →
+  DISPATCHED / FAILED → DEAD_LETTER tras 10 intentos, con último error), `asset_processed_operations`
+  (PK `operation_id`: una operación se aplica una vez, §88) y `asset_processed_events`.
+- UUIDv7 TEXT con CHECK en `id`/`event_id`; sin REAL. Sólo agrega; idempotente (`IF NOT EXISTS`).
+- Probada sobre bases temporales en memoria (cadena completa m000 + motor) en
+  `tests/integration/test_assets_registry_use_cases.py`; no sobre una copia de la base real.
+- Reversa: borrar las cuatro tablas y la versión 495 de `schema_migrations`.

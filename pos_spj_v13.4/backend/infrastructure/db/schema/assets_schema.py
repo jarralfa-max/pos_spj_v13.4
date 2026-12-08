@@ -203,3 +203,87 @@ def seed_asset_categories(conn, *, now: str) -> int:
             (new_uuid(), code, name, AssetCategoryStatus.ACTIVE.value, "", now, now))
         added += cursor.rowcount
     return added
+
+
+# ── SDLC-ASSET-011 (migración 495): auditoría, outbox e idempotencia ──────────
+ASSET_OPERATION_TABLES: tuple[str, ...] = (
+    "asset_audit_log",
+    "asset_outbox",
+    "asset_processed_operations",
+    "asset_processed_events",
+)
+
+_OPERATIONS_DDL = (
+    # §86: quién, quién autorizó, operación, activo, entidad, acción, antes/después,
+    # motivo, sucursal, ubicación, estación, cuándo y correlación.
+    f"""
+    CREATE TABLE IF NOT EXISTS asset_audit_log (
+        id                     TEXT NOT NULL PRIMARY KEY CHECK({_uuid('id')}),
+        asset_id               TEXT,
+        entity_type            TEXT NOT NULL CHECK(trim(entity_type)<>''),
+        entity_id              TEXT NOT NULL CHECK(trim(entity_id)<>''),
+        action                 TEXT NOT NULL CHECK(trim(action)<>''),
+        user_id                TEXT NOT NULL CHECK(trim(user_id)<>''),
+        authorized_by_user_id  TEXT,
+        operation_id           TEXT NOT NULL CHECK(trim(operation_id)<>''),
+        before_json            TEXT,
+        after_json             TEXT,
+        reason                 TEXT NOT NULL DEFAULT '',
+        branch_id              TEXT,
+        location_id            TEXT,
+        workstation_id         TEXT,
+        correlation_id         TEXT NOT NULL CHECK(trim(correlation_id)<>''),
+        occurred_at            TEXT NOT NULL
+    )
+    """,
+    # Con reintentos y DEAD_LETTER (no repetir el outbox sin salida de SDLC-SALES-003).
+    f"""
+    CREATE TABLE IF NOT EXISTS asset_outbox (
+        id              TEXT NOT NULL PRIMARY KEY CHECK({_uuid('id')}),
+        event_id        TEXT NOT NULL UNIQUE CHECK({_uuid('event_id')}),
+        event_name      TEXT NOT NULL CHECK(trim(event_name)<>''),
+        entity_id       TEXT NOT NULL CHECK(trim(entity_id)<>''),
+        operation_id    TEXT NOT NULL CHECK(trim(operation_id)<>''),
+        payload_json    TEXT NOT NULL CHECK(trim(payload_json)<>''),
+        status          TEXT NOT NULL DEFAULT 'PENDING'
+                             CHECK(status IN ('PENDING','DISPATCHED','FAILED','DEAD_LETTER')),
+        attempt_count   INTEGER NOT NULL DEFAULT 0 CHECK(attempt_count >= 0),
+        last_error      TEXT,
+        created_at      TEXT NOT NULL,
+        dispatched_at   TEXT
+    )
+    """,
+    # §88: una operación se aplica una sola vez, sea cual sea la entidad.
+    """
+    CREATE TABLE IF NOT EXISTS asset_processed_operations (
+        operation_id    TEXT NOT NULL PRIMARY KEY CHECK(trim(operation_id)<>''),
+        operation_type  TEXT NOT NULL CHECK(trim(operation_type)<>''),
+        entity_id       TEXT NOT NULL CHECK(trim(entity_id)<>''),
+        user_id         TEXT NOT NULL CHECK(trim(user_id)<>''),
+        processed_at    TEXT NOT NULL
+    )
+    """,
+    # Eventos de otros contextos ya consumidos por Activos (ProcessedEventRepositoryPort).
+    """
+    CREATE TABLE IF NOT EXISTS asset_processed_events (
+        event_id        TEXT NOT NULL PRIMARY KEY CHECK(trim(event_id)<>''),
+        event_name      TEXT NOT NULL CHECK(trim(event_name)<>''),
+        operation_id    TEXT NOT NULL CHECK(trim(operation_id)<>''),
+        processed_at    TEXT NOT NULL
+    )
+    """,
+)
+
+_OPERATIONS_INDEXES = (
+    "CREATE INDEX IF NOT EXISTS ix_asset_audit_entity ON asset_audit_log(entity_type, entity_id)",
+    "CREATE INDEX IF NOT EXISTS ix_asset_audit_asset ON asset_audit_log(asset_id, occurred_at)",
+    "CREATE INDEX IF NOT EXISTS ix_asset_outbox_dispatch ON asset_outbox(status, created_at)",
+)
+
+
+def create_assets_operations_schema(conn) -> None:
+    """Idempotente. La llama la migración 495 (SDLC-ASSET-011)."""
+    for statement in _OPERATIONS_DDL:
+        conn.execute(statement)
+    for index in _OPERATIONS_INDEXES:
+        conn.execute(index)

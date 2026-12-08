@@ -4,7 +4,10 @@ Every use case re-validates its permission via an injected RBAC checker; the
 UI never carries authorization logic. Hot authorization (an exception approved
 in place by a second user) always requires a distinct authorizer (§84
 segregation of duties: whoever requests a disposal/transfer/capitalization
-cannot approve their own request) and is always audited.
+cannot approve their own request). The policy itself does not write: every
+use case that calls it records the operation — with ``authorized_by`` — in
+``asset_audit_log`` inside the same transaction (SDLC-ASSET-011,
+``use_cases/base.py``).
 """
 
 from __future__ import annotations

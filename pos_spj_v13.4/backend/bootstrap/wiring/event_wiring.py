@@ -168,6 +168,12 @@ def wire_cross_context_events(connection) -> dict:
         orders_delivery_tick(connection, bus)
     except Exception as exc:
         summary.record_failure("orders_delivery_outbox", exc)
+    # Activos (SDLC-ASSET-011): eventos que quedaron sin entregar tras el commit.
+    try:
+        from backend.application.assets.outbox_dispatcher import drain_asset_outbox
+        drain_asset_outbox(connection, bus)
+    except Exception as exc:
+        summary.record_failure("assets_outbox", exc)
     # Finanzas (FIN-ERP): merma valuada pendiente, vencimientos y finance_outbox.
     try:
         from backend.application.finance.wiring import finance_periodic_tick

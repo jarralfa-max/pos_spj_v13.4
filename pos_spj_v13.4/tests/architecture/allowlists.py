@@ -81,7 +81,7 @@ SCHEMA_CHANGES_OUTSIDE_MIGRATIONS_ALLOWLIST = {
     'pos_spj_v13.4/backend/infrastructure/db/schema/quality_schema.py': 2,
     # SDLC-ASSET-010 (lote 22): registro base del EAM de Activos (5 tablas),
     # ejecutado sólo por la migración 450.
-    'pos_spj_v13.4/backend/infrastructure/db/schema/assets_schema.py': 5,
+    'pos_spj_v13.4/backend/infrastructure/db/schema/assets_schema.py': 9,  # +4 SDLC-ASSET-011 (495)
     'pos_spj_v13.4/backend/infrastructure/db/schema/quotes_schema.py': 4,
     # +2 (SDLC-ARQ-IDEM-002/003, lote 12): sales_processed_operations y la nota de
     # columnas tardías; ejecutados sólo por las migraciones 356/400/401. Integración ronda 2.

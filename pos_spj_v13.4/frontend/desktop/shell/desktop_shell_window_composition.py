@@ -288,6 +288,12 @@ def _build_background_services(*, context: ApplicationContext, connection,
     supervisor.bind("orders_delivery.customer_notices", PeriodicTaskService(
         _orders_delivery_notices_tick(connection), interval_ms=PRODUCTS_WHATSAPP_OUTBOX_INTERVAL_MS,
         name="avisos de Pedidos por WhatsApp"))
+    # SDLC-ASSET-011: eventos de Activos pendientes tras el commit.
+    registry.register(BackgroundServiceDescriptor(
+        "assets.outbox", "Entrega de eventos de Activos", module_id="assets"))
+    supervisor.bind("assets.outbox", PeriodicTaskService(
+        _assets_outbox_tick(connection), interval_ms=CASH_OUTBOX_INTERVAL_MS,
+        name="cola de eventos de Activos"))
     registry.register(BackgroundServiceDescriptor(
         "finance.cycle", "Merma, vencimientos y eventos de Finanzas", module_id="finance"))
     supervisor.bind("finance.cycle", PeriodicTaskService(
@@ -369,6 +375,15 @@ def _loyalty_sales_tick(connection):
         from backend.bootstrap.wiring.event_wiring import loyalty_sales_tick
         from backend.shared.events.application_bus import get_bus
         return loyalty_sales_tick(connection, get_bus())
+    return tick
+
+
+def _assets_outbox_tick(connection):
+    """Reintenta la cola de eventos de Activos (SDLC-ASSET-011)."""
+    def tick():
+        from backend.application.assets.outbox_dispatcher import drain_asset_outbox
+        from backend.shared.events.application_bus import get_bus
+        return drain_asset_outbox(connection, get_bus())
     return tick
 
 

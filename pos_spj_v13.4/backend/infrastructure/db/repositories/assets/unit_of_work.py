@@ -18,6 +18,12 @@ from backend.infrastructure.db.repositories.assets.catalog_repositories import (
     SqliteAssetCategoryRepository,
     SqliteAssetLocationRepository,
 )
+from backend.infrastructure.db.repositories.assets.operations_repositories import (
+    SqliteAssetAuditLog,
+    SqliteAssetOutboxRepository,
+    SqliteAssetProcessedEvents,
+    SqliteAssetProcessedOperations,
+)
 from backend.infrastructure.db.repositories.assets.tag_repository import SqliteAssetTagRepository
 from backend.infrastructure.db.transaction import TransactionalUnitOfWork
 
@@ -31,4 +37,9 @@ class AssetsUnitOfWork(TransactionalUnitOfWork):
         self.tags = SqliteAssetTagRepository(connection)
         self.number_settings = SqliteAssetNumberSettingsRepository(connection)
         self.asset_numbers = AssetNumberGenerator(connection, self.number_settings)
+        # SDLC-ASSET-011: auditoría, outbox e idempotencia en la misma transacción.
+        self.audit = SqliteAssetAuditLog(connection)
+        self.outbox = SqliteAssetOutboxRepository(connection)
+        self.operations = SqliteAssetProcessedOperations(connection)
+        self.processed_events = SqliteAssetProcessedEvents(connection)
         self._completed = False
