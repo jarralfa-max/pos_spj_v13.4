@@ -125,6 +125,11 @@ class ReconcileProcessorPayoutUseCase:
             if all(c.status is ProcessorSettlementStatus.RECONCILED
                    and c.payout_operation_id == payout_operation_id for c in captures):
                 return {"reconciled": [c.id for c in captures], "replayed": True}
+            # Un depósito se concilia UNA vez: otro juego de cobros con el
+            # mismo neto no puede colgarse de él (se contaría dos veces).
+            if uow.settlements.ids_reconciled_to_payout(payout_operation_id):
+                raise PaymentDomainError(
+                    "Ese depósito ya está conciliado con otros cobros")
             pending = [c for c in captures if c.status is not ProcessorSettlementStatus.SETTLED]
             if pending:
                 raise PaymentDomainError(

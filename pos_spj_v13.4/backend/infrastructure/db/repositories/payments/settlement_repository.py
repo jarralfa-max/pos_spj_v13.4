@@ -115,6 +115,12 @@ class ProcessorSettlementRepository:
             tuple(capture_ids)).fetchall()
         return [self._hydrate(r) for r in rows]
 
+    def ids_reconciled_to_payout(self, payout_operation_id: str) -> set[str]:
+        rows = self._conn.execute(
+            "SELECT id FROM processor_captures WHERE payout_operation_id=?",
+            (payout_operation_id,)).fetchall()
+        return {str(r[0]) for r in rows}
+
     def save(self, capture: ProcessorCapture) -> None:
         cols = [c for c in _COLUMNS if c not in ("id", "version")]
         values = [v for c, v in zip(_COLUMNS, self._params(capture))

@@ -229,3 +229,29 @@ def test_reembolso_tardio_de_un_cobro_conciliado_va_a_revision(conn):
     conn.commit()
     _importar(conn, _csv("MP-LATE,,REFUND,-40.00,0,-40.00,MXN,2026-12-02,2026-12-03,,"))
     assert _estado(conn, pago)["status"] == "MANUAL_REVIEW_REQUIRED"
+
+
+def test_un_deposito_no_se_concilia_dos_veces_con_otros_cobros(conn):
+    """Revisión del lote: dos cobros con el mismo neto no pueden colgarse del
+    MISMO depósito en dos conciliaciones distintas (el dinero se contaría dos
+    veces)."""
+    a = _venta(conn, monto="500.00", referencia="MP-A")
+    b = _venta(conn, monto="500.00", referencia="MP-B")
+    _importar(conn, _csv(
+        "MP-A,,SETTLEMENT,500.00,20.00,480.00,MXN,2026-11-20,2026-12-01,,",
+        "MP-B,,SETTLEMENT,500.00,20.00,480.00,MXN,2026-11-20,2026-12-01,,"))
+    ids = {p: conn.execute("SELECT id FROM processor_captures WHERE sale_payment_id=?",
+                           (p,)).fetchone()[0] for p in (a, b)}
+    banco = conn.execute("SELECT id FROM treasury_accounts WHERE account_type='BANK'"
+                         ).fetchone()[0]
+    op = new_uuid()
+    SettleProcessorPayoutUseCase().execute(
+        conn, bank_treasury_account_id=banco, gross_amount="500", known_fee="17.24",
+        known_fee_vat="2.76", settlement_date=date(2026, 12, 1), operation_id=op,
+        created_by="tesorero")
+    ReconcileProcessorPayoutUseCase().execute(
+        conn, capture_ids=[ids[a]], payout_operation_id=op, actor="t")
+    with pytest.raises(PaymentDomainError, match="ya está conciliado"):
+        ReconcileProcessorPayoutUseCase().execute(
+            conn, capture_ids=[ids[b]], payout_operation_id=op, actor="t")
+    assert _estado(conn, b)["status"] == "SETTLED"
