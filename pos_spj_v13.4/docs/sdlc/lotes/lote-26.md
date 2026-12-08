@@ -135,7 +135,12 @@ Depende de SDLC-WA-019 (BLOQUEADO).
 - `tests/architecture`: en un solo proceso la corrida muere en silencio hacia el 6–7 %
   (sin resumen; el punto de caída cambia entre corridas y los tests de ese punto pasan
   solos; mismo patrón que registró el lote 12). Por eso se corrió **archivo por archivo**:
-  273 archivos, todos con rc 0, **937 passed, 1 xpassed, 0 failed**.
+  278 archivos, 4 procesos en paralelo con `timeout 900`. 276 con rc 0: **931 passed,
+  9 xfailed, 1 xpassed, 0 failed**. Dos archivos lentos y conocidos agotaron el
+  timeout en paralelo: `test_clean_birth_guardrails.py` y `test_erp_chain_wiring_ratchet.py`
+  (5–9 min solos según los lotes 11 y la integración ronda 2). Se repitieron solos: 47
+  pruebas al 100 %, 0 failed, 1 xfailed conocido (SDLC-CORE-008). La salida se cortó
+  antes de la línea final con el conteo.
 - `whatsapp_service/tests` completo, con `PYTHONPATH` al worktree: 1061 passed,
   1 failed. La falla era la guardia `test_no_float_guardrail`, rota por este lote
   (`Optional[float]` en `channel_workers.py`). Se corrigió en `197314e1`, y la guardia
