@@ -9,13 +9,13 @@ Query``/``CustomerOrdersSummaryQuery``.
 
 ``delivery_order_history`` has no dedicated "incident" flag — ``reason``
 (free text, only populated for exception-path transitions, see
-``migrations/093_create_delivery_core.sql``) is the closest thing, so a row
+``migrations/093_create_delivery_core.sql``, retirado en SDLC-CORE-004 (ver historial de git)) is the closest thing, so a row
 counts as an "incident" here when ``reason`` is non-empty, same
 "repurpose the closest existing signal instead of inventing a parallel one"
 discipline this bounded context has followed since CRM-6.
 
 **Data-model note, verified by CRM-21**: ``delivery_orders.cliente_id`` is
-declared ``INTEGER`` in ``migrations/093_create_delivery_core.sql``, but
+declared ``INTEGER`` in ``migrations/093_create_delivery_core.sql``, retirado en SDLC-CORE-004 (ver historial de git), but
 this is stale schema drift, not a real third identity space — SQLite has no
 strict column typing (type affinity only steers storage class on INSERT; a
 TEXT value that can't convert to INTEGER, like a UUIDv7, is stored as TEXT

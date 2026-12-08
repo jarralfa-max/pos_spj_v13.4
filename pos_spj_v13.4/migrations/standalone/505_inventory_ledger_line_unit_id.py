@@ -1,4 +1,4 @@
-# migrations/standalone/172_inventory_ledger_line_unit_id.py
+# migrations/standalone/505_inventory_ledger_line_unit_id.py (antes 172, sin registrar; SDLC-CORE-004)
 """P0-B (§4.3) — unidad canónica (`unit_id` UUIDv7) en líneas del ledger.
 
 La columna `unit` de `inventory_ledger_lines` es un código de texto libre ("PZA",
@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import logging
 
-logger = logging.getLogger("spj.migrations.172")
+logger = logging.getLogger("spj.migrations.505")
 
 
 def _table_exists(conn, name: str) -> bool:
@@ -29,11 +29,11 @@ def _column_exists(conn, table: str, column: str) -> bool:
 def run(conn) -> None:
     table = "inventory_ledger_lines"
     if not _table_exists(conn, table):
-        logger.info("172: %s no existe todavía (esquema born-clean lo crea con "
+        logger.info("505: %s no existe todavía (esquema born-clean lo crea con "
                     "unit_id); nada que migrar", table)
         return
     if _column_exists(conn, table, "unit_id"):
-        logger.info("172: %s.unit_id ya existe; idempotente", table)
+        logger.info("505: %s.unit_id ya existe; idempotente", table)
         return
     conn.execute(f"ALTER TABLE {table} ADD COLUMN unit_id TEXT")
-    logger.info("172: %s.unit_id agregado (unidad canónica §4.3)", table)
+    logger.info("505: %s.unit_id agregado (unidad canónica §4.3)", table)

@@ -40,7 +40,3 @@ tests/architecture/test_whatsapp_runtime_imports.py::test_import_is_independent_
 tests/unit/test_sales_pos_visual_validation.py::TestResolutionValidation::test_checkout_width_is_identical_at_both_resolutions  # SDLC-UI-031 — geometría dependiente del monitor (mismo tipo que UI-031)
 
 
-# --- Auditoría de migraciones: el ítem más cercano es SDLC-CORE-004 (migraciones sin registrar); falta confirmarlo
-tests/test_migration_audit.py::test_scan_standalone_finds_files  # SDLC-CORE-004 — busca scripts/ en la raíz del repo, no en pos_spj_v13.4/scripts/
-tests/test_migration_audit.py::test_scan_engine_finds_registered  # SDLC-CORE-004 — busca scripts/ en la raíz del repo, no en pos_spj_v13.4/scripts/
-tests/test_migration_audit.py::test_new_migrations_053_054_have_run  # SDLC-CORE-004 — busca scripts/ en la raíz del repo, no en pos_spj_v13.4/scripts/

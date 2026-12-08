@@ -396,6 +396,9 @@ MIGRATIONS = [
     _Migration("483",  "migrations.standalone.483_asset_file_limits"),
     _Migration("484",  "migrations.standalone.484_processor_fee_tariffs"),
     _Migration("485",  "migrations.standalone.485_security_outbox"),
+    # SDLC-CORE-004: eran 172/173 sin registrar (números de Logística).
+    _Migration("505",  "migrations.standalone.505_inventory_ledger_line_unit_id"),
+    _Migration("506",  "migrations.standalone.506_storage_location_type"),
 ]
 
 def _ensure_tracking_table(conn):

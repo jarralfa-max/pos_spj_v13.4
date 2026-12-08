@@ -6177,3 +6177,28 @@ Se agrega `backend/domain/payments` con `PaymentIntent`, catálogos de canal/mé
 - Probada sobre bases temporales en memoria (cadena completa m000 + motor, y re-ejecución idempotente);
   no se probó sobre una copia de la base real (fuera del worktree del lote).
 - Reversa: borrar las cinco tablas, las filas `ACTIVOS:*` de `document_number_sequences` y la versión 450.
+
+### 505/506 y limpieza de migraciones sin registrar (2026-12-07, SDLC-CORE-004)
+
+Decisión por archivo de `migrations/standalone/` que el motor no corría:
+
+| Archivo | Decisión | Motivo |
+|---|---|---|
+| `030_recipe_tables.py`, `034_bi_tables.py` | borrados | sólo comentario; fusionados en `030_recetas_industriales` y `032_bi_tables` |
+| `032_meat_production.py`, `048_sync_improvements.py` | borrados | su contenido ya lo aplican 053 y 054 (registradas) |
+| `066_erp_financial_model.py` | borrado | crea tablas financieras legacy que la 117 retira (`LEGACY_FINANCE_TABLES`) |
+| `076_recepciones_peso_total_kg.py` | borrado | `peso_total_kg` no tiene lectores; la pantalla que lo leía ya no existe |
+| `077_purchase_requests.py` | borrado | versión vieja de `076_purchase_requests` (registrada) |
+| `093_delivery_schema_migrator.py`, `094_delivery_outbox.py`, `095_delivery_history_audit.py` | borrados | inertes; 093-095 son de RR. HH. en el motor, así que su número no estaba en la cadena |
+| `093/094/095_*.sql`, `fix_finanzas_schema.sql` | borrados | el motor sólo ejecuta Python; sus equivalentes son 061 y el contexto `orders_delivery` (226) |
+| `172_inventory_ledger_line_unit_id.py` → `505_…` | registrada | aditiva e idempotente; 172 era de Logística |
+| `173_storage_location_type.py` → `506_…` | registrada | aditiva e idempotente; 173 era de Logística |
+| `200_uuid_identity_cutover.py` | excepción documentada | corte destructivo con bandera propia; nunca desde el motor |
+
+- La guardia `tests/architecture/test_standalone_migrations_registered.py` cubre ahora todo
+  `standalone/` (antes sólo desde 354), compara por módulo y no por número, y prohíbe `.sql` sueltos.
+- `scripts/audit_migrations.py` lee el motor real (`backend/infrastructure/db/migrations/engine.py`)
+  desde `pos_spj_v13.4/` (antes buscaba `scripts/` en la raíz del repositorio).
+- 505/506 probadas sobre bases temporales (`tests/integration/migrations/test_505_506_inventory_columns.py`):
+  base vieja sin las columnas → columnas nuevas nulas, datos intactos, re-ejecución idempotente.
+- Reversa: revertir el commit. Las columnas agregadas son nulas y nadie las exige.

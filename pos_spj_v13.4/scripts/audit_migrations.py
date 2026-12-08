@@ -1,41 +1,64 @@
 """
 audit_migrations.py — pos_spj v13.4
-Detecta duplicados en migrations/standalone/ y verifica coherencia con engine.py.
+Compara `migrations/standalone/` con la lista `MIGRATIONS` del motor.
+
+El motor vive en `backend/infrastructure/db/migrations/engine.py`
+(`migrations/engine.py` es sólo un shim, SDLC-CORE-008). La comparación es por
+módulo, no por número: dos archivos pueden compartir número y sólo uno estar
+registrado (era el caso de 172/173, SDLC-CORE-004).
 
 Uso:
     python scripts/audit_migrations.py
     python scripts/audit_migrations.py --verbose
 """
-import os
+import argparse
 import re
 import sys
-import argparse
 from pathlib import Path
 
-ROOT = Path(__file__).parent.parent
-STANDALONE_DIR = ROOT / "pos_spj_v13.4" / "migrations" / "standalone"
-ENGINE_FILE = ROOT / "pos_spj_v13.4" / "migrations" / "engine.py"
+PKG = Path(__file__).resolve().parent.parent          # pos_spj_v13.4/
+MIGRATIONS_DIR = PKG / "migrations"
+STANDALONE_DIR = MIGRATIONS_DIR / "standalone"
+ENGINE_FILE = PKG / "backend" / "infrastructure" / "db" / "migrations" / "engine.py"
+
+#: Archivos que existen sin registrar a propósito (igual que
+#: tests/architecture/test_standalone_migrations_registered.py::RETIRADAS).
+EXCEPTIONS = {"200_uuid_identity_cutover.py"}
+
+_ENTRY = re.compile(r'_Migration\(\s*"(?P<version>[^"]+)"\s*,\s*"(?P<module>[^"]+)"\s*\)')
 
 
 def scan_standalone():
-    """Devuelve dict {numero: [archivos]} para migrations/standalone/."""
+    """{número: [archivos]} de `migrations/standalone/` (sin los `_privados`)."""
     nums = {}
     for f in sorted(STANDALONE_DIR.iterdir()):
         if not f.name.endswith(".py") or f.name.startswith("_"):
             continue
         m = re.match(r"^(\d+)_", f.name)
         if m:
-            n = m.group(1)
-            nums.setdefault(n, []).append(f.name)
+            nums.setdefault(m.group(1), []).append(f.name)
     return nums
 
 
 def scan_engine():
-    """Extrae los números registrados en engine.py."""
+    """{versión: módulo} registrados en `MIGRATIONS` del motor."""
     if not ENGINE_FILE.exists():
-        return set()
-    content = ENGINE_FILE.read_text()
-    return set(re.findall(r'"(\d{3})"', content))
+        return {}
+    content = ENGINE_FILE.read_text(encoding="utf-8")
+    return {m.group("version"): m.group("module") for m in _ENTRY.finditer(content)}
+
+
+def unregistered_files():
+    """Archivos de `standalone/` cuyo módulo no está en `MIGRATIONS`."""
+    modules = set(scan_engine().values())
+    return sorted(
+        f for files in scan_standalone().values() for f in files
+        if f"migrations.standalone.{f[:-3]}" not in modules and f not in EXCEPTIONS)
+
+
+def loose_sql_files():
+    """`.sql` dentro de `migrations/`: el motor sólo ejecuta módulos Python."""
+    return sorted(p.relative_to(PKG).as_posix() for p in MIGRATIONS_DIR.rglob("*.sql"))
 
 
 def main():
@@ -44,58 +67,43 @@ def main():
     args = parser.parse_args()
 
     nums = scan_standalone()
-    engine_nums = scan_engine()
-
+    engine = scan_engine()
     duplicates = {n: fs for n, fs in nums.items() if len(fs) > 1}
-    in_standalone = set(nums.keys())
-    not_in_engine = in_standalone - engine_nums
-    not_in_standalone = engine_nums - in_standalone
+    missing_files = sorted(
+        v for v, mod in engine.items()
+        if mod.startswith("migrations.standalone.")
+        and not (STANDALONE_DIR / f"{mod.rsplit('.', 1)[1]}.py").exists())
+    unregistered = unregistered_files()
+    loose = loose_sql_files()
+    ok = not (missing_files or unregistered or loose)
 
-    ok = True
-
-    print(f"=== AUDITORÍA DE MIGRACIONES — pos_spj v13.4 ===\n")
+    print("=== AUDITORÍA DE MIGRACIONES — pos_spj v13.4 ===\n")
     print(f"  Directorio: {STANDALONE_DIR}")
-    print(f"  Engine:     {ENGINE_FILE}")
-    print(f"  Total en standalone: {len(in_standalone)} números únicos")
-    print(f"  Total en engine.py:  {len(engine_nums)}\n")
+    print(f"  Motor:      {ENGINE_FILE}")
+    print(f"  Archivos en standalone: {sum(len(f) for f in nums.values())}")
+    print(f"  Registradas en el motor: {len(engine)}\n")
 
     if duplicates:
-        ok = False
-        print(f"[CRÍTICO] DUPLICADOS ({len(duplicates)}):")
+        print(f"[AVISO] Números compartidos por varios archivos ({len(duplicates)}):")
         for n, files in sorted(duplicates.items()):
-            print(f"  [{n}]")
-            for f in files:
-                path = STANDALONE_DIR / f
-                size = path.stat().st_size
-                lines = len(path.read_text().splitlines())
-                has_run = "run(" in path.read_text() or "crear_tablas(" in path.read_text()
-                status = "activo" if has_run else "solo comentario"
-                print(f"    {f} ({lines} líneas, {size}B) — {status}")
-    else:
-        print("[OK] Sin duplicados en standalone/")
-
-    if not_in_engine:
-        print(f"\n[AVISO] En standalone pero NO en engine.py ({len(not_in_engine)}):")
-        for n in sorted(not_in_engine):
-            files = nums[n]
-            for f in files:
-                path = STANDALONE_DIR / f
-                has_run = "run(" in path.read_text() or "crear_tablas(" in path.read_text()
-                tag = "⚠ tiene run()" if has_run else "(solo comentario)"
-                print(f"  {n}: {f} {tag}")
-
-    if not_in_standalone:
-        ok = False
-        print(f"\n[CRÍTICO] En engine.py pero NO en standalone ({len(not_in_standalone)}):")
-        for n in sorted(not_in_standalone):
-            print(f"  {n}: archivo faltante")
+            print(f"  [{n}] {', '.join(files)}")
+    if unregistered:
+        print(f"\n[CRÍTICO] En standalone pero NO registradas ({len(unregistered)}):")
+        for f in unregistered:
+            print(f"  {f}")
+    if missing_files:
+        print(f"\n[CRÍTICO] Registradas sin archivo ({len(missing_files)}):")
+        for v in missing_files:
+            print(f"  {v}: {engine[v]}")
+    if loose:
+        print(f"\n[CRÍTICO] Archivos .sql sueltos ({len(loose)}):")
+        for f in loose:
+            print(f"  {f}")
 
     if args.verbose:
-        print(f"\n=== ORDEN CANÓNICO ===")
-        for n, files in sorted(nums.items()):
-            in_eng = "✓ engine" if n in engine_nums else "  -----"
-            dup = " ⚠ DUPLICADO" if len(files) > 1 else ""
-            print(f"  {n}: {in_eng}{dup} — {files[0]}")
+        print("\n=== ORDEN DEL MOTOR ===")
+        for v, mod in engine.items():
+            print(f"  {v}: {mod}")
 
     print(f"\n{'[OK] Auditoría sin problemas críticos' if ok else '[FALLO] Se encontraron problemas críticos'}")
     return 0 if ok else 1
