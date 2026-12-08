@@ -82,7 +82,55 @@ def wire_sales(bus, connection) -> dict:
         except TypeError:
             subscribe(evento, _a_finanzas)
         suscritos.append(f"out:{evento}->finance")
+    # SDLC-SALES-004: al cerrar la caja expiran las suspendidas de ese cajero.
+    def _al_cerrar_caja(envelope: dict) -> None:
+        on_cash_shift_closed(connection, envelope)
+    try:
+        subscribe(CASH_SHIFT_CLOSED, _al_cerrar_caja, priority=80,
+                  label="sales_expire_suspended_on_shift_close")
+    except TypeError:
+        subscribe(CASH_SHIFT_CLOSED, _al_cerrar_caja)
+    suscritos.append(f"in:{CASH_SHIFT_CLOSED}->sales")
     return {"subscribed": suscritos, "count": len(suscritos)}
+
+
+CASH_SHIFT_CLOSED = "CASH_SHIFT_CLOSED"
+
+
+def on_cash_shift_closed(connection, envelope: dict) -> int:
+    """SDLC-SALES-004 («vigencia → al cerrar caja u 8 h»): el cierre de caja
+    expira las ventas que ESE cajero dejó suspendidas en esa sucursal antes del
+    cierre. Acepta el sobre canónico de Caja (datos en `payload`) y el plano.
+    Devuelve cuántas expiró; sin cajero o sucursal no barre nada."""
+    from backend.application.sales.use_cases.suspension_sweep_use_cases import (
+        SHIFT_CLOSED_REASON,
+        ExpireSuspendedSalesUseCase,
+    )
+    envelope = envelope or {}
+    inner = envelope.get("payload") if isinstance(envelope.get("payload"), dict) else {}
+
+    def pick(key):
+        for source in (inner, envelope):
+            value = source.get(key)
+            if value not in (None, ""):
+                return str(value)
+        return None
+
+    cashier = pick("cashier_user_id")
+    branch = pick("branch_id")
+    if not cashier or not branch:
+        logger.warning("CASH_SHIFT_CLOSED sin cajero o sucursal: no se expiran suspendidas")
+        return 0
+    from datetime import datetime, timezone
+    closed_at = (pick("closed_at") or pick("timestamp")
+                 or datetime.now(timezone.utc).isoformat(timespec="seconds"))
+    result = ExpireSuspendedSalesUseCase().sweep(
+        connection, reason=SHIFT_CLOSED_REASON, suspended_before=closed_at,
+        branch_id=branch, suspended_by_user_id=cashier)
+    for failure in result.failures:
+        logger.warning("Cierre de caja: venta suspendida %s sin expirar: %s",
+                       failure.sale_id, failure.reason)
+    return result.expired_count
 
 
 #: SDLC-SALES-003: tras tantos intentos fallidos el evento pasa a DEAD_LETTER:

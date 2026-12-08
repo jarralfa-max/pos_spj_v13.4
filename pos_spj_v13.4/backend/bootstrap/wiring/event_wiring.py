@@ -200,17 +200,38 @@ def loyalty_sales_tick(connection, bus) -> dict:
     periódico del shell.
 
     SDLC-LOY-001: también caduca los cupones vencidos (antes
-    `ExpireCouponsUseCase` sólo lo llamaban las pruebas)."""
+    `ExpireCouponsUseCase` sólo lo llamaban las pruebas).
+
+    SDLC-SALES-004: expira las ventas suspendidas vencidas (8 h) ANTES de
+    despachar, para que su cancelación salga en esta misma pasada."""
     from backend.application.loyalty.integrations.finance_posting import (
         post_loyalty_finance,
     )
     from backend.application.sales.integrations.wiring import dispatch_sales_outbox
 
     cupones = _expire_coupons(connection)
+    suspendidas = _expire_suspended_sales(connection)
     post_loyalty_finance(connection)
     ventas = dispatch_sales_outbox(connection, bus)
     post_loyalty_finance(connection)
-    return {"sales_outbox": ventas, "coupons_expired": cupones}
+    return {"sales_outbox": ventas, "coupons_expired": cupones,
+            "suspended_sales_expired": suspendidas}
+
+
+def _expire_suspended_sales(connection) -> int:
+    """Ventas suspendidas con más de 8 h (SDLC-SALES-004). Cada venta va por su
+    lado; un fallo general tampoco detiene la entrega de ventas."""
+    from backend.application.sales.use_cases.suspension_sweep_use_cases import (
+        ExpireSuspendedSalesUseCase,
+    )
+    try:
+        result = ExpireSuspendedSalesUseCase().sweep(connection)
+    except Exception:  # noqa: BLE001 - el ciclo periódico sigue con lo demás
+        logger.exception("No se pudieron expirar las ventas suspendidas")
+        return 0
+    for failure in result.failures:
+        logger.warning("Venta suspendida %s sin expirar: %s", failure.sale_id, failure.reason)
+    return result.expired_count
 
 
 def _expire_coupons(connection) -> int:

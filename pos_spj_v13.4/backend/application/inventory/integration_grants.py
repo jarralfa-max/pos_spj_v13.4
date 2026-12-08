@@ -65,9 +65,16 @@ ORDERS_DELIVERY_GRANT = IntegrationGrant(
     owner_context="inventory", source_module="orders_delivery",
     permissions=frozenset({P.RESERVATION_CREATE, P.RESERVATION_RELEASE, P.MOVEMENT_CREATE}))
 
+#: Expiración de ventas suspendidas (SDLC-SALES-004): sólo soltar la reserva
+#: que la propia venta apartó, en nombre de QUIEN LA SUSPENDIÓ (nunca un
+#: usuario «sistema»). No mueve existencia ni crea reservas.
+SALES_SUSPENSION_EXPIRY_GRANT = IntegrationGrant(
+    owner_context="inventory", source_module="sales_suspension_expiry",
+    permissions=frozenset({P.RESERVATION_RELEASE}))
+
 GRANTS = {g.source_module: g for g in (
     MEAT_PROCESSING_GRANT, QUALITY_GRANT, TRANSFERS_GRANT, SALES_GRANT, PROCUREMENT_GRANT,
-    LOYALTY_GRANT, ORDERS_DELIVERY_GRANT)}
+    LOYALTY_GRANT, ORDERS_DELIVERY_GRANT, SALES_SUSPENSION_EXPIRY_GRANT)}
 
 
 class _NoActorChecker:
