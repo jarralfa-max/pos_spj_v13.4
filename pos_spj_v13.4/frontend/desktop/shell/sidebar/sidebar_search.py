@@ -3,8 +3,9 @@
 Implements CLAUDE.md rule #20 ("Donde se seleccione producto, cliente,
 proveedor, ... debe usarse barra de búsqueda/autocomplete, no listas
 largas") for the module list itself: a plain case-insensitive substring
-match against each resolved item's `label` and `group` (so typing a
-category name like "Ventas" surfaces everything filed under it). No fuzzy
+match against each resolved item's `label` and its `keywords` (synonyms).
+SDLC-UI-012: the `group` no longer participates — every module used to live
+in the group `operacion`, so typing "o" or "ope" matched everything. No fuzzy
 matching or accent folding — a reasonable minimal reading, not a spec
 requirement, easy to extend once real usage shows it's needed.
 """
@@ -21,5 +22,6 @@ def filter_sidebar_items(
         return items
     return tuple(
         item for item in items
-        if normalized in item.label.lower() or normalized in item.group.lower()
+        if normalized in item.label.lower()
+        or any(normalized in keyword.lower() for keyword in item.keywords)
     )
