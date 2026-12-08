@@ -520,6 +520,7 @@ PG_MIGRATIONS = [
     _Migration("p006", "migrations.pg.p006_device_provisioning"),
     _Migration("p007", "migrations.pg.p007_station_capabilities"),
     _Migration("p008", "migrations.pg.p008_central_security"),
+    _Migration("p009", "migrations.pg.p009_central_device_nonces"),
 ]
 
 #: Clave del bloqueo consultivo (constante arbitraria, estable entre versiones).

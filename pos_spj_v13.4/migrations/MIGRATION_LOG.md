@@ -5,6 +5,20 @@ documentarse aquí antes del commit.
 
 ---
 
+## p009 (carril PostgreSQL central) — nonces de firmas de equipo compartidos (SDLC-SEC-005) — 2026-12-08
+
+- `central_device_nonces (nonce_key TEXT PK, seen_at TIMESTAMPTZ)` + índice por `seen_at`. Reemplaza al
+  `NonceCache` en memoria del servidor central con PostgreSQL: con dos réplicas de la API o tras un
+  reinicio la misma solicitud firmada se aceptaba otra vez dentro de la ventana de 300 s.
+  `PostgresNonceStore` (`backend/infrastructure/central/nonce_store.py`) consume el nonce con
+  `INSERT ... ON CONFLICT DO NOTHING` en su propia conexión confirmada, y purga lo que salió de la ventana.
+- Número: el lote 32 tenía asignados 520-524 sólo para el carril SQLite; p009 es el siguiente libre del
+  carril `pg` (verificado contra la rama base y el lote 30, el otro lote de sincronización de la ronda).
+- Aditiva e idempotente. Carril `pg`: no se pudo correr aquí (sin `SPJ_TEST_PG_DSN`); la prueban
+  `tests/integration/central_pg/test_device_nonces_pg.py` en el job `central-postgres`; el DDL se ejerce
+  además sobre SQLite en `tests/unit/central_sync/test_sec005_shared_nonce.py`.
+- Reversa: `p009_down` borra la tabla; sólo se pierde la memoria de nonces de los últimos minutos.
+
 ## p008 (carril PostgreSQL central) — réplica central de seguridad con historia (SDLC-SYNC-006) — 2026-12-02
 
 - Decisión del responsable (2026-12-02, D1–D6 opción a; DV3–DV5): `central_security_versions` guarda una

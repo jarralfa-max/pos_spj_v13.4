@@ -194,6 +194,7 @@ def _from_environment() -> FastAPI:
     install_redaction_filter()
     if not os.environ.get(POSTGRES_DSN_ENV):
         return create_central_app(None)
+    from backend.infrastructure.central.nonce_store import PostgresNonceStore
     from backend.infrastructure.central.projection_repository import (
         PostgresCentralProjectionRepository,
     )
@@ -203,7 +204,8 @@ def _from_environment() -> FastAPI:
     from backend.infrastructure.db.database import DatabaseSettings, create_connection_factory
 
     fabrica = create_connection_factory(DatabaseSettings.postgresql_from_env())
-    nonces = NonceCache()
+    # SDLC-SEC-005: compartido por las réplicas de la API y ante un reinicio.
+    nonces = PostgresNonceStore(fabrica)
     return create_central_app(
         CentralSyncWorkflow(fabrica, PostgresCentralInboxRepository,
                             PostgresCentralProjectionRepository, nonces=nonces),
