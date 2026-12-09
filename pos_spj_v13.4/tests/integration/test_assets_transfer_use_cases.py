@@ -24,10 +24,14 @@ from backend.application.assets.use_cases import (
     RejectAssetTransferUseCase,
     RequestAssetTransferUseCase,
     ShipAssetTransferUseCase,
+    SuspendAssetUseCase,
 )
+from backend.domain.assets.entities.asset_location import AssetLocation
 from backend.domain.assets.entities.asset_transfer import AssetTransfer
+from backend.domain.assets.enums import AssetLocationType
 from backend.domain.assets.events import AssetEvents
 from backend.infrastructure.db.repositories.assets import (
+    SqliteAssetLocationRepository,
     SqliteAssetRepository,
     SqliteAssetTransferRepository,
 )
@@ -95,6 +99,39 @@ class TestTransferCycle:
                 AssetEvents.ASSET_TRANSFER_RECEIVED} <= events
         assert count(conn, "SELECT COUNT(*) FROM asset_audit_log WHERE entity_id=?",
                      (tid,)) == 5
+
+    @pytest.mark.parametrize("suspended", [False, True])
+    def test_status_never_changes_and_location_updates_on_receive(self, conn, suspended):
+        """Decisión del responsable 2026-12-08: una transferencia no cambia el estado
+        del activo; la sucursal y la ubicación de destino se aplican al RECIBIR."""
+        src, dst = branch(conn), branch(conn)
+        asset_id = create_available_asset(conn, src)
+        if suspended:
+            assert build(conn, SuspendAssetUseCase).execute(
+                ctx(reason="Pantalla rota"), asset_id).success
+        status = SqliteAssetRepository(conn).get(asset_id).status
+        location = AssetLocation.create(dst, f"L{new_uuid()[-6:]}", "Bodega destino",
+                                        AssetLocationType.BRANCH)
+        SqliteAssetLocationRepository(conn).save(location)
+        conn.commit()
+
+        r = build(conn, RequestAssetTransferUseCase).execute(
+            ctx(user="u-req"), asset_id, destination_branch_id=dst,
+            destination_location_id=location.id)
+        assert r.success, r.message
+        tid = r.entity_id
+        for cls, user in ((ApproveAssetTransferUseCase, "u-boss"),
+                          (PrepareAssetTransferUseCase, "u-wh"),
+                          (ShipAssetTransferUseCase, "u-wh")):
+            assert build(conn, cls).execute(ctx(user=user), tid).success
+            asset = SqliteAssetRepository(conn).get(asset_id)
+            assert asset.status is status
+            assert (asset.current_branch_id, asset.current_location_id) == (src, None)
+
+        assert build(conn, ReceiveTransferredAssetUseCase).execute(ctx(user="u-dst"), tid).success
+        asset = SqliteAssetRepository(conn).get(asset_id)
+        assert asset.status is status
+        assert (asset.current_branch_id, asset.current_location_id) == (dst, location.id)
 
     def test_requester_cannot_approve_or_receive(self, conn):
         src, dst = branch(conn), branch(conn)
