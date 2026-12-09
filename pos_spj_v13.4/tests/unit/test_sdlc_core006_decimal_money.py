@@ -143,6 +143,45 @@ def test_la_corrida_de_depreciacion_no_mezcla_monedas(monkeypatch):
         mod.record_run_in(uow, "2026-11", mezcladas, operation_id="op2", created_by="u")
 
 
+def _activo(code, name, currency):
+    from backend.domain.finance.entities.fixed_asset import FixedAsset
+    from backend.domain.finance.value_objects.money import Money
+
+    return FixedAsset.create(name, Money(Decimal("100"), currency), Money.zero(currency),
+                             12, "op", asset_code=code)
+
+
+def test_monedas_distintas_listan_cada_activo_frente_a_la_esperada():
+    """Decisión 2026-12-08: el error nombra cada activo fuera de la moneda base."""
+    from backend.domain.finance.exceptions import (
+        CurrencyMismatchError,
+        DepreciationCurrencyMismatchError,
+    )
+    from backend.domain.finance.services.depreciation_service import DepreciationDomainService
+
+    activos = [_activo("AF-1", "Vitrina", "MXN"), _activo("AF-2", "Camión", "USD"),
+               _activo("", "Laptop", "EUR")]
+    with pytest.raises(DepreciationCurrencyMismatchError) as caught:
+        DepreciationDomainService.ensure_single_currency(activos, "2026-11", "mxn")
+    error = caught.value
+    assert isinstance(error, CurrencyMismatchError)
+    assert error.expected_currency == "MXN"
+    assert error.mismatched == [("AF-2 — Camión", "USD"), ("Laptop", "EUR")]
+    assert str(error) == (
+        "La depreciación de 2026-11 mezcla monedas: se esperaba MXN y estos activos están "
+        "en otra moneda: AF-2 — Camión (USD); Laptop (EUR). Corrija la moneda de esos "
+        "activos y vuelva a correr la depreciación.")
+
+
+def test_una_sola_moneda_no_se_rechaza_aunque_no_sea_la_base():
+    """Sin mezcla no hay total ambiguo: el comportamiento previo se conserva."""
+    from backend.domain.finance.services.depreciation_service import DepreciationDomainService
+
+    DepreciationDomainService.ensure_single_currency(
+        [_activo("AF-1", "Vitrina", "USD"), _activo("AF-2", "Camión", "USD")], "2026-11", "MXN")
+    DepreciationDomainService.ensure_single_currency([], "2026-11", "MXN")
+
+
 # ── guardia: no vuelve el float en estas rutas ───────────────────────────────
 _RUTAS = (
     "backend/infrastructure/integrations/sales_loyalty_client.py",

@@ -91,11 +91,18 @@ class RunDepreciationUseCase:
                 return [row["journal_entry_id"]
                         for row in uow.fixed_assets.run_lines(period_code)]
             already = {row["fixed_asset_id"] for row in uow.fixed_assets.run_lines(period_code)}
+            pending = [
+                asset for asset in self._domain.depreciable_assets(
+                    uow.fixed_assets.list_capitalized(), period_code)
+                if asset.id not in already
+                and not self._domain.compute_period_depreciation(asset, period_code).is_zero()]
+            # Antes de contabilizar nada: una corrida con activos en monedas
+            # distintas se rechaza nombrando cada activo fuera de la moneda base
+            # (SDLC-CORE-006, decisión 2026-12-08).
+            self._domain.ensure_single_currency(pending, period_code,
+                                                uow.settings.base_currency_code)
             lines: list = []
-            for asset in self._domain.depreciable_assets(uow.fixed_assets.list_capitalized(),
-                                                         period_code):
-                if asset.id in already:
-                    continue
+            for asset in pending:
                 line = depreciate_asset_in(uow, self._engine, self._domain, asset, period_code,
                                            entry_date, created_by)
                 if line is not None:
