@@ -298,8 +298,8 @@ Medidores siguen con los permisos de mantenimiento; aviso de «próximo» a 7 d�
 
 1. **El activo regresa al COMPLETAR la OT, no al cerrarla.** Completar es cuando termina
    la reparación; cerrar es administrativo. Esperar el cierre dejaría un activo reparado
-   como «en mantenimiento». Cerrar una OT completada no cambia nada. Si el responsable
-   quería el cierre, es cambiar una llamada.
+   como «en mantenimiento». Cerrar una OT completada no cambia nada. *Confirmado por el
+   responsable el 2026-12-09.*
 2. Dónde se guarda el estado previo: en la OT (`asset_status_before_maintenance`).
 3. Varias OT: la segunda que se inicia hereda el estado previo de la que ya retiene al
    activo, que es el previo a la primera. El activo regresa sólo cuando termina la última
@@ -342,8 +342,83 @@ No se corrió la suite completa `tests/architecture`. Sin fallos ni preexistente
 
 ### Preguntas nuevas
 
-1. ¿El activo regresa al completar la OT (lo implementado) o hasta cerrarla?
-2. Con una transferencia abierta (aprobada o en tránsito), ¿se puede iniciar una OT? Hoy
-   se puede. Custodia y préstamo, en cambio, se bloquean mientras hay transferencia
-   abierta. Si se recibe estando en mantenimiento, el activo cambia de sucursal en
-   IN_MAINTENANCE.
+Las dos quedaron respondidas el 2026-12-09; ver la sección siguiente.
+
+## Ajustes por decisiones del 2026-12-09
+
+### Decisión 1 (CONFIRMADA) — el activo regresa al completar la OT
+
+Sin cambio de código. Se quitó la pregunta y el supuesto 1 de la sección anterior quedó
+como confirmado.
+
+### Decisión 2 (AJUSTE) — bloqueo entre OT y transferencia
+
+Sólo cuando el activo ya salió, en los dos sentidos. Commit `b9d90ee1` (SDLC-ASSET-016; toca también el envío de SDLC-ASSET-015).
+
+- Regla pura en el dominio:
+  `backend/domain/assets/services/maintenance_transfer_policy.py`.
+  - `ensure_work_order_can_start` (línea 41): rechaza si la transferencia abierta del
+    activo está `IN_TRANSIT`. Lanza `MaintenanceStateInvalidError`.
+  - `ensure_transfer_can_ship` (línea 54): rechaza si alguna OT del activo
+    `holds_asset_in_maintenance` (en proceso, en pausa, esperando refacciones o
+    proveedor). Lanza `AssetTransferNotAllowedError`.
+- Casos de uso, con las consultas de repositorio existentes:
+  - `StartMaintenanceWorkOrderUseCase._step` (`maintenance_use_cases.py:567-569`) llama
+    a `uow.transfers.get_open_for_asset` antes de iniciar o reanudar.
+  - `ShipAssetTransferUseCase._step` (`transfer_use_cases.py:162-164`) llama a
+    `uow.work_orders.list_open_for_asset` antes de enviar.
+- `get_open_for_asset` ya existía en el repositorio SQLite (lo usaba custodia). Sólo se
+  declaró en `AssetTransferRepositoryPort` (`repository_ports.py:94`).
+- La UI no cambió: las pantallas de OT (tablero y diálogos) y de Transferencias ya
+  muestran `result.message` cuando el caso de uso falla
+  (`work_orders_board_page.py:281`, `asset_transfers_page.py:133`).
+- Mensajes (nunca un UUID):
+  - «No se puede iniciar la orden OT-…: el activo AF-… está en tránsito por la
+    transferencia enviada el AAAA-MM-DD y todavía no se recibe. Recíbela o recházala
+    primero.»
+  - «No se puede enviar la transferencia del activo AF-…: tiene la orden de trabajo
+    OT-… (en pausa). Complétala o cancélala primero.» Si hay varias, se nombran todas.
+- Si se rechaza, no cambia nada: ni la OT, ni el activo, ni la transferencia.
+- Sin migración: las 501–504 siguen libres.
+
+### Supuestos
+
+1. **Reanudar** una OT (desde pausa o espera) también se rechaza si el activo está en
+   tránsito: tampoco está físicamente ahí. Con las dos reglas juntas no se puede llegar
+   a ese caso por la aplicación; sólo con datos previos a este cambio.
+2. **Preparada** cuenta como «no ha salido», igual que solicitada y aprobada: la OT se
+   puede iniciar y sólo el envío queda bloqueado.
+3. **Rechazada** al recibir también libera, igual que recibida y cancelada: ya no está en
+   tránsito y el activo regresó al origen.
+4. Para bloquear el envío cuenta el estado de la OT (`holds_asset_in_maintenance`),
+   incluidas las OT iniciadas antes de la migración 500. Esas no cambiaron el estado del
+   activo (supuesto 8 de la sección anterior), pero hay un técnico trabajando en él.
+5. Una OT sin iniciar (asignada, programada, aprobada…) no bloquea el envío.
+6. Con las dos reglas, un activo ya no se puede recibir estando en `IN_MAINTENANCE`: el
+   caso que planteaba la pregunta 2 del 2026-12-08 deja de ocurrir.
+7. Lo que no cambia: con una transferencia abierta siguen bloqueadas custodia y préstamo;
+   solicitar una transferencia sigue exigiendo AVAILABLE u OUT_OF_SERVICE, así que con
+   la OT ya iniciada no se puede solicitar.
+
+### Pruebas
+
+Todas las corridas usaron `QT_QPA_PLATFORM=offscreen` y `-p no:cacheprovider`.
+
+| Corrida | Resultado |
+|---|---|
+| `tests/unit/assets/test_maintenance_transfer_policy.py` (nueva) y `tests/integration/test_assets_maintenance_transfer_lock.py` (nueva) | 39 passed |
+| La integración nueva sobre los casos de uso anteriores (roja) | 9 failed, 6 passed |
+| Suite del módulo: `tests/unit/assets`, `tests/integration/test_asset_*.py` y `test_assets_*.py`, incluida la composición del shell | **563 passed** (9:31) |
+| Guardias: `tests/architecture/test_asset*.py`, `test_assets_*.py`, `test_no_monetary_float`, `test_no_monetary_real_schema`, `test_no_schema_changes_outside_migrations`, `test_standalone_migrations_registered`, `test_uuid_identity_guard`, `test_sql_in_ui_ratchet` y `test_derived_operation_ids_are_uuids` | **63 passed** (10:51) |
+
+En la corrida roja pasan las seis pruebas de casos permitidos (iniciar con solicitada,
+aprobada o preparada; iniciar tras cancelar; enviar sin OT; enviar con OT sin iniciar).
+Fallan las nueve que esperan un rechazo: las cinco de rechazo directo y las cuatro de
+«iniciar tras recibir o rechazar» y «enviar tras completar o cancelar», que comprueban
+primero que el paso se bloquea mientras la otra operación sigue abierta.
+
+No se corrió la suite completa `tests/architecture`.
+
+### Preguntas nuevas
+
+Ninguna.

@@ -15,6 +15,9 @@ auditoría y evento en la misma transacción, idempotente por ``operation_id``.
   primera OT pasa a ``IN_MAINTENANCE`` por su máquina de estados; la OT guarda el
   estado previo (migración 500). Al completar o cancelar la ÚLTIMA OT iniciada
   regresa a ese estado, salvo que alguien lo haya cambiado (entonces no se pisa).
+- Bloqueo con transferencias (decisión del responsable, 2026-12-09): no se inicia
+  ni se reanuda una OT mientras el activo esté EN TRÁNSITO; solicitada, aprobada o
+  preparada todavía no salió y no bloquea.
 """
 
 from __future__ import annotations
@@ -62,6 +65,9 @@ from backend.domain.assets.exceptions import (
     MaintenanceStateInvalidError,
     MaintenanceWorkOrderNotFoundError,
     SupplierLookupUnavailableError,
+)
+from backend.domain.assets.services.maintenance_transfer_policy import (
+    ensure_work_order_can_start,
 )
 from backend.domain.finance.value_objects.money import Money
 
@@ -558,6 +564,9 @@ class StartMaintenanceWorkOrderUseCase(_WorkOrderStepUseCase):
     message = "Orden en proceso"
 
     def _step(self, uow, wo, asset, ctx, **_):
+        # Decisión 2026-12-09: si el activo está en tránsito no está aquí.
+        ensure_work_order_can_start(wo, asset.asset_number,
+                                    uow.transfers.get_open_for_asset(asset.id))
         resumed = wo.status is not MaintenanceWorkOrderStatus.ASSIGNED
         if not resumed:
             self._hold_asset(uow, wo, asset, ctx)

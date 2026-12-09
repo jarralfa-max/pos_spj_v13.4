@@ -9,6 +9,10 @@ recibe ni rechaza al recibir. Alcance (decisión del usuario 2026-09-17 para
 Transferencias): solicitar y aprobar exigen alcance sobre las DOS sucursales;
 preparar, enviar y cancelar, sobre el origen; recibir y rechazar en tránsito,
 sobre el destino.
+
+Bloqueo con mantenimiento (decisión del responsable 2026-12-09): no se envía
+mientras una OT retiene al activo (en proceso, en pausa o esperando); antes de
+enviar sí se puede solicitar, aprobar y preparar.
 """
 
 from __future__ import annotations
@@ -28,6 +32,7 @@ from backend.domain.assets.exceptions import (
     AssetTransferNotAllowedError,
     AssetTransferNotFoundError,
 )
+from backend.domain.assets.services.maintenance_transfer_policy import ensure_transfer_can_ship
 
 ENTITY_TRANSFER = "TRANSFER"
 #: Un activo con custodia o préstamo activo no se transfiere: primero se devuelve.
@@ -154,6 +159,9 @@ class ShipAssetTransferUseCase(_TransferStepUseCase):
     message = "Activo enviado"
 
     def _step(self, uow, transfer, asset, ctx, condition_out: str | None = None) -> None:
+        # Decisión 2026-12-09: no sale mientras una OT retiene al activo en mantenimiento.
+        ensure_transfer_can_ship(transfer, asset.asset_number,
+                                 uow.work_orders.list_open_for_asset(asset.id))
         transfer.ship(ctx.user_id, condition_out or asset.condition.value)
 
 
