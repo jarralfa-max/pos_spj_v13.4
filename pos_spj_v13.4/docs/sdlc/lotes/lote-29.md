@@ -254,3 +254,102 @@ las mismas corren sobre el árbol de `sdlc/sdlc-sync-006` y fallan igual (`3 fai
 - Vistas rotas en una base nacida con `sdlc/sdlc-sync-006` (`v_whatsapp_config`, `v_flujo_caja_diario`,
   `v_negative_inventory`); impiden `ALTER TABLE ... DROP COLUMN` en esa base.
 - Las 3 fallas de `tests/integration/logistics` listadas arriba (no están en `known_failures.txt`).
+
+## Ajustes por decisiones del 2026-12-09
+
+| Ítem | Decisión | Estado | Commit |
+|---|---|---|---|
+| SDLC-CORE-004 | 1. La 507 se CONSERVA; documentar para qué existe y cuándo retirarla | **LISTO** | `67f591fa` |
+| SDLC-CORE-004 | 2a. El motor aplica por la lista de aplicadas, una por una y en orden | **LISTO** (ya lo hacía; fijado con pruebas) | `67f591fa` |
+| SDLC-CORE-004 | 2b. Respaldo de la base antes de migrar pendientes | **LISTO** (ya existía; fijado con pruebas) | `67f591fa` |
+| SDLC-CORE-004 | 2c. Migración nueva > última publicada | **LISTO** (guardia viva, hoy vacía: no hay ninguna etiqueta `v*`) | `67f591fa` |
+
+### 1. La 507 se conserva
+
+- `migrations/MIGRATION_LOG.md`, bajo «507 — 172/173 de Logística sombreadas»: existe sólo para bases
+  migradas con la línea de Inventario del 2026-08-02; en las demás es no-op. Condición para retirarla:
+  todas las estaciones por encima de 507.
+- Hallazgo al documentarla: retirar NO puede ser quitarla del motor. `SchemaCompatibilityStep`
+  (`backend/bootstrap/steps/schema_compatibility_step.py:40-49`) detiene el arranque si la base tiene
+  versiones que el binario no conoce (`applied - known_migration_versions()`), así que todas las
+  estaciones que ya corrieron "507" quedarían bloqueadas. Retirarla = `run()` vacío y conservar la
+  entrada; dicho en el log y en el comentario del motor (`engine.py:402-405`).
+
+### 2a. El motor decide por la lista de aplicadas
+
+- Evidencia: `up()` recorre `MIGRATIONS` (`backend/infrastructure/db/migrations/engine.py:448`) y salta
+  sólo las versiones presentes en `schema_migrations` (`:452`, `_already_run` en `:419`). No hay
+  comparación contra el máximo. No hubo que corregir el motor.
+- El orden de ejecución es el de la lista; la guardia de orden numérico cubría sólo desde 354 y ahora
+  cubre todo el carril (`tests/architecture/test_standalone_migrations_registered.py`, la lista ya estaba
+  ordenada). En `fix/integracion-ronda-4` (`25ff1dda`) y en los lotes 25-32 el registro está ordenado y
+  sin repetidas (comprobado leyendo `engine.py` de cada rama).
+- Prueba nueva `tests/integration/bootstrap/test_sdlc_core004_station_jump.py`: registro
+  480/486/490/495/505/506/507/525 con 480 y 505–507 aplicadas → corren `486, 490, 495, 525` en ese orden,
+  quedan las 8, una segunda corrida no repite nada. Con un motor mutante que compara sólo el máximo
+  (`_already_run` = `version <= max(aplicadas)`, conftest en el directorio temporal):
+  `2 failed, 2 passed` (`Extra items in the right set: '495' '486' '490'`).
+- Con migraciones reales: árbol de `fix/integracion-ronda-4` (`git archive`) en el directorio temporal,
+  base temporal migrada con el registro SIN 486/490/495–500 y luego arranque real
+  (`run_database_bootstrap_sequence`) con el registro completo. Salida literal:
+
+  ```
+  paso 1: filas 376 | máximo 527 | faltan ['486', '490', '495', '496', '497', '498', '499', '500']
+  paso 2: success True | fallo None
+  paso 2: ejecutadas en orden ['486', '490', '495', '496', '497', '498', '499', '500']
+  respaldo: tiene alguna del hueco? [] | _probe 1
+  final: faltan del registro [] | integrity ['ok'] | fk 0
+  ```
+
+### 2b. Respaldo antes de migrar
+
+- Ya existía (SDLC-ARQ-INST-001). `PreMigrationBackupStep`
+  (`backend/bootstrap/steps/pre_migration_backup_step.py:63-80`) calcula pendientes como conjunto
+  registradas − aplicadas (`:31-38`): un hueco por debajo del máximo cuenta como pendiente. Respalda con
+  `SQLiteBackupService.create` (`source_conn.backup(...)`, `backend/infrastructure/db/sqlite_backup.py:149`,
+  verificado por conteo de filas) en `context.backups_dir` = `AppPaths.backups_dir` (`frontend/desktop/app.py:248-249`);
+  si el respaldo falla, el arranque se detiene sin migrar.
+- Va justo antes de `DatabaseMigrationStep` en las dos secuencias: `backend/bootstrap/run_database_bootstrap.py:56-65`
+  y `backend/bootstrap/default_steps.py:30-32`. El actualizador además respalda antes de instalar
+  (`backend/application/software_updates/update_transaction.py:140`, `pre-update-<versión>`).
+- Supuesto: retención = la actual (no se podan respaldos). No se cambió.
+- Pruebas nuevas (mismo archivo): el respaldo existe antes de que corra la primera intermedia (cada
+  migración falsa lo comprueba al ejecutarse), el respaldo tiene exactamente 480/505/506/507 y la base
+  migrada las 8; y ambas secuencias de arranque tienen el respaldo inmediatamente antes de migrar.
+
+### 2c. Lo nuevo va por encima de lo publicado
+
+- «Publicada» = registrada en el commit de la última etiqueta `v*` (la única que publica
+  `windows-release.yml`, línea 360). Archivo versionado `backend/infrastructure/db/migrations/published.py`
+  (`PUBLISHED_TAG`, `PUBLISHED_VERSIONS`, regla `below_published`). Al liberar, el responsable corre
+  `python scripts/release/record_published_migrations.py vX.Y.Z` antes de etiquetar, hace commit y
+  etiqueta ese commit (docstring del archivo y `MIGRATION_LOG.md`).
+- Valor actual: `git tag -l 'v*'` → vacío; `git ls-remote --tags origin` → sólo `backup-v2.0`. Nunca se
+  ha liberado: `PUBLISHED_TAG = None`, conjunto vacío; la guardia no restringe nada hasta la primera
+  etiqueta.
+- Guardia `tests/architecture/test_migrations_above_published.py` (5 pruebas): registro actual contra lo
+  publicado; coherencia etiqueta/conjunto; la regla con conjuntos sintéticos (publicado {000, 480,
+  505–507} + registrado 486/490/525 → `['486', '490']`; carril PostgreSQL ignorado); el script escribe
+  exactamente lo que registra el motor y reemplaza al volver a liberar; rechaza `backup-v2.0`.
+- Ronda 4: registro de `fix/integracion-ronda-4` (`25ff1dda`, incluye 486, 490, 495–500, 505–507,
+  525–527) evaluado con `below_published`: contra lo publicado real → `[]`; contra el registro de
+  `sdlc/sdlc-sync-006` como si fuera lo publicado (máximo 485) → `[]`. Todas pasan.
+
+### Pruebas
+
+- `test_sdlc_core004_station_jump.py`, `test_migrations_above_published.py`,
+  `test_standalone_migrations_registered.py` → ``14 passed in 5.47s``.
+- Paquetes relacionados (`test_pre_migration_backup.py`, `test_505_506_inventory_columns.py`,
+  `test_507_logistics_172_173_reapply.py`, `test_migration_audit.py`, `tests/unit/software_distribution`
+  + los tres de arriba) → `127 passed in 126.06s`.
+- Arquitectura que lee el paquete de migraciones o el esquema de estación (`test_station_never_talks_to_postgresql`, `test_cash_register_schema_lives_in_migrations`, `test_losses_schema_lives_in_migrations`, `test_transfers_schema_is_migration_owned`, `test_inventory_legacy_archival`, `test_legacy_inventory_drop_is_parked_and_guarded`, `tests/unit/software_distribution/test_schema_versions.py`, `tests/integration/software_distribution/test_update_preserves_station.py` + los tres nuevos/cambiados) → `72 passed in 461.54s`.
+
+### Preguntas nuevas
+
+8. **SDLC-CORE-004 / publicado:** no hay ninguna etiqueta `v*`, así que la guardia está vacía. Si ya hay
+   estaciones en producción instaladas desde una rama (no desde una etiqueta), su versión no cuenta como
+   publicada. ¿Se toma como primera línea base el registro de `sdlc/sdlc-sync-006` (máximo 485) o se
+   espera a la primera etiqueta?
+9. **SDLC-CORE-004 / liberación:** el registro de lo publicado depende de que el responsable corra el
+   script antes de etiquetar. ¿Se agrega a `verify_release.py` (job de publicación) una comprobación de
+   que en la etiqueta `PUBLISHED_TAG` = la etiqueta y publicado = registrado? No se tocó el workflow.
