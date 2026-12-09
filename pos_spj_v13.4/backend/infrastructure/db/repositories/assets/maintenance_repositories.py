@@ -115,7 +115,9 @@ _PLAN_COLS = ("id", "asset_id", "maintenance_type", "frequency_type", "frequency
               "meter_trigger", "next_due_at", "priority", "estimated_duration_minutes",
               "estimated_cost", "currency_code", "assigned_team", "external_provider_id",
               "instructions", "status", "operation_id", "created_by_user_id", "version",
-              "created_at", "updated_at")
+              "created_at", "updated_at",
+              # SDLC-ASSET-017 (migración 499): disparo estructurado por medidor.
+              "meter_id", "meter_interval", "meter_next_due")
 _PLAN_MUTABLE = tuple(c for c in _PLAN_COLS
                       if c not in ("id", "asset_id", "operation_id", "created_by_user_id",
                                    "created_at"))
@@ -135,7 +137,17 @@ def _plan_row(plan: MaintenancePlan) -> dict:
         "instructions": plan.instructions or "", "status": plan.status.value,
         "operation_id": plan.operation_id, "created_by_user_id": plan.created_by_user_id,
         "version": plan.version, "created_at": plan.created_at, "updated_at": plan.updated_at,
+        "meter_id": plan.meter_id, "meter_interval": _decimal_text(plan.meter_interval),
+        "meter_next_due": _decimal_text(plan.meter_next_due),
     }
+
+
+def _decimal_text(value: Decimal | None) -> str | None:
+    return None if value is None else str(value)
+
+
+def _decimal(value: str | None) -> Decimal | None:
+    return None if value in (None, "") else Decimal(value)
 
 
 def _plan(row: dict) -> MaintenancePlan:
@@ -147,6 +159,8 @@ def _plan(row: dict) -> MaintenancePlan:
     data["status"] = MaintenancePlanStatus(data["status"])
     data["next_due_at"] = from_iso(data["next_due_at"])
     data["estimated_cost"] = _money(data["estimated_cost"], currency)
+    data["meter_interval"] = _decimal(data["meter_interval"])
+    data["meter_next_due"] = _decimal(data["meter_next_due"])
     return MaintenancePlan(**data)
 
 

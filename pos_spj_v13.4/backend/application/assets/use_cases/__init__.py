@@ -23,6 +23,10 @@ from backend.application.assets.use_cases.maintenance_use_cases import (
     StartMaintenanceWorkOrderUseCase,
     UpdateMaintenancePlanUseCase,
 )
+from backend.application.assets.use_cases.meter_use_cases import (
+    RecordMeterReadingUseCase,
+    RegisterAssetMeterUseCase,
+)
 from backend.application.assets.use_cases.transfer_use_cases import (
     ApproveAssetTransferUseCase,
     CancelAssetTransferUseCase,
@@ -42,6 +46,8 @@ from backend.application.assets.use_cases.registry_use_cases import (
 )
 
 __all__ = [
+    "RecordMeterReadingUseCase",
+    "RegisterAssetMeterUseCase",
     "AddWorkOrderTaskUseCase",
     "ApproveMaintenanceWorkOrderUseCase",
     "AssignMaintenanceWorkOrderUseCase",

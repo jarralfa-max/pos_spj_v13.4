@@ -30,6 +30,10 @@ from backend.infrastructure.db.repositories.assets.maintenance_repositories impo
     SqliteMaintenanceWorkOrderRepository,
     WorkOrderNumberGenerator,
 )
+from backend.infrastructure.db.repositories.assets.meter_repositories import (
+    SqliteAssetMeterReadingRepository,
+    SqliteAssetMeterRepository,
+)
 from backend.infrastructure.db.repositories.assets.operations_repositories import (
     SqliteAssetAuditLog,
     SqliteAssetOutboxRepository,
@@ -69,4 +73,7 @@ class AssetsUnitOfWork(TransactionalUnitOfWork):
         self.work_order_tasks = SqliteMaintenanceTaskRepository(connection)
         self.work_order_executions = SqliteMaintenanceExecutionRepository(connection)
         self.work_order_resources = SqliteMaintenanceResourceRepository(connection)
+        # SDLC-ASSET-017: medidores y lecturas.
+        self.meters = SqliteAssetMeterRepository(connection)
+        self.meter_readings = SqliteAssetMeterReadingRepository(connection)
         self._completed = False

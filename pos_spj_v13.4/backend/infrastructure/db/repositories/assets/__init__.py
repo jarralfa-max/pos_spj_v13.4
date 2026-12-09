@@ -21,6 +21,10 @@ from backend.infrastructure.db.repositories.assets.maintenance_repositories impo
     SqliteMaintenanceWorkOrderRepository,
     WorkOrderNumberGenerator,
 )
+from backend.infrastructure.db.repositories.assets.meter_repositories import (
+    SqliteAssetMeterReadingRepository,
+    SqliteAssetMeterRepository,
+)
 from backend.infrastructure.db.repositories.assets.operations_repositories import (
     SqliteAssetAuditLog,
     SqliteAssetOutboxRepository,
@@ -44,6 +48,8 @@ __all__ = [
     "SqliteAssetProcessedOperations",
     "SqliteAssetLoanRepository",
     "SqliteAssetLocationRepository",
+    "SqliteAssetMeterReadingRepository",
+    "SqliteAssetMeterRepository",
     "SqliteAssetNumberSettingsRepository",
     "SqliteAssetRepository",
     "SqliteAssetTagRepository",

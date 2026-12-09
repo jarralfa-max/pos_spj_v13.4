@@ -201,6 +201,8 @@ HR_OUTBOX_INTERVAL_MS = 2 * 60 * 1000
 #: FIN-ERP (2026-10-22): merma valuada hacia el mayor, vencimientos de CxC/CxP
 #: y entrega del finance_outbox.
 FINANCE_CYCLE_INTERVAL_MS = 5 * 60 * 1000
+#: Ciclo de mantenimiento preventivo de Activos (SDLC-ASSET-017).
+ASSETS_MAINTENANCE_INTERVAL_MS = 15 * 60 * 1000
 #: Auditoría Fidelidad 968e0bc FID-10: ventas pendientes hacia Fidelidad y
 #: Finanzas (puntos, canje, vales) tras un fallo o un cierre a media operación.
 LOYALTY_SALES_INTERVAL_MS = 2 * 60 * 1000
@@ -294,6 +296,12 @@ def _build_background_services(*, context: ApplicationContext, connection,
     supervisor.bind("assets.outbox", PeriodicTaskService(
         _assets_outbox_tick(connection), interval_ms=CASH_OUTBOX_INTERVAL_MS,
         name="cola de eventos de Activos"))
+    # SDLC-ASSET-017: órdenes preventivas por vencimiento/medidor y avisos en la bandeja.
+    registry.register(BackgroundServiceDescriptor(
+        "assets.maintenance", "Mantenimiento preventivo de Activos", module_id="assets"))
+    supervisor.bind("assets.maintenance", PeriodicTaskService(
+        _assets_maintenance_tick(connection), interval_ms=ASSETS_MAINTENANCE_INTERVAL_MS,
+        name="mantenimiento preventivo de Activos"))
     registry.register(BackgroundServiceDescriptor(
         "finance.cycle", "Merma, vencimientos y eventos de Finanzas", module_id="finance"))
     supervisor.bind("finance.cycle", PeriodicTaskService(
@@ -384,6 +392,15 @@ def _assets_outbox_tick(connection):
         from backend.application.assets.outbox_dispatcher import drain_asset_outbox
         from backend.shared.events.application_bus import get_bus
         return drain_asset_outbox(connection, get_bus())
+    return tick
+
+
+def _assets_maintenance_tick(connection):
+    """Genera OT preventivas vencidas y entrega avisos (SDLC-ASSET-017, idempotente)."""
+    def tick():
+        from backend.application.assets.maintenance_scheduler import run_maintenance_cycle
+        from backend.shared.events.application_bus import get_bus
+        return run_maintenance_cycle(connection, get_bus())
     return tick
 
 

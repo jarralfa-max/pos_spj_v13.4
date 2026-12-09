@@ -24,6 +24,7 @@ from backend.domain.assets.enums import (
     AssetCriticality,
     AssetLocationStatus,
     AssetLocationType,
+    AssetMeterType,
     AssetOwnershipType,
     AssetStatus,
     AssetTagStatus,
@@ -555,4 +556,58 @@ def create_assets_maintenance_schema(conn) -> None:
     for statement in _MAINTENANCE_DDL:
         conn.execute(statement)
     for index in _MAINTENANCE_INDEXES:
+        conn.execute(index)
+
+
+# ── SDLC-ASSET-017 (migración 499): medidores y disparo por umbral ───────────
+ASSET_METER_TABLES: tuple[str, ...] = ("asset_meters", "asset_meter_readings")
+
+#: Columnas del disparo estructurado por medidor que la 499 agrega a ``maintenance_plans``.
+MAINTENANCE_PLAN_METER_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("meter_id", "TEXT REFERENCES asset_meters(id)"),
+    ("meter_interval", "TEXT"),
+    ("meter_next_due", "TEXT"),
+)
+
+_METER_DDL = (
+    # §39: lectura acumulada como texto Decimal; nunca baja.
+    f"""
+    CREATE TABLE IF NOT EXISTS asset_meters (
+        id               TEXT NOT NULL PRIMARY KEY CHECK({_uuid('id')}),
+        asset_id         TEXT NOT NULL REFERENCES asset_registry(id),
+        meter_type       TEXT NOT NULL CHECK({_in('meter_type', AssetMeterType)}),
+        unit_label       TEXT NOT NULL CHECK(trim(unit_label)<>''),
+        current_reading  TEXT NOT NULL DEFAULT '0' CHECK(current_reading NOT LIKE '-%'),
+        operation_id     TEXT NOT NULL UNIQUE CHECK(trim(operation_id)<>''),
+        created_at       TEXT NOT NULL,
+        updated_at       TEXT NOT NULL,
+        UNIQUE(asset_id, meter_type, unit_label)
+    )
+    """,
+    f"""
+    CREATE TABLE IF NOT EXISTS asset_meter_readings (
+        id             TEXT NOT NULL PRIMARY KEY CHECK({_uuid('id')}),
+        meter_id       TEXT NOT NULL REFERENCES asset_meters(id),
+        asset_id       TEXT NOT NULL REFERENCES asset_registry(id),
+        reading_value  TEXT NOT NULL CHECK(trim(reading_value)<>'' AND reading_value NOT LIKE '-%'),
+        recorded_by    TEXT NOT NULL CHECK(trim(recorded_by)<>''),
+        operation_id   TEXT NOT NULL UNIQUE CHECK(trim(operation_id)<>''),
+        reading_at     TEXT NOT NULL,
+        notes          TEXT NOT NULL DEFAULT ''
+    )
+    """,
+)
+
+_METER_INDEXES = (
+    "CREATE INDEX IF NOT EXISTS ix_asset_meters_asset ON asset_meters(asset_id)",
+    "CREATE INDEX IF NOT EXISTS ix_asset_meter_readings_meter"
+    " ON asset_meter_readings(meter_id, reading_at)",
+)
+
+
+def create_assets_meter_schema(conn) -> None:
+    """Idempotente. La llama la migración 499 (SDLC-ASSET-017)."""
+    for statement in _METER_DDL:
+        conn.execute(statement)
+    for index in _METER_INDEXES:
         conn.execute(index)

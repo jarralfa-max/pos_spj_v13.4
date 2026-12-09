@@ -42,3 +42,13 @@ class SqliteAssetDisplayNames(AssetsRepositoryBase):
 
     def user_name(self, user_id: str) -> str | None:
         return self._scalar("SELECT nombre FROM usuarios WHERE id=?", (user_id,))
+
+    def active_user_ids(self) -> list[str]:
+        """Usuarios activos (destinatarios posibles de avisos, SDLC-ASSET-017)."""
+        try:
+            rows = self._conn.execute(
+                "SELECT id FROM usuarios WHERE COALESCE(activo, 1)=1 AND id IS NOT NULL"
+                " ORDER BY id").fetchall()
+        except sqlite3.OperationalError:
+            return []
+        return [str(r[0]) for r in rows if r[0]]

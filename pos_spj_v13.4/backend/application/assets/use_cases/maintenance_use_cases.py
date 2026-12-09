@@ -123,6 +123,8 @@ def plan_snapshot(plan: MaintenancePlan) -> dict:
         "estimated_cost": None if plan.estimated_cost is None
         else str(plan.estimated_cost.amount),
         "external_provider_id": plan.external_provider_id, "version": plan.version,
+        "meter_id": plan.meter_id,
+        "meter_next_due": None if plan.meter_next_due is None else str(plan.meter_next_due),
     }
 
 
@@ -226,7 +228,7 @@ class CreateMaintenancePlanUseCase(_MaintenanceUseCase):
                 meter_trigger: str | None = None, next_due_at=None, priority=None,
                 estimated_duration_minutes: int | None = None, estimated_cost=None,
                 assigned_team: str | None = None, external_provider_id: str | None = None,
-                instructions: str = ""):
+                instructions: str = "", meter_id: str | None = None, meter_interval=None):
         permission = AssetPermissions.MAINTENANCE_PLAN_CREATE
 
         def apply(uow) -> Outcome:
@@ -234,11 +236,24 @@ class CreateMaintenancePlanUseCase(_MaintenanceUseCase):
             self._require_asset_scope(ctx, permission, asset)
             self._maintainable(asset)
             self._require_supplier(external_provider_id)
+            frequency = _enum(MaintenanceFrequencyType, frequency_type, "Frecuencia")
+            meter_fields: dict = {}
+            trigger = meter_trigger
+            if frequency is MaintenanceFrequencyType.METER_BASED:
+                # SDLC-ASSET-017: el disparo es un medidor del activo y un intervalo.
+                meter = uow.meters.get(meter_id) if meter_id else None
+                if meter is None or meter.asset_id != asset.id:
+                    raise AssetDomainError("El plan por medidor requiere un medidor del activo")
+                interval = to_decimal(meter_interval, "Intervalo del medidor")
+                if interval <= 0:
+                    raise AssetDomainError("El intervalo del medidor debe ser mayor a cero")
+                meter_fields = {"meter_id": meter.id, "meter_interval": interval,
+                                "meter_next_due": meter.current_reading + interval}
+                trigger = trigger or f"{interval} {meter.unit_label}"
             plan = MaintenancePlan.create(
                 asset.id, _enum(MaintenanceType, maintenance_type, "Tipo de mantenimiento"),
-                _enum(MaintenanceFrequencyType, frequency_type, "Frecuencia"),
-                ctx.operation_id, next_due_at=_date(next_due_at),
-                frequency_value=frequency_value, meter_trigger=meter_trigger,
+                frequency, ctx.operation_id, next_due_at=_date(next_due_at),
+                frequency_value=frequency_value, meter_trigger=trigger, **meter_fields,
                 priority=priority_for(asset, priority),
                 estimated_duration_minutes=estimated_duration_minutes,
                 estimated_cost=self._cost(ctx, estimated_cost, "Costo estimado"),
@@ -313,7 +328,11 @@ class GenerateMaintenanceWorkOrderUseCase(_MaintenanceUseCase):
     operation_type = "WORK_ORDER_GENERATE"
 
     def execute(self, ctx: AssetCommandContext, plan_id: str, *, due_key: str | None = None,
-                tasks=()):
+                tasks=(), advance_schedule: bool = False, as_of: date | None = None):
+        """``advance_schedule`` (ciclo de fondo, SDLC-ASSET-017): en la misma
+        transacción mueve el plan a su siguiente vencimiento, exista ya o no la
+        orden de este vencimiento — así una pasada interrumpida se completa en
+        la siguiente sin duplicar nada."""
         permission = AssetPermissions.WORK_ORDER_CREATE
 
         def apply(uow) -> Outcome:
@@ -323,24 +342,44 @@ class GenerateMaintenanceWorkOrderUseCase(_MaintenanceUseCase):
             asset = _load(uow, plan.asset_id)
             self._require_asset_scope(ctx, permission, asset)
             self._maintainable(asset)
-            key = due_key or (plan.next_due_at.isoformat() if plan.next_due_at else None)
-            if key:
-                existing = uow.work_orders.find_for_plan_due(plan.id, key)
-                if existing is not None:
-                    return Outcome(existing.id, f"La orden {existing.work_order_number} de ese"
-                                   " vencimiento ya existía",
-                                   {"work_order_number": existing.work_order_number,
-                                    "already_existed": True})
-            instructions = [line.strip() for line in (plan.instructions or "").splitlines()]
-            wo = self._new_work_order(
-                uow, ctx, asset, plan.maintenance_type, priority=priority_for(asset, plan.priority),
-                plan=plan, due_key=key, description=plan.instructions or "",
-                estimated_cost=plan.estimated_cost,
-                tasks=tuple(tasks) or tuple(line for line in instructions if line))
+            key = due_key or plan_due_key(plan)
+            existing = uow.work_orders.find_for_plan_due(plan.id, key) if key else None
+            if existing is None:
+                instructions = [line.strip() for line in (plan.instructions or "").splitlines()]
+                wo = self._new_work_order(
+                    uow, ctx, asset, plan.maintenance_type,
+                    priority=priority_for(asset, plan.priority), plan=plan, due_key=key,
+                    description=plan.instructions or "", estimated_cost=plan.estimated_cost,
+                    tasks=tuple(tasks) or tuple(line for line in instructions if line))
+            if advance_schedule:
+                self._advance(uow, plan, as_of or date.today())
+            if existing is not None:
+                return Outcome(existing.id, f"La orden {existing.work_order_number} de ese"
+                               " vencimiento ya existía",
+                               {"work_order_number": existing.work_order_number,
+                                "already_existed": True})
             return Outcome(wo.id, f"Orden {wo.work_order_number} generada",
                            {"work_order_number": wo.work_order_number})
 
         return self._run(ctx, permission, apply)
+
+    @staticmethod
+    def _advance(uow, plan: MaintenancePlan, today: date) -> None:
+        if plan.is_calendar_based:
+            plan.advance_calendar(today)
+        else:
+            meter = uow.meters.get(plan.meter_id) if plan.meter_id else None
+            if meter is None:
+                raise MaintenanceStateInvalidError("El plan por medidor no tiene medidor")
+            plan.advance_meter(meter.current_reading)
+        uow.maintenance_plans.update(plan)
+
+
+def plan_due_key(plan: MaintenancePlan) -> str | None:
+    """Identidad del vencimiento: fecha (calendario) o lectura (medidor)."""
+    if plan.is_calendar_based:
+        return plan.next_due_at.isoformat() if plan.next_due_at else None
+    return f"METER:{plan.meter_next_due}" if plan.meter_next_due is not None else None
 
 
 class CreateCorrectiveWorkOrderUseCase(_MaintenanceUseCase):

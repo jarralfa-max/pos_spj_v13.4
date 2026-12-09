@@ -35,6 +35,10 @@ from backend.application.assets.use_cases.maintenance_use_cases import (
     StartMaintenanceWorkOrderUseCase,
     UpdateMaintenancePlanUseCase,
 )
+from backend.application.assets.use_cases.meter_use_cases import (
+    RecordMeterReadingUseCase,
+    RegisterAssetMeterUseCase,
+)
 from backend.application.assets.use_cases.transfer_use_cases import (
     ApproveAssetTransferUseCase,
     CancelAssetTransferUseCase,
@@ -90,6 +94,9 @@ REGISTRY_USE_CASES: dict[str, type] = {
     "add_work_order_task": AddWorkOrderTaskUseCase,
     "complete_work_order_task": CompleteWorkOrderTaskUseCase,
     "record_work_order_resource": RecordWorkOrderResourceUseCase,
+    # SDLC-ASSET-017: medidores y lecturas (§39).
+    "register_meter": RegisterAssetMeterUseCase,
+    "record_meter_reading": RecordMeterReadingUseCase,
 }
 
 

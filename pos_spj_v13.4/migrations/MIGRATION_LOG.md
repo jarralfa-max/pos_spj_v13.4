@@ -6228,3 +6228,18 @@ Se agrega `backend/domain/payments` con `PaymentIntent`, catálogos de canal/mé
 - Probada sobre bases temporales en memoria (cadena completa) en
   `tests/integration/test_assets_maintenance_use_cases.py`; no sobre una copia de la base real.
 - Reversa: borrar las cinco tablas y la versión 498 de `schema_migrations`.
+
+### 499 — medidores de activos y disparo de mantenimiento por umbral (2026-12-08, SDLC-ASSET-017)
+
+- `create_assets_meter_schema` (en `assets_schema.py`, sólo la llama la 499): `asset_meters`
+  (lectura acumulada en texto Decimal, nunca negativa; una por activo/tipo/unidad) y
+  `asset_meter_readings` (historial, `UNIQUE(operation_id)`).
+- La 499 agrega a `maintenance_plans` (ALTER con revisión previa de columnas) `meter_id`,
+  `meter_interval` y `meter_next_due`: el disparo por medidor deja de ser texto libre.
+- El ciclo de fondo `assets.maintenance` genera la OT de cada vencimiento con la clave única
+  plan + vencimiento de la 498 (`AAAA-MM-DD` o `METER:<lectura>`); no agrega tablas para eso.
+- UUIDv7 TEXT con CHECK, sin REAL. Idempotente.
+- Probada sobre bases temporales en memoria (cadena completa) en
+  `tests/integration/test_assets_maintenance_schedule.py`; no sobre una copia de la base real.
+- Reversa: borrar las dos tablas, reconstruir `maintenance_plans` sin las tres columnas y borrar
+  la versión 499 de `schema_migrations`.
