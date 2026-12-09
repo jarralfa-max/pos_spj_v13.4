@@ -22,6 +22,13 @@ ALIASES = {
     "erp_api_key_id": ("wa_erp_api_key_id", "erp_api_key_id"),
 }
 
+#: Non-secret values read from the instance's `config_json` (the «Configuración»
+#: field of Configuración → Integraciones). SDLC-WA-011: retention days.
+CONFIG_KEYS = frozenset({
+    "meta_phone_id", "base_url", "erp_api_key_id",
+    "message_retention_days", "media_retention_days", "log_retention_days",
+})
+
 
 def read_whatsapp_setting(connection, key: str, secret_gateway, *, instance_id: str = "") -> str | None:
     """None permits bootstrap fallback; empty means an authoritative missing value."""
@@ -54,7 +61,7 @@ def read_whatsapp_setting(connection, key: str, secret_gateway, *, instance_id: 
                 if reference is None or reference.status == "REVOKED":
                     return ""
                 return secret_gateway.get_secret(references[name]) or ""
-        if key in {"meta_phone_id", "base_url", "erp_api_key_id"}:
+        if key in CONFIG_KEYS:
             return next((str(config[n]) for n in aliases if config.get(n)), "")
         return ""
     return None

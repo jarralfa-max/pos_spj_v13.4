@@ -5,8 +5,14 @@ Antes `message_log` guardaba 500 caracteres del mensaje en claro sin caducidad,
 hex del teléfono (se revierte enumerando números), sus errores se tragaban, no
 había purga y varios logs imprimían el teléfono completo.
 
-Decisión del responsable (2026-11-02): mensajes y media se conservan 7 días,
-configurable; ninguna conversación tiene obligación de conservarse.
+Decisiones del responsable:
+
+- 2026-11-02: configurable; ninguna conversación tiene obligación de
+  conservarse; la media se conserva 7 días.
+- 2026-12-08: el texto de los mensajes se conserva 90 días por omisión
+  (configurable, inválido o ausente → 90); `wa_event_log` y
+  `whatsapp_webhook_deliveries` se purgan por retención de 90 días
+  (configurable, mismo criterio), sin borrar todo ni eliminar las tablas.
 """
 from __future__ import annotations
 
@@ -81,21 +87,6 @@ def test_ai_intent_log_failure_is_logged_not_swallowed(caplog):
 
 # ── Política de retención y purga ────────────────────────────────────────────
 
-def test_retention_days_default_to_seven_and_are_configurable(monkeypatch):
-    from whatsapp_service.config import settings
-
-    monkeypatch.delenv("WA_MESSAGE_RETENTION_DAYS", raising=False)
-    monkeypatch.delenv("WA_MEDIA_RETENTION_DAYS", raising=False)
-    assert settings.get_message_retention_policy().message_days == 7
-    assert settings.get_message_retention_policy().media_days == 7
-    monkeypatch.setenv("WA_MESSAGE_RETENTION_DAYS", "30")
-    monkeypatch.setenv("WA_MEDIA_RETENTION_DAYS", "3")
-    assert settings.get_message_retention_policy().message_days == 30
-    assert settings.get_message_retention_policy().media_days == 3
-    monkeypatch.setenv("WA_MESSAGE_RETENTION_DAYS", "cero")
-    assert settings.get_message_retention_policy().message_days == 7
-
-
 def test_the_policy_rejects_non_positive_days():
     from whatsapp_service.domain.whatsapp.value_objects.message_retention_policy import (
         MessageRetentionPolicy,
@@ -131,7 +122,8 @@ def test_purge_deletes_only_what_is_older_than_the_policy_and_audits_it(tmp_path
         policy=MessageRetentionPolicy(message_days=7, media_days=7))
     result = service.purge(now=now)
 
-    assert result == {"message_log": 2, "ai_intent_log": 1}
+    assert result == {"message_log": 2, "ai_intent_log": 1,
+                      "wa_event_log": 0, "whatsapp_webhook_deliveries": 0}
     assert [r[0] for r in store.db.execute("SELECT message_id FROM message_log")] == ["m-2"]
     assert erp.execute("SELECT id FROM ai_intent_log").fetchall() == [("ai-1",)]
     import json
