@@ -45,3 +45,15 @@ Registro SQLite final (desde 485): 485, 486, 490, 495–500, 505–507, 525–52
 **Diferencia de sha entre migrada y nueva, explicada:** el único objeto con SQL distinto es `sales_outbox`: en la base migrada la 526 agrega `attempt_count`/`last_error` con `ALTER TABLE ... ADD COLUMN` (SQLite guarda `..., dispatched_at TEXT , attempt_count INTEGER NOT NULL DEFAULT 0, last_error TEXT)`), y en la nueva la tabla nace con esas columnas en su `CREATE TABLE`. Mismos objetos (ninguno sólo en una), y el sha estructural (`table_xinfo` + `foreign_key_list` + `index_list` de cada tabla) coincide: **`11f83c35f12f` en ambas** (`3cae7e05c6bc` en la base de `db98a3f0`). Es el patrón esperado de una columna agregada (como la 356); no es deriva.
 
 `p009` sólo se registra: sin `SPJ_TEST_PG_DSN` no se corrió (queda para el job `central-postgres`).
+
+## Pruebas de cierre (HEAD de la rama, en curso)
+
+Comparación de fallos: punta del lote sospechoso en un `git worktree` temporal (`spj-wt/tmp-r4`, se retira al terminar) y árbol de `db98a3f0` extraído con `git archive`.
+
+| Área | Rutas | Resultado | Fallos y origen |
+|---|---|---|---|
+| WhatsApp `whatsapp_service/tests` | completo | **1077 passed** | — |
+| WhatsApp lado ERP | `test_wa003/029/034/035/038`, `test_whatsapp_startup_regression`, `test_490_…` | **31 passed** | — |
+| Ventas/POS | `tests/unit/sales_pos`, `tests/unit/test_sales*.py`, `test_core012_sale_*`, IDEM-005, `tests/unit/pricing`, `tests/integration/sales`, `tests/integration/pricing`, `test_sales_checkout_settles_everything`, `test_pricing_channels_validity_minimum`, `test_sales_pos_reverse_reconstruction` | **1098 passed, 5 failed, 1 xpassed** | Ninguno lo causa la integración (los 4 últimos fallan igual en la punta de `fix/lote-29`, `23033ec6`). (1) `test_sales_payment.py::…test_credit_approved_records_payment_and_registers_cxc`: preexistente, falla igual en `db98a3f0`. (2) `test_sales_ticket_snapshot.py::test_the_reprint_is_the_original_ticket_marked`: **lo introduce el lote 29** (pasa en `db98a3f0`): SDLC-CORE-006 hizo que el payload del ticket lleve `Decimal`, y la reimpresión sale del snapshot JSON (texto), así que `reprint["payload"] == original["payload"]` ya no se cumple (`'1'` vs `Decimal('1')`). (3) `test_sales_checkout_settles_everything.py::test_con_autorizacion_y_motivo_se_cobra_y_queda_negativo_y_auditado`: en `db98a3f0` era xfail (`known_failures.txt`, SDLC-CORE-011); el lote 29 retiró su línea y ahora falla por otra causa («no tiene el permiso POS.venta.sin_existencia»). (4)(5) `test_pricing_channels_validity_minimum.py::test_otro_usuario_con_permiso_y_motivo_autoriza_y_queda_auditado` y `::test_bajo_el_minimo_sin_motivo_no_se_autoriza`: preexistentes (en `db98a3f0` fallan 3; el lote 29 arregló una), ahora por «POS.descuento.sobrescribir». No se tocaron: no son de la integración (pregunta abierta 1) |
+| Pagos | `tests/integration/payments`, `tests/unit/domain/payments` | **88 passed** | — |
+| Finanzas | `tests/integration/finance`, `tests/unit/finance`, CORE-006 unit | **430 passed** | — |
