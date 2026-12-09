@@ -136,7 +136,8 @@ class ExpireSuspendedSalesUseCase(_SalesBaseUseCase):
         for sale_id in candidates:
             try:
                 if self._expire_one(connection, sale_id, reason=reason,
-                                    released_by=released_by):
+                                    released_by=released_by,
+                                    expected_branch_id=branch_id):
                     expired.append(sale_id)
             except Exception as exc:  # noqa: BLE001 - una venta no detiene el barrido
                 logger.warning("No se pudo expirar la venta suspendida %s: %s", sale_id, exc)
@@ -144,11 +145,20 @@ class ExpireSuspendedSalesUseCase(_SalesBaseUseCase):
         return SuspensionSweepResult(tuple(expired), tuple(failures))
 
     def _expire_one(self, connection, sale_id: str, *, reason: str,
-                    released_by: dict | None = None) -> bool:
+                    released_by: dict | None = None,
+                    expected_branch_id: str | None = None) -> bool:
         with SalesUnitOfWork(connection) as uow:
+            # Excepción nombrada a la guardia V05 (`_load_sale`): este barrido
+            # no tiene sesión ni usuario cuyo alcance consultar (corre en el
+            # ciclo periódico o al cerrar caja, en nombre de quien suspendió).
+            # El alcance lo da el propio barrido: si se acotó a una sucursal
+            # (cierre de caja), la venta recargada debe ser de esa sucursal.
+            # Ver tests/architecture/test_sales_single_completion_path.py.
             sale = uow.sales.get(sale_id)
             if sale is None or sale.status is not SaleStatus.SUSPENDED:
                 return False   # otra sesión la reanudó o la canceló en medio
+            if expected_branch_id is not None and sale.branch_id != expected_branch_id:
+                return False   # fuera de la sucursal del barrido: no se toca
             if sale.payments:
                 raise RuntimeError(
                     "La venta suspendida tiene pagos registrados: cancélala a mano "

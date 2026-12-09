@@ -164,3 +164,19 @@ def test_el_ciclo_periodico_barre_las_suspendidas_antes_de_despachar(conn, monke
     assert result.get("suspended_sales_expired") == 1
     assert _status(conn, sale_id) is SaleStatus.CANCELLED
     assert orden == ["dispatch"]
+
+
+def test_la_venta_recargada_de_otra_sucursal_no_se_expira(conn):
+    """Integración ronda 4: el barrido no pasa por `_load_sale` (no tiene
+    sesión); su alcance es la sucursal a la que se acotó. Una venta recargada
+    que no es de esa sucursal no se toca."""
+    sale_id, _cashier, branch = _suspend_a_sale(conn)
+    _backdate_suspension(conn, sale_id, hours_ago=10)
+    use_case = ExpireSuspendedSalesUseCase(inventory_authorization=allow_all_inventory())
+
+    assert use_case._expire_one(conn, sale_id, reason="x",
+                                expected_branch_id=f"otra-{branch}") is False
+    assert _status(conn, sale_id) is SaleStatus.SUSPENDED
+
+    assert use_case._expire_one(conn, sale_id, reason="x", expected_branch_id=branch) is True
+    assert _status(conn, sale_id) is SaleStatus.CANCELLED
