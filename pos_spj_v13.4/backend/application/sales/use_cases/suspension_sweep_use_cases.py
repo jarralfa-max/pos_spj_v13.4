@@ -18,7 +18,7 @@ caja u 8 h»):
 - Cada venta va en su propia unidad de trabajo: si una falla (no se pudo
   soltar su reserva, otra sesión la tocó, …) se reporta y las demás siguen.
   Antes una sola falla deshacía y abortaba el lote completo.
-- No se inventa un usuario «sistema»: Inventario concede a la expiración sólo
+- No se inventa un usuario «sistema» con permisos: Inventario concede a la expiración sólo
   liberar la reserva (`SALES_SUSPENSION_EXPIRY_GRANT`), en nombre de quien
   suspendió la venta. El evento CANCELLED sale a nombre de esa misma persona y
   lleva `customer_id`/`loyalty_redeemed`, como la cancelación manual, para que
@@ -29,6 +29,13 @@ caja u 8 h»):
   venta (`suspended_by_user_id`). Va en la fila RELEASED de
   `inventory_audit_log` (`after_json`, `source_module`), en el evento de
   Inventario y en el SALE_CANCELLED de Ventas.
+- Auditoría transversal (decisión del responsable 2026-12-09): cada expiración
+  deja además una fila `ventas.expirar_suspendida` en `audit_logs` (pantalla
+  Auditoría) con actor `SYSTEM_ACTOR` —el proceso, no una persona—, la venta,
+  la reserva liberada, el disparador, quién la suspendió y, en el cierre de
+  caja, quién operó el Corte Z. Va en la misma transacción que la expiración:
+  si la fila no se puede escribir, esa venta no expira (queda en `failures`) y
+  el siguiente barrido la reintenta.
 - La concesión de Inventario NO se asigna a ningún rol (misma decisión): es
   una `IntegrationGrant` declarada en código por el dueño, que sólo concede al
   operador delegado de ESTE proceso; no está en el catálogo de permisos ni en
@@ -50,9 +57,11 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-from backend.application.sales.use_cases._base import _SalesBaseUseCase
+from backend.application.sales.audit import record_sales_audit_entry
+from backend.application.sales.use_cases._base import SYSTEM_ACTOR, _SalesBaseUseCase
 from backend.domain.sales.enums import SaleStatus
 from backend.domain.sales.events import SaleEvents, sale_event_payload
+from backend.domain.sales.value_objects.sales_audit_entry import SalesAuditEntry
 from backend.infrastructure.db.repositories.sales.unit_of_work import SalesUnitOfWork
 from backend.shared.ids import new_uuid
 
@@ -70,6 +79,9 @@ EXPIRY_SOURCE_MODULE = "sales_suspension_expiry"
 #: Qué disparó la expiración (va en `released_by.trigger` de la auditoría).
 PERIODIC_TRIGGER = "PERIODIC_SWEEP"
 SHIFT_CLOSED_TRIGGER = "CASH_SHIFT_CLOSED"
+
+#: Acción con la que la expiración queda en `audit_logs` (pantalla Auditoría).
+AUDIT_SUSPENDED_EXPIRED = "ventas.expirar_suspendida"
 
 
 @dataclass(frozen=True)
@@ -156,6 +168,12 @@ class ExpireSuspendedSalesUseCase(_SalesBaseUseCase):
             actor = sale.suspended_by_user_id or sale.cashier_user_id
             released_by = dict(released_by or {"process": EXPIRY_SOURCE_MODULE,
                                                "trigger": PERIODIC_TRIGGER})
+            reservation_id = sale.inventory_reservation_id
+            before = {"status": sale.status.value,
+                      "inventory_reservation_id": reservation_id,
+                      "suspended_by_user_id": sale.suspended_by_user_id,
+                      "cashier_user_id": sale.cashier_user_id,
+                      "suspended_at": sale.suspended_at}
             sale.cancel(reason)
             if sale.inventory_reservation_id:
                 self._expiry_inventory_client(
@@ -182,6 +200,21 @@ class ExpireSuspendedSalesUseCase(_SalesBaseUseCase):
                 event_id=payload["event_id"], event_name=SaleEvents.CANCELLED,
                 payload_json=json.dumps(payload, ensure_ascii=False, default=str),
                 operation_id=sweep_operation_id)
+            # Auditoría (decisión del responsable 2026-12-09): en `audit_logs`,
+            # en la MISMA transacción. Si no se puede escribir, la expiración de
+            # esta venta se deshace entera (reserva incluida), se reporta como
+            # falla y el siguiente barrido la reintenta: nunca expirada sin fila.
+            record_sales_audit_entry(connection, SalesAuditEntry(
+                user_id=SYSTEM_ACTOR, operation_id=sweep_operation_id,
+                action=AUDIT_SUSPENDED_EXPIRED, branch_id=sale.branch_id,
+                sale_id=sale.id, reason=reason, before=before,
+                after={"status": sale.status.value,
+                       "inventory_reservation_id": None,
+                       "released_reservation_id": reservation_id,
+                       "trigger": released_by.get("trigger"),
+                       "released_by": released_by,
+                       "suspended_by_user_id": sale.suspended_by_user_id,
+                       "on_behalf_of_user_id": actor}))
         return True
 
     def _expiry_inventory_client(self, connection, *, branch_id: str, actor_user_id: str):

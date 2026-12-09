@@ -37,6 +37,7 @@ from backend.domain.sales.exceptions import SalesPermissionDeniedError
 from backend.infrastructure.db.repositories.sales.sale_repository import SaleRepository
 from backend.infrastructure.db.schema.sales_schema import create_sales_schema
 from backend.shared.ids import new_uuid
+from tests.integration._audit_trail_table import create_audit_logs_table
 from tests.unit._canonical_stock import allow_all_inventory, create_canonical_inventory, seed_available_stock
 
 
@@ -50,6 +51,9 @@ def conn():
     c.row_factory = sqlite3.Row
     create_sales_schema(c)
     create_canonical_inventory(c)
+    # La expiración escribe en `audit_logs` en su misma transacción
+    # (SDLC-SALES-004, 2026-12-09); en producción la crea m000.
+    create_audit_logs_table(c)
     yield c
     c.close()
 
