@@ -40,6 +40,26 @@ def _assert_no_secret_like_keys(config: dict) -> None:
         )
 
 
+#: Ambiente del proveedor (SDLC-PAY-022, decisión del responsable 2026-11-02:
+#: sandbox y producción en la misma pantalla; sólo Sistemas cambia de ambiente,
+#: con el permiso de secretos). Vive en `config["environment"]`; una instancia
+#: sin él es de PRODUCCIÓN (así estaban todas antes).
+ENVIRONMENT_KEY = "environment"
+ENVIRONMENT_PRODUCTION = "PRODUCTION"
+ENVIRONMENT_SANDBOX = "SANDBOX"
+ENVIRONMENTS = (ENVIRONMENT_PRODUCTION, ENVIRONMENT_SANDBOX)
+
+
+def _normalize_environment(config: dict) -> None:
+    if ENVIRONMENT_KEY not in config:
+        return
+    value = str(config[ENVIRONMENT_KEY] or "").strip().upper()
+    if value not in ENVIRONMENTS:
+        raise IntegrationsInvalidValueError(
+            f"Ambiente inválido {config[ENVIRONMENT_KEY]!r}: usa {', '.join(ENVIRONMENTS)}")
+    config[ENVIRONMENT_KEY] = value
+
+
 def _utcnow() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -64,6 +84,7 @@ class IntegrationInstance:
             raise IntegrationsInvalidValueError("name es obligatorio")
         config = dict(config or {})
         _assert_no_secret_like_keys(config)
+        _normalize_environment(config)
         return cls(
             id=new_uuid(), definition_id=validate_uuidv7(definition_id), name=name.strip(), config=config,
             credential_references=dict(credential_references or {}),
@@ -72,12 +93,32 @@ class IntegrationInstance:
     def _touch(self) -> None:
         self.updated_at = _utcnow()
 
+    @property
+    def environment(self) -> str:
+        return str(self.config.get(ENVIRONMENT_KEY) or ENVIRONMENT_PRODUCTION)
+
     def update_details(self, *, name: str, config: dict | None = None) -> None:
         if not name.strip():
             raise IntegrationsInvalidValueError("name es obligatorio")
         config = dict(config or {})
         _assert_no_secret_like_keys(config)
+        _normalize_environment(config)
+        # Editar no cambia el ambiente (SDLC-PAY-022): eso es `set_environment`,
+        # con su propio permiso. Si no viene, se conserva el actual.
+        requested = config.get(ENVIRONMENT_KEY, self.environment)
+        if requested != self.environment:
+            raise IntegrationsInvalidValueError(
+                "El ambiente no se cambia al editar; usa «Cambiar ambiente»")
+        if ENVIRONMENT_KEY in self.config or ENVIRONMENT_KEY in config:
+            config[ENVIRONMENT_KEY] = self.environment
         self.name = name.strip()
+        self.config = config
+        self._touch()
+
+    def set_environment(self, environment: str) -> None:
+        config = dict(self.config)
+        config[ENVIRONMENT_KEY] = environment
+        _normalize_environment(config)
         self.config = config
         self._touch()
 

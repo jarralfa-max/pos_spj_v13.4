@@ -213,6 +213,118 @@ class SetIntegrationInstanceCredentialUseCase:
         return instance
 
 
+def _audit_credential(conn, action: str, instance: IntegrationInstance, credential_name: str,
+                      actor: str, **extra) -> None:
+    """Rastro de credenciales (SDLC-PAY-022): quién, cuál y en qué ambiente.
+    Nunca el valor del secreto."""
+    from backend.infrastructure.db.repositories.settings.audit_log_repository import (
+        SqliteAuditLogRepository,
+    )
+    SqliteAuditLogRepository(conn).record(
+        action=action, entity="integration_instance", entity_id=instance.id, actor=actor,
+        after={"credential": credential_name, "environment": instance.environment, **extra})
+
+
+def _require_reference(instance: IntegrationInstance, credential_name: str) -> str:
+    secret_name = instance.credential_references.get(credential_name)
+    if not secret_name:
+        raise MissingCredentialError(
+            f"La instancia no tiene referencia a la credencial «{credential_name}».")
+    return secret_name
+
+
+class ChangeIntegrationEnvironmentUseCase:
+    """Cambia SANDBOX <-> PRODUCTION (SDLC-PAY-022). Decisión del responsable
+    (2026-11-02): sólo Sistemas, con el permiso de secretos. Un cambio de
+    ambiente invalida la última prueba: hay que volver a probar la conexión."""
+
+    def __init__(self, connection, *, authorization=None) -> None:
+        self._authz = authorization or unwired(ConfiguracionActionAuthorizer)
+        self._conn = connection
+        self._instances = SqliteIntegrationInstanceRepository(connection)
+        self._checks = SqliteIntegrationHealthCheckRepository(connection)
+
+    def execute(self, *, instance_id: str, environment: str) -> IntegrationInstance:
+        actor = self._authz.require(ConfiguracionPermissions.INTEGRACIONES_SECRETOS)
+        instance = self._instances.get(instance_id)
+        if instance is None:
+            raise IntegrationInstanceNotFoundError(f"Instancia {instance_id} no encontrada")
+        before = instance.environment
+        instance.set_environment(environment)
+        if instance.environment == before:
+            return instance
+        self._instances.save(instance)
+        self._checks.save(IntegrationHealthCheck.record(
+            instance_id=instance.id, success=False,
+            message=f"Ambiente cambiado de {before} a {instance.environment}: falta probar"))
+        from backend.infrastructure.db.repositories.settings.audit_log_repository import (
+            SqliteAuditLogRepository,
+        )
+        SqliteAuditLogRepository(self._conn).record(
+            action="AMBIENTE_CAMBIADO", entity="integration_instance", entity_id=instance.id,
+            actor=actor, before={"environment": before},
+            after={"environment": instance.environment})
+        self._conn.commit()
+        return instance
+
+
+class RotateIntegrationCredentialUseCase:
+    """Rota el secreto de una credencial (SDLC-PAY-022): reemplaza el valor,
+    deja rastro y marca la instancia como no verificada hasta probarla."""
+
+    def __init__(self, connection, secret_store, *, authorization=None) -> None:
+        self._authz = authorization or unwired(ConfiguracionActionAuthorizer)
+        self._conn = connection
+        self._secret_store = secret_store
+        self._instances = SqliteIntegrationInstanceRepository(connection)
+        self._checks = SqliteIntegrationHealthCheckRepository(connection)
+
+    def execute(self, *, instance_id: str, credential_name: str, new_value: str) -> IntegrationInstance:
+        actor = self._authz.require(ConfiguracionPermissions.INTEGRACIONES_SECRETOS)
+        if not str(new_value or "").strip():
+            raise IntegrationsInvalidValueError("La credencial nueva no puede estar vacía")
+        instance = self._instances.get(instance_id)
+        if instance is None:
+            raise IntegrationInstanceNotFoundError(f"Instancia {instance_id} no encontrada")
+        secret_name = _require_reference(instance, credential_name)
+        self._secret_store.rotate_secret(secret_name, str(new_value).strip())
+        self._checks.save(IntegrationHealthCheck.record(
+            instance_id=instance.id, success=False,
+            message="Credencial rotada: falta probar la conexión"))
+        _audit_credential(self._conn, "CREDENCIAL_ROTADA", instance, credential_name, actor)
+        self._conn.commit()
+        return instance
+
+
+class RevokeIntegrationCredentialUseCase:
+    """Revoca el secreto de una credencial (SDLC-PAY-022). La referencia queda,
+    sin secreto detrás: la pantalla la muestra «Sin configurar» y nada puede
+    cobrar con ella."""
+
+    def __init__(self, connection, secret_store, *, authorization=None) -> None:
+        self._authz = authorization or unwired(ConfiguracionActionAuthorizer)
+        self._conn = connection
+        self._secret_store = secret_store
+        self._instances = SqliteIntegrationInstanceRepository(connection)
+        self._checks = SqliteIntegrationHealthCheckRepository(connection)
+
+    def execute(self, *, instance_id: str, credential_name: str, reason: str) -> IntegrationInstance:
+        actor = self._authz.require(ConfiguracionPermissions.INTEGRACIONES_SECRETOS)
+        if not str(reason or "").strip():
+            raise IntegrationsInvalidValueError("Indica por qué se revoca la credencial")
+        instance = self._instances.get(instance_id)
+        if instance is None:
+            raise IntegrationInstanceNotFoundError(f"Instancia {instance_id} no encontrada")
+        secret_name = _require_reference(instance, credential_name)
+        self._secret_store.delete_secret(secret_name)
+        self._checks.save(IntegrationHealthCheck.record(
+            instance_id=instance.id, success=False, message="Credencial revocada"))
+        _audit_credential(self._conn, "CREDENCIAL_REVOCADA", instance, credential_name, actor,
+                          reason=str(reason).strip()[:200])
+        self._conn.commit()
+        return instance
+
+
 # ── WebhookEndpoint ──────────────────────────────────────────────────────────
 
 class CreateWebhookEndpointUseCase:
@@ -279,11 +391,19 @@ class RecordIntegrationHealthCheckUseCase:
         return check
 
 
-def _mercado_pago_verifier(token: str):
+#: Prefijo de los chequeos que hizo la prueba automática. Sólo ésos cuentan
+#: para decir «Conectado» (SDLC-PAY-022); uno registrado a mano no.
+AUTOMATIC_CHECK_PREFIX = "Prueba automática:"
+
+
+def _mercado_pago_verifier(token: str, config: dict | None = None):
     from backend.application.services.payment_provider_verification_service import (
         PaymentProviderVerificationService,
     )
-    return PaymentProviderVerificationService().verify_mercado_pago_token(token)
+    config = config or {}
+    return PaymentProviderVerificationService().verify_mercado_pago_token(
+        token, environment=config.get("environment") or "PRODUCTION",
+        expected_account_id=config.get("account_id"))
 
 
 #: Código de definición → (nombre de la credencial, verificador). Sólo hay un
@@ -325,9 +445,12 @@ class TestIntegrationConnectionUseCase:
         if not secret_name:
             raise MissingCredentialError(
                 f"La instancia no tiene referencia a la credencial «{credential_name}».")
-        result = verify(self._secret_store.get_secret(secret_name) or "")
+        # El verificador recibe la configuración no secreta (ambiente, cuenta
+        # esperada): «éxito» significa ESA cuenta en ESE ambiente (SDLC-PAY-022).
+        result = verify(self._secret_store.get_secret(secret_name) or "", dict(instance.config))
         check = IntegrationHealthCheck.record(
-            instance_id=instance.id, success=bool(result.ok), message=f"Prueba automática: {result.message}")
+            instance_id=instance.id, success=bool(result.ok),
+            message=f"{AUTOMATIC_CHECK_PREFIX} {result.message}")
         self._checks.save(check)
         self._conn.commit()
         return check

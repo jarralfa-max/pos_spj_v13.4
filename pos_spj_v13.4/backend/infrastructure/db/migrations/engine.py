@@ -396,6 +396,7 @@ MIGRATIONS = [
     _Migration("483",  "migrations.standalone.483_asset_file_limits"),
     _Migration("484",  "migrations.standalone.484_processor_fee_tariffs"),
     _Migration("485",  "migrations.standalone.485_security_outbox"),
+    _Migration("486",  "migrations.standalone.486_processor_settlement_reconciliation"),
     _Migration("490",  "migrations.standalone.490_whatsapp_webhook_delivery_ledger"),
     _Migration("495",  "migrations.standalone.495_assets_audit_outbox"),
     _Migration("496",  "migrations.standalone.496_assets_custody_loans"),

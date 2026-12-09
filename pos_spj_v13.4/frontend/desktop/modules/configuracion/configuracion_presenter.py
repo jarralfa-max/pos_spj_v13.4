@@ -181,6 +181,8 @@ class ConfiguracionPresenter:
         company_profile_service=None, set_installation_branch_uc=None,
         role_permission_matrix_query=None, save_role_permissions_uc=None,
         test_integration_connection_uc=None, test_device_uc=None,
+        change_integration_environment_uc=None, rotate_integration_credential_uc=None,
+        revoke_integration_credential_uc=None,
         user_permission_matrix_query=None, save_user_permissions_uc=None,
         import_display_media_uc=None, set_device_windows_printer_uc=None,
         authorization=None, audit_log_repository=None,
@@ -298,6 +300,10 @@ class ConfiguracionPresenter:
         self._role_permission_matrix_query = role_permission_matrix_query
         self._save_role_permissions_uc = save_role_permissions_uc
         self._test_integration_connection_uc = test_integration_connection_uc
+        #: SDLC-PAY-022: ambiente, rotación y revocación (permiso de secretos).
+        self._change_integration_environment_uc = change_integration_environment_uc
+        self._rotate_integration_credential_uc = rotate_integration_credential_uc
+        self._revoke_integration_credential_uc = revoke_integration_credential_uc
         self._test_device_uc = test_device_uc
         self._user_permission_matrix_query = user_permission_matrix_query
         self._save_user_permissions_uc = save_user_permissions_uc
@@ -620,9 +626,10 @@ class ConfiguracionPresenter:
         self._require_read(ConfiguracionPermissions.INTEGRACIONES_VIEW)
         return self._query_service.get_integration_health_status(instance_id)
 
-    def get_credential_status(self, credential_reference: str | None) -> str:
+    def get_credential_status(self, credential_reference: str | None,
+                              instance_id: str | None = None) -> str:
         self._require_read(ConfiguracionPermissions.INTEGRACIONES_VIEW)
-        return self._query_service.get_credential_status(credential_reference)
+        return self._query_service.get_credential_status(credential_reference, instance_id)
 
     def list_notification_accounts(self):
         self._require_read(ConfiguracionPermissions.NOTIFICACIONES_VIEW)
@@ -2274,6 +2281,43 @@ class ConfiguracionPresenter:
         except Exception:
             logger.exception("ConfiguracionPresenter.test_integration_connection failed")
             return False, "Error inesperado; revise el log."
+
+    def _run_secret_use_case(self, use_case, label: str, success: str, **kwargs) -> tuple[bool, str]:
+        """Ambiente/rotación/revocación (SDLC-PAY-022). El caso de uso verifica
+        el permiso y deja el rastro; aquí sólo el aviso previo y el mensaje."""
+        if use_case is None:
+            return False, f"{label} no disponible."
+        denial = self._authorize(ConfiguracionPermissions.INTEGRACIONES_SECRETOS)
+        if denial:
+            return False, denial
+        try:
+            use_case.execute(**kwargs)
+            return True, success
+        except IntegrationsDomainError as exc:
+            return False, str(exc)
+        except Exception:
+            logger.exception("ConfiguracionPresenter: %s failed", label)
+            return False, "Error inesperado; revise el log."
+
+    def change_integration_environment(self, *, instance_id: str, environment: str) -> tuple[bool, str]:
+        return self._run_secret_use_case(
+            self._change_integration_environment_uc, "Cambio de ambiente",
+            f"Ambiente: {environment}. Vuelve a probar la conexión.",
+            instance_id=instance_id, environment=environment)
+
+    def rotate_integration_credential(self, *, instance_id: str, credential_name: str,
+                                      new_value: str) -> tuple[bool, str]:
+        return self._run_secret_use_case(
+            self._rotate_integration_credential_uc, "Rotación de credencial",
+            "Credencial rotada. Vuelve a probar la conexión.",
+            instance_id=instance_id, credential_name=credential_name, new_value=new_value)
+
+    def revoke_integration_credential(self, *, instance_id: str, credential_name: str,
+                                      reason: str) -> tuple[bool, str]:
+        return self._run_secret_use_case(
+            self._revoke_integration_credential_uc, "Revocación de credencial",
+            "Credencial revocada.", instance_id=instance_id,
+            credential_name=credential_name, reason=reason)
 
     # ── Notificaciones: Accounts/Templates/Channels/Routing (SET-20) ────────
 

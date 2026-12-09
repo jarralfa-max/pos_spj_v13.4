@@ -28,6 +28,7 @@ from .integration_management_dialogs import (
     IntegrationInstanceEditDialog,
     RecordHealthCheckDialog,
     SetCredentialDialog,
+    CredentialLifecycleDialog,
     WebhookEndpointCreateDialog,
 )
 from .device_dialogs import (
@@ -89,7 +90,7 @@ __all__ = [
     "ContentCampaignEditDialog", "AdvertisingSlotCreateDialog", "AdvertisingSlotEditDialog",
     "CampaignPlacementAssignDialog",
     "IntegrationDefinitionCreateDialog", "IntegrationDefinitionEditDialog",
-    "IntegrationInstanceCreateDialog", "IntegrationInstanceEditDialog", "SetCredentialDialog",
+    "IntegrationInstanceCreateDialog", "IntegrationInstanceEditDialog", "SetCredentialDialog", "CredentialLifecycleDialog",
     "WebhookEndpointCreateDialog", "RecordHealthCheckDialog",
     "NotificationAccountCreateDialog", "NotificationAccountEditDialog",
     "NotificationTemplateCreateDialog", "NotificationTemplateEditDialog", "NotificationRouteCreateDialog",

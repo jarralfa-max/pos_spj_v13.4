@@ -11,6 +11,9 @@ from typing import Any
 from backend.infrastructure.db.repositories.payments.payment_intent_repository import (
     PaymentIntentRepository,
 )
+from backend.infrastructure.db.repositories.payments.settlement_repository import (
+    ProcessorSettlementRepository,
+)
 from backend.infrastructure.db.transaction import TransactionalUnitOfWork
 
 
@@ -19,4 +22,6 @@ class PaymentsUnitOfWork(TransactionalUnitOfWork):
         self.connection = connection
         self._owns_transaction = owns_transaction
         self.intents = PaymentIntentRepository(connection)
+        #: SDLC-PAY-019: conciliación de liquidaciones del procesador.
+        self.settlements = ProcessorSettlementRepository(connection)
         self._completed = False
