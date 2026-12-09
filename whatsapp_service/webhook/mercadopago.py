@@ -21,6 +21,9 @@ from whatsapp_service.middleware.hmac_validator import verify_mp_signature
 from whatsapp_service.bootstrap.channel_runtime import ChannelRuntime
 from whatsapp_service.state.business_idempotency import BusinessIdempotencyService
 from whatsapp_service.webhook.dependencies import bind_sender, get_runtime
+from whatsapp_service.infrastructure.webhooks.delivery_ledger import (
+    MERCADOPAGO, REASON_INVALID_SIGNATURE, REASON_REPLAY, REASON_UNSIGNED,
+)
 
 logger = logging.getLogger("wa.webhook.mp")
 router = APIRouter()
@@ -50,16 +53,23 @@ async def mp_notification(
     if len(body) > MAX_BODY_BYTES:
         logger.warning("Notificación MercadoPago rechazada: cuerpo de %d bytes", len(body))
         return Response(status_code=413)
+    # SDLC-WA-010: cada intento rechazado y cada entrega aceptada quedan en el
+    # registro de entregas, con el `x-request-id` como id del evento.
+    ledger = _ledger(runtime)
+    client_host = request.client.host if request.client else "?"
+    x_request_id = request.headers.get("x-request-id", "")
     secret = get_mp_webhook_secret()
     if secret:
         x_signature = request.headers.get("x-signature", "")
-        x_request_id = request.headers.get("x-request-id", "")
         if not verify_mp_signature(
             x_signature, x_request_id, data_id, secret,
             max_age_seconds=get_mp_signature_max_age_seconds(),
         ):
-            client_host = request.client.host if request.client else "?"
             logger.warning("Notificación MercadoPago rechazada desde %s", client_host)
+            if ledger is not None:
+                ledger.record_rejection(MERCADOPAGO, REASON_INVALID_SIGNATURE, body=body,
+                                        client_host=client_host,
+                                        provider_event_id=x_request_id or None)
             return Response(status_code=403)
     elif allow_unsigned_webhooks():
         logger.warning(
@@ -72,8 +82,32 @@ async def mp_notification(
         # verificar la notificación de pago. Fail-closed en cualquier entorno
         # salvo el opt-in explícito de arriba.
         logger.error(unsigned_webhook_rejection("MP_WEBHOOK_SECRET"))
+        if ledger is not None:
+            ledger.record_rejection(MERCADOPAGO, REASON_UNSIGNED, body=body,
+                                    client_host=client_host, provider_event_id=x_request_id or None)
         return Response(status_code=503)
 
+    delivery_id = None
+    if ledger is not None:
+        delivery_id = ledger.claim(MERCADOPAGO, body, x_request_id or None)
+        if delivery_id is None:
+            logger.warning("Notificación MercadoPago repetida desde %s; no se procesa", client_host)
+            ledger.record_rejection(MERCADOPAGO, REASON_REPLAY, body=body, client_host=client_host,
+                                    provider_event_id=x_request_id or None)
+            return {"status": "duplicate"}
+    result = await _process_notification(body, data_id, runtime)
+    if ledger is not None and getattr(result, "status_code", 200) >= 400:
+        # Falló: el reintento del proveedor no es una repetición.
+        ledger.release(delivery_id)
+    return result
+
+
+def _ledger(runtime: ChannelRuntime):
+    root = getattr(runtime, "composition_root", None)
+    return root.webhook_delivery_ledger if root is not None else None
+
+
+async def _process_notification(body: bytes, data_id, runtime: ChannelRuntime):
     try:
         data = loads_decimal(body) if body else {}
     except Exception:

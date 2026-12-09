@@ -122,9 +122,9 @@ SCHEMA_CHANGES_OUTSIDE_MIGRATIONS_ALLOWLIST = {
     'pos_spj_v13.4/tests/test_finance_sub_services.py': 8,
     'pos_spj_v13.4/tests/test_loyalty_canonical_migration.py': 13,
     'pos_spj_v13.4/tests/test_new_services.py': 20,
-    'pos_spj_v13.4/tests/test_wa_bridge.py': 10,
-    'pos_spj_v13.4/tests/test_wa_parser.py': 2,
-    'pos_spj_v13.4/tests/test_wa_refactor.py': 3,
+    # SDLC-WA-048: test_wa_bridge.py (borrado), test_wa_parser.py y
+    # test_wa_refactor.py (movidos a whatsapp_service/tests/ sobre el esquema
+    # real de las migraciones) ya no crean tablas a mano.
 }
 
 HARDCODED_NUMERIC_DEFAULTS_IN_UI_ALLOWLIST = {

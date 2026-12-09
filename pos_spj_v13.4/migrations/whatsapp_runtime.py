@@ -17,7 +17,34 @@ def _validate_version(conn):
 
 #: Tablas del canal que deben existir antes de arrancar el microservicio.
 CHANNEL_TABLES = ("wa_event_log", "wa_horarios_sucursal", "ai_intent_log",
-                  "wa_business_idempotency", "whatsapp_inbox", "whatsapp_outbox")
+                  "wa_business_idempotency", "whatsapp_inbox", "whatsapp_outbox",
+                  # SDLC-WA-010 (migración 490): registro de entregas y de
+                  # intentos rechazados de los webhooks.
+                  "whatsapp_webhook_deliveries", "whatsapp_webhook_rejections")
+
+
+#: SDLC-WA-010: cada entrega aceptada de un webhook (hash del cuerpo + id del
+#: evento del proveedor; la repetición se rechaza por el UNIQUE) y cada intento
+#: rechazado (firma inválida, sin secreto, repetición). Sin secretos ni cuerpo.
+WEBHOOK_LEDGER_DDL = (
+    """CREATE TABLE IF NOT EXISTS whatsapp_webhook_deliveries (
+        id TEXT NOT NULL PRIMARY KEY, provider TEXT NOT NULL,
+        payload_sha256 TEXT NOT NULL, provider_event_id TEXT,
+        received_at TEXT NOT NULL, UNIQUE(provider, payload_sha256))""",
+    "CREATE INDEX IF NOT EXISTS ix_wa_webhook_deliveries_event"
+    " ON whatsapp_webhook_deliveries(provider, provider_event_id)",
+    """CREATE TABLE IF NOT EXISTS whatsapp_webhook_rejections (
+        id TEXT NOT NULL PRIMARY KEY, provider TEXT NOT NULL, reason TEXT NOT NULL,
+        client_host TEXT, payload_sha256 TEXT, provider_event_id TEXT,
+        received_at TEXT NOT NULL)""",
+    "CREATE INDEX IF NOT EXISTS ix_wa_webhook_rejections_received"
+    " ON whatsapp_webhook_rejections(provider, received_at)",
+)
+
+
+def create_webhook_ledger(conn):
+    for sql in WEBHOOK_LEDGER_DDL:
+        conn.execute(sql)
 
 
 def validate_channel_schema(conn):
@@ -58,6 +85,7 @@ def migrate_channel_schema(conn):
         id TEXT NOT NULL PRIMARY KEY, action_key TEXT UNIQUE NOT NULL, phone TEXT NOT NULL,
         action_type TEXT NOT NULL, status TEXT NOT NULL, result_json TEXT, error TEXT,
         created_at TEXT DEFAULT (datetime('now')), updated_at TEXT DEFAULT (datetime('now')))""")
+    create_webhook_ledger(conn)
     for table in ("wa_event_log", "wa_horarios_sucursal", "ai_intent_log", "wa_business_idempotency"):
         columns = {r[1]: r[2].upper() for r in conn.execute(f"PRAGMA table_info({table})")}
         if columns.get("id") != "TEXT":

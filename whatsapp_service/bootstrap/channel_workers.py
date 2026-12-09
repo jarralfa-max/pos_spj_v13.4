@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from contextlib import nullcontext
 from typing import Optional
 
@@ -22,6 +23,8 @@ logger = logging.getLogger("wa.workers")
 
 OUTBOX_POLL_SECONDS = 15
 OUTBOX_BATCH_SIZE = 10
+#: SDLC-WA-011: la purga de mensajes vencidos corre al arrancar y una vez al día.
+RETENTION_INTERVAL_SECONDS = 24 * 60 * 60
 
 
 class ChannelWorkers:
@@ -33,13 +36,19 @@ class ChannelWorkers:
 
     def __init__(self, *, dispatcher, inbox_worker=None, sender=None,
                  interval_seconds=OUTBOX_POLL_SECONDS,
-                 batch_size: int = OUTBOX_BATCH_SIZE) -> None:
+                 batch_size: int = OUTBOX_BATCH_SIZE,
+                 retention=None,
+                 retention_interval_seconds=RETENTION_INTERVAL_SECONDS) -> None:
         self._dispatcher = dispatcher
         self.inbox_worker = inbox_worker
         self._sender = sender
         self._interval = interval_seconds
         self._batch_size = batch_size
         self._task: Optional[asyncio.Task] = None
+        # SDLC-WA-011: purga programada de mensajes vencidos.
+        self._retention = retention
+        self._retention_interval = retention_interval_seconds
+        self._last_retention: Optional[int] = None  # time.monotonic_ns()
 
     @property
     def running(self) -> bool:
@@ -65,6 +74,7 @@ class ChannelWorkers:
 
     async def run_cycle(self) -> int:
         """Una pasada. Un error no detiene el ciclo: se registra y se reintenta."""
+        self._run_retention_if_due()
         scope = self._sender.bound() if self._sender is not None else nullcontext()
         try:
             with scope:
@@ -72,6 +82,19 @@ class ChannelWorkers:
         except Exception as exc:  # noqa: BLE001 - el ciclo debe sobrevivir
             logger.error("Despachador de salida: la pasada falló: %s", exc, exc_info=True)
             return 0
+
+    def _run_retention_if_due(self) -> None:
+        if self._retention is None:
+            return
+        now = time.monotonic_ns()
+        interval_ns = int(self._retention_interval) * 1_000_000_000
+        if self._last_retention is not None and now - self._last_retention < interval_ns:
+            return
+        self._last_retention = now
+        try:
+            self._retention.purge()
+        except Exception as exc:  # noqa: BLE001 - el ciclo debe sobrevivir
+            logger.error("Purga de retención del canal falló: %s", exc, exc_info=True)
 
     async def _loop(self) -> None:
         while True:

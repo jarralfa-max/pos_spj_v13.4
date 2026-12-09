@@ -9,6 +9,7 @@ from typing import Optional
 from whatsapp_service.erp.bridge import ERPBridge
 from whatsapp_service.messaging.sender import send_text
 
+from whatsapp_service.infrastructure.security.redaction import redact_phone
 logger = logging.getLogger("wa.handoff")
 
 
@@ -36,4 +37,4 @@ class HandoffService:
             "👤 Te estamos comunicando con un asesor.\n"
             "Responderá en unos minutos. ¡Gracias por tu paciencia!")
 
-        logger.info("Handoff: %s → staff sucursal %d", phone, sucursal_id)
+        logger.info("Handoff: %s → staff sucursal %s", redact_phone(phone), sucursal_id)

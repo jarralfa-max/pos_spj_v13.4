@@ -12,6 +12,7 @@ try:
 except (ImportError, AttributeError):
     MAX_MESSAGES_PER_MINUTE = 15
 
+from whatsapp_service.infrastructure.security.redaction import redact_phone
 logger = logging.getLogger("wa.ratelimit")
 
 
@@ -32,7 +33,7 @@ class RateLimiter:
 
         if len(self._timestamps[phone]) >= self.max_per_minute:
             logger.warning("Rate limit hit: %s (%d msgs/min)",
-                           phone, len(self._timestamps[phone]))
+                           redact_phone(phone), len(self._timestamps[phone]))
             return False
 
         self._timestamps[phone].append(now)

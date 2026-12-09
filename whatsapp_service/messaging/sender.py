@@ -375,11 +375,11 @@ async def send_template(to: str, template_name: str,
         result = await _post_message(url, payload, headers)
 
         if result["ok"]:
-            logger.info("Template '%s' enviado a %s (sucursal=%s)", template_name, to, sucursal_id)
+            logger.info("Template '%s' enviado a %s (sucursal=%s)", template_name, redact_phone(to), sucursal_id)
             return True
         else:
             logger.error("Error enviando template a %s: %s %s",
-                         to, result["status_code"], result["error"])
+                         redact_phone(to), result["status_code"], result["error"])
             return False
 
     except ValueError as ve:

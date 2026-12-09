@@ -15,7 +15,11 @@ from whatsapp_service.bootstrap.webhook_authenticator import SIGNATURE_HEADER, W
 from whatsapp_service.models.message import IncomingMessage
 from whatsapp_service.middleware.rate_limiter import RateLimiter
 from whatsapp_service.webhook.dependencies import bind_sender, get_runtime
+from whatsapp_service.infrastructure.webhooks.delivery_ledger import (
+    META, REASON_INVALID_SIGNATURE, REASON_REPLAY, REASON_UNSIGNED, meta_event_id,
+)
 
+from whatsapp_service.infrastructure.security.redaction import redact_phone
 logger = logging.getLogger("wa.webhook")
 router = APIRouter()
 
@@ -63,20 +67,36 @@ async def receive_message(request: Request,
     # SDLC-WA-016: la firma la verifica el `WebhookAuthenticator` del root
     # (403 firma mala/ausente, 503 sin secreto salvo el opt-in de desarrollo).
     client_host = request.client.host if request.client else "?"
+    ledger = _ledger(runtime)
     rejected = _authenticator(runtime).rejection_status(
         body, request.headers.get(SIGNATURE_HEADER, ""), client_host)
     if rejected is not None:
+        # SDLC-WA-010: el intento queda consultable, no sólo en el log.
+        if ledger is not None:
+            ledger.record_rejection(
+                META, REASON_INVALID_SIGNATURE if rejected == 403 else REASON_UNSIGNED,
+                body=body, client_host=client_host)
         return Response(status_code=rejected)
 
     # Nota (WA-1): a diferencia de MercadoPago, el esquema
     # X-Hub-Signature-256 de Meta no incluye un timestamp firmado, así que no
     # hay forma sólida de acotar una ventana de replay a nivel de firma aquí.
-    # La mitigación real contra reprocesamiento es el dedupe por message_id
-    # de abajo (`_process_incoming`).
+    # SDLC-WA-010: la defensa contra el reenvío es el registro de entregas
+    # (hash del cuerpo, único por proveedor), además del dedupe por message_id.
     try:
         data = loads_decimal(body)
     except Exception:
         return {"status": "error", "detail": "invalid json"}
+
+    delivery_id = None
+    if ledger is not None:
+        event_id = meta_event_id(data)
+        delivery_id = ledger.claim(META, body, event_id)
+        if delivery_id is None:
+            logger.warning("Entrega repetida del webhook de Meta desde %s; no se procesa", client_host)
+            ledger.record_rejection(META, REASON_REPLAY, body=body, client_host=client_host,
+                                    provider_event_id=event_id)
+            return {"status": "duplicate"}
 
     # Ignorar status updates (read receipts, etc.)
     if RateLimiter.is_status_update(data):
@@ -95,8 +115,19 @@ async def receive_message(request: Request,
     if failed:
         # Ya no se responde 200 ante una falla: Meta reentrega el POST y los
         # mensajes que sí se procesaron se descartan por su marca de visto.
+        # SDLC-WA-010: se suelta el reclamo de la entrega para que la
+        # reentrega no se tome por repetición.
+        if ledger is not None:
+            ledger.release(delivery_id)
         return Response(status_code=500)
     return {"status": "ok"}
+
+
+def _ledger(runtime: ChannelRuntime):
+    """El registro de entregas del CompositionRoot; una app sin root (un
+    router suelto en una prueba) no registra entregas."""
+    root = runtime.composition_root
+    return root.webhook_delivery_ledger if root is not None else None
 
 
 def _authenticator(runtime: ChannelRuntime) -> WebhookAuthenticator:
@@ -121,7 +152,7 @@ async def _process_incoming(msg: IncomingMessage, runtime: ChannelRuntime) -> bo
     # Rate limiting: el limitador es del runtime de esta app (ajuste 2026-12-02).
     rate_limiter = runtime.rate_limiter
     if rate_limiter is not None and not rate_limiter.is_allowed(msg.from_number):
-        logger.warning("Rate limited: %s", msg.from_number)
+        logger.warning("Rate limited: %s", redact_phone(msg.from_number))
         return True
 
     # Registrar mensaje: el INSERT con message_id UNIQUE es el reclamo. Si otro
@@ -143,7 +174,7 @@ async def _process_incoming(msg: IncomingMessage, runtime: ChannelRuntime) -> bo
             await message_router.route(msg, numero_cfg)
     except Exception as e:
         logger.error("Error procesando mensaje de %s: %s; queda para reentrega",
-                     msg.from_number, e, exc_info=True)
+                     redact_phone(msg.from_number), e, exc_info=True)
         if store and hasattr(store, "forget_message"):
             store.forget_message(msg.message_id)
         return False

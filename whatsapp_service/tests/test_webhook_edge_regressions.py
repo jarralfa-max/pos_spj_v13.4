@@ -1,25 +1,12 @@
-import os
-import sys
+"""Regresiones del webhook en vivo (fase 9).
+
+SDLC-WA-048: venía de `pos_spj_v13.4/tests/test_wa_phase9_regression.py`, fuera
+de CI y cargando `config.settings` por ruta (otro objeto de módulo que el que
+lee el webhook); ahora importa el paquete `whatsapp_service`.
+"""
 import json
 import asyncio
-import importlib.util as _ilu
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
-
-
-_HERE = os.path.dirname(os.path.abspath(__file__))
-_WA_ROOT = os.path.abspath(os.path.join(_HERE, "../../whatsapp_service"))
-for _k in list(sys.modules.keys()):
-    if _k == "config" or _k.startswith("config."):
-        del sys.modules[_k]
-if _WA_ROOT not in sys.path:
-    sys.path.insert(0, _WA_ROOT)
-
-_cfg_spec = _ilu.spec_from_file_location("config", os.path.join(_WA_ROOT, "config", "__init__.py"))
-_cfg_mod = _ilu.module_from_spec(_cfg_spec); sys.modules["config"] = _cfg_mod; _cfg_spec.loader.exec_module(_cfg_mod)
-_set_spec = _ilu.spec_from_file_location("config.settings", os.path.join(_WA_ROOT, "config", "settings.py"))
-_set_mod = _ilu.module_from_spec(_set_spec); sys.modules["config.settings"] = _set_mod; _set_spec.loader.exec_module(_set_mod)
-_cfg_mod.settings = _set_mod
 
 
 def _run(coro):
@@ -65,8 +52,8 @@ class _Req:
 
 
 def test_webhook_invalid_signature_returns_403(monkeypatch):
-    import webhook.whatsapp as wh
-    monkeypatch.setattr("config.settings.WA_APP_SECRET", "secret", raising=False)
+    from whatsapp_service.webhook import whatsapp as wh
+    monkeypatch.setattr("whatsapp_service.config.settings.WA_APP_SECRET", "secret", raising=False)
     # SDLC-WA-016: la firma la verifica el WebhookAuthenticator.
     monkeypatch.setattr("whatsapp_service.bootstrap.webhook_authenticator.verify_signature",
                         lambda *_args, **_kwargs: False)
@@ -76,7 +63,7 @@ def test_webhook_invalid_signature_returns_403(monkeypatch):
 
 
 def test_webhook_status_update_is_ignored(monkeypatch):
-    import webhook.whatsapp as wh
+    from whatsapp_service.webhook import whatsapp as wh
     monkeypatch.setenv("WA_ALLOW_UNSIGNED_WEBHOOKS", "1")
     req = _Req({"entry": [{"changes": [{"value": {"statuses": [{"id": "x", "status": "read"}]}}]}]})
     out = _run(wh.receive_message(req, _runtime()))
@@ -84,7 +71,7 @@ def test_webhook_status_update_is_ignored(monkeypatch):
 
 
 def test_webhook_group_message_is_ignored(monkeypatch):
-    import webhook.whatsapp as wh
+    from whatsapp_service.webhook import whatsapp as wh
     monkeypatch.setenv("WA_ALLOW_UNSIGNED_WEBHOOKS", "1")
     req = _Req(_text_payload(from_number="12036300@g.us"))
     out = _run(wh.receive_message(req, _runtime()))
@@ -92,7 +79,7 @@ def test_webhook_group_message_is_ignored(monkeypatch):
 
 
 def test_webhook_rate_limit_blocks_processing(monkeypatch):
-    import webhook.whatsapp as wh
+    from whatsapp_service.webhook import whatsapp as wh
     monkeypatch.setenv("WA_ALLOW_UNSIGNED_WEBHOOKS", "1")
     store = SimpleNamespace(
         is_duplicate=lambda _mid: False,
@@ -114,7 +101,7 @@ def test_webhook_rate_limit_blocks_processing(monkeypatch):
 
 
 def test_sender_fails_without_credentials(monkeypatch):
-    import messaging.sender as sender
+    from whatsapp_service.messaging import sender
     monkeypatch.setattr(sender, "_get_whatsapp_config", lambda _sid=None: (_ for _ in ()).throw(ValueError("no config")))
     ok = _run(sender.send_text("+5215550001111", "hola"))
     assert ok is False

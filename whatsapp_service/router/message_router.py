@@ -41,6 +41,7 @@ from whatsapp_service.messaging.sender import replying_from, send_text
 from whatsapp_service.middleware.handoff import HandoffService
 from whatsapp_service.ai.intent_resolver import IntentResolver
 
+from whatsapp_service.infrastructure.security.redaction import redact_phone
 logger = logging.getLogger("wa.router")
 
 
@@ -325,7 +326,7 @@ class MessageRouter:
         intent = await self.intent_resolver.resolve(msg, ctx)
         rc.intent = intent
         logger.info("MSG %s → intent=%s, state=%s, products=%d",
-                    msg.from_number, intent.intent, ctx.state.value,
+                    redact_phone(msg.from_number), intent.intent, ctx.state.value,
                     len(getattr(intent, "products", []) or []))
 
         if intent.intent in ("sucursal", "change_branch"):

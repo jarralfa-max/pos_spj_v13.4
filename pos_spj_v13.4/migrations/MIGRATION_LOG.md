@@ -5,6 +5,25 @@ documentarse aquí antes del commit.
 
 ---
 
+## 490 — registro de entregas y rechazos de los webhooks del canal WhatsApp (SDLC-WA-010) — 2026-12-07
+
+- `whatsapp_webhook_deliveries`: cada entrega aceptada del webhook de Meta o de Mercado Pago con el
+  SHA-256 del cuerpo y el id del evento del proveedor (`message_id`/estados de Meta, `x-request-id`
+  de Mercado Pago). `UNIQUE (provider, payload_sha256)`: un cuerpo firmado reenviado no se procesa
+  dos veces. Si el procesamiento falla, el microservicio suelta el reclamo para que el reintento del
+  proveedor sí se procese.
+- `whatsapp_webhook_rejections`: intentos rechazados (firma inválida, sin secreto, repetición) con
+  motivo, IP, hash e id del evento; nunca el cuerpo ni secretos. Índice por `(provider, received_at)`
+  para el contador de alertas (`/diagnostics` → `webhook_rejections`).
+- El DDL vive en `migrations/whatsapp_runtime.py::create_webhook_ledger`: lo llama la 442 en bases nuevas
+  y esta migración en las que ya corrieron la 442. Las dos tablas entran en `CHANNEL_TABLES`: el
+  microservicio no arranca sin ellas (sólo valida, no crea).
+- Aditiva e idempotente. Probada con el motor oficial sobre bases temporales (nueva, y una anterior a la
+  490 simulada quitando las dos tablas) en
+  `tests/integration/migrations/test_490_whatsapp_webhook_delivery_ledger.py`. No se probó sobre una
+  base real.
+- Reversa: borrar las dos tablas y la versión 490 (el microservicio no arranca hasta volver a correrla).
+
 ## p008 (carril PostgreSQL central) — réplica central de seguridad con historia (SDLC-SYNC-006) — 2026-12-02
 
 - Decisión del responsable (2026-12-02, D1–D6 opción a; DV3–DV5): `central_security_versions` guarda una

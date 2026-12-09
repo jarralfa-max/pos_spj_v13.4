@@ -71,6 +71,31 @@ jobs:
           for file in frontend/web/logistics/*.js; do node --check "$file"; done
           node --test tests/pwa/*.test.mjs
 
+  # SDLC-WA-048: el microservicio de WhatsApp vive en la raíz del repositorio
+  # (whatsapp_service/), fuera de pos_spj_v13.4/tests: ningún otro job corre sus
+  # pruebas. PYTHONPATH pone backend/ y migrations/ (pos_spj_v13.4/) y el paquete
+  # whatsapp_service (raíz) en la ruta, igual que el runtime empaquetado.
+  whatsapp-service:
+    runs-on: ubuntu-latest
+    env:
+      PYTHONUNBUFFERED: "1"
+      PYTHONPATH: ${{ github.workspace }}/pos_spj_v13.4:${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install WhatsApp channel dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgl1 libegl1 libxkbcommon-x11-0
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+          pip install pytest pyyaml fastapi starlette httpx anyio
+      - name: WhatsApp channel tests
+        run: |
+          python -m pytest whatsapp_service/tests -q
+
   # Arquitectura híbrida, Slice 3: el esquema central contra un PostgreSQL 16
   # REAL (servicio efímero de GitHub Actions; sin costo ni instalación local).
   central-postgres:

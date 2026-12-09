@@ -47,7 +47,7 @@ def test_quote_accept_converts_to_sale_and_resets_context(monkeypatch):
     result = asyncio.run(_run(flow, ctx, "quote_accept"))
 
     assert result.new_state == FlowState.IDLE
-    flow.orchestrator.convertir_cotizacion_a_venta.assert_called_once_with(cotizacion_id=5, cliente_id=10)
+    flow.orchestrator.convertir_cotizacion_a_venta.assert_called_once_with(cotizacion_id="5", cliente_id=10)  # SDLC-WA-020: id como str
     assert ctx.current_quote_id is None
     assert ctx.current_quote_folio == ""
 

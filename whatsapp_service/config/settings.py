@@ -281,3 +281,50 @@ def get_mp_signature_max_age_seconds() -> int:
 
 def _read_erp_config(key: str, default: str = "") -> str:
     return _secret_store.get(key, default)
+
+
+# ── Retención de mensajes y bitácoras (SDLC-WA-011) ──────────────────────────
+#: (dato de configuración de la instancia WHATSAPP, variable de entorno)
+_RETENTION_SETTINGS = {
+    "message_days": ("message_retention_days", "WA_MESSAGE_RETENTION_DAYS"),
+    "media_days": ("media_retention_days", "WA_MEDIA_RETENTION_DAYS"),
+    "log_days": ("log_retention_days", "WA_LOG_RETENTION_DAYS"),
+}
+
+
+def _retention_days(config_key: str, var: str, default: int) -> int:
+    """Primero la instancia WHATSAPP de Configuración → Integraciones (campo
+    «Configuración», `config_key=<días>`), luego la variable de entorno.
+    Ausente o inválido (no entero o ≤ 0) → `default`."""
+    raw = (_read_erp_config(config_key, "") or "").strip()
+    source = f"{config_key} (Integraciones → WHATSAPP)"
+    if not raw:
+        raw, source = os.getenv(var, "").strip(), var
+    if not raw:
+        return default
+    try:
+        days = int(raw)
+    except ValueError:
+        days = 0
+    if days <= 0:
+        logger.warning("%s inválido (%r); se usa %d.", source, raw, default)
+        return default
+    return days
+
+
+def get_message_retention_policy():
+    """Días de retención, leídos en cada llamada (decisión 2026-12-08):
+
+    - texto de mensajes: `message_retention_days` / `WA_MESSAGE_RETENTION_DAYS`, 90;
+    - media: `media_retention_days` / `WA_MEDIA_RETENTION_DAYS`, 7;
+    - bitácoras (`wa_event_log`, `whatsapp_webhook_deliveries`):
+      `log_retention_days` / `WA_LOG_RETENTION_DAYS`, 90.
+    """
+    from whatsapp_service.domain.whatsapp.value_objects import message_retention_policy as p
+
+    defaults = {"message_days": p.DEFAULT_MESSAGE_RETENTION_DAYS,
+                "media_days": p.DEFAULT_MEDIA_RETENTION_DAYS,
+                "log_days": p.DEFAULT_LOG_RETENTION_DAYS}
+    return p.MessageRetentionPolicy(**{
+        field: _retention_days(config_key, var, defaults[field])
+        for field, (config_key, var) in _RETENTION_SETTINGS.items()})

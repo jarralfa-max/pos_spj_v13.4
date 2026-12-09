@@ -107,10 +107,20 @@ def build_channel_runtime(erp, settings: ChannelSettings, *, resources: ExitStac
     # los envíos fallidos mientras el servicio vive.
     from whatsapp_service.bootstrap.channel_workers import ChannelWorkers
 
+    # SDLC-WA-011: purga programada de mensajes (90 días por omisión) y de
+    # bitácoras del canal (90 días) vencidos; decisión 2026-12-08.
+    from whatsapp_service.application.message_retention_service import MessageRetentionService
+    from whatsapp_service.config import settings as channel_settings
+
+    retention = MessageRetentionService(
+        conversation_db=store.db, erp_db=erp.db, events=events,
+        policy=channel_settings.get_message_retention_policy)
+
     workers = ChannelWorkers(
         dispatcher=composition_root.outbound_dispatcher,
         inbox_worker=composition_root.inbox_worker,
         sender=sender,
+        retention=retention,
     )
 
     # Límite de mensajes por teléfono: uno por app (ajuste 2026-12-02), así
