@@ -71,6 +71,8 @@ def test_no_loose_sql_files_in_migrations():
 
 
 def test_the_sqlite_lane_stays_in_numeric_order():
-    numericas = [m.version for m in MIGRATIONS if m.version.isdigit()]
-    desde = [v for v in numericas if int(v) >= 354]
-    assert desde == sorted(desde), "engine.MIGRATIONS debe ir en orden numérico desde 354"
+    """`up()` corre las pendientes en el orden de la lista (SDLC-CORE-004, decisión
+    2026-12-09: una estación que salta al máximo recibe las intermedias en orden
+    numérico). Antes se exigía sólo desde 354; la lista entera ya está ordenada."""
+    numericas = [int(m.version) for m in MIGRATIONS if m.version.isdigit()]
+    assert numericas == sorted(numericas), "engine.MIGRATIONS debe ir en orden numérico"

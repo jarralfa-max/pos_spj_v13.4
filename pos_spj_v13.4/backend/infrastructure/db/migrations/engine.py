@@ -408,7 +408,8 @@ MIGRATIONS = [
     _Migration("505",  "migrations.standalone.505_inventory_ledger_line_unit_id"),
     _Migration("506",  "migrations.standalone.506_storage_location_type"),
     # SDLC-CORE-004 (verificación 2026-12-08): 172/173 de Logística sombreadas en
-    # bases migradas con la línea de Inventario del 2026-08-02.
+    # bases migradas con la línea de Inventario del 2026-08-02. Se conserva (2026-12-09);
+    # retirarla = run() vacío, NUNCA quitar esta entrada (ver MIGRATION_LOG).
     _Migration("507",  "migrations.standalone.507_logistics_172_173_reapply"),
     _Migration("525",  "migrations.standalone.525_product_price_revision"),
     _Migration("526",  "migrations.standalone.526_sales_outbox_attempts"),

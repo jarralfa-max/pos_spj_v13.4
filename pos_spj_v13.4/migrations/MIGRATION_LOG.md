@@ -6357,6 +6357,51 @@ worktree dos veces sobre bases temporales (esquema idéntico, `integrity_check` 
 - Reversa: quitarla del motor y borrar su versión de `schema_migrations`; las tablas que haya creado
   son las mismas de 172/173.
 
+**Se conserva (decisión del responsable, 2026-12-09).** La 507 existe sólo para las bases migradas con
+la línea de Inventario del 2026-08-02 (`f877b145` y anteriores de esa línea), donde "172"/"173" quedaron
+marcadas por Inventario y la Logística de 172/173 nunca corrió. En cualquier otra base es un no-op
+probado (`IF NOT EXISTS`, esquema idéntico en dos corridas). **Condición para retirarla:** que todas las
+estaciones estén por encima de 507 (ya la tienen aplicada). Aun entonces NO se quita del registro:
+`SchemaCompatibilityStep` (`backend/bootstrap/steps/schema_compatibility_step.py:40-49`) detiene el
+arranque de una base con versiones que el binario no conoce, así que borrar `"507"` del motor bloquearía
+a todas las estaciones que ya la corrieron. Retirarla = dejar su `run()` vacío y conservar la entrada.
+La «Reversa» de arriba vale sólo para una base de prueba.
+
+### Estación que salta a la versión máxima (2026-12-09, SDLC-CORE-004, sin migración)
+
+Con lotes paralelos el registro tiene huecos (en la integración de la ronda 4: 486, 490, 495–500,
+505–507, 525–527) y la versión de esquema de una estación es el máximo
+(`backend/shared/schema_versions.py`, comparado en `backend/domain/software_distribution/eligibility.py:121`
+y `:126`). Decisión del responsable: se acepta, con tres condiciones fijadas por pruebas.
+
+- **(a) El motor aplica por la lista de aplicadas, en orden.** `up()` recorre `MIGRATIONS` y salta cada
+  versión ya presente en `schema_migrations` (`backend/infrastructure/db/migrations/engine.py:448-453`,
+  `_already_run` en `:419`); no compara contra el máximo. La lista va en orden numérico completo
+  (`tests/architecture/test_standalone_migrations_registered.py::test_the_sqlite_lane_stays_in_numeric_order`,
+  antes sólo desde 354). Prueba: `tests/integration/bootstrap/test_sdlc_core004_station_jump.py` (base con
+  480, 505–507 aplicadas → corren 486, 490, 495, 525 en ese orden; con un motor mutante que compara sólo
+  el máximo falla). Verificado además con las migraciones reales de `fix/integracion-ronda-4`
+  (`25ff1dda`) sobre una base temporal migrada sin 486/490/495–500: el arranque corrió
+  `486, 490, 495, 496, 497, 498, 499, 500`, sin faltantes, `integrity_check` ok, 0 FK.
+- **(b) Respaldo antes de migrar.** Ya existía (SDLC-ARQ-INST-001): `PreMigrationBackupStep`
+  (`backend/bootstrap/steps/pre_migration_backup_step.py:63-80`) calcula pendientes como conjunto
+  (registradas − aplicadas, `:31-38`), así que un hueco por debajo del máximo también cuenta, y respalda con
+  `SQLiteBackupService.create` (API de backup de SQLite, `backend/infrastructure/db/sqlite_backup.py:149`)
+  en `AppPaths.backups_dir` antes de `DatabaseMigrationStep` (`backend/bootstrap/run_database_bootstrap.py:56-65`,
+  `backend/bootstrap/default_steps.py:30-32`). El actualizador respalda además antes de instalar
+  (`backend/application/software_updates/update_transaction.py:140`). Retención: la que ya hay (no se
+  poda). Prueba: el mismo archivo (el respaldo existe antes de que corra la primera intermedia y no
+  contiene ninguna de ellas; ambas secuencias de arranque respaldan justo antes de migrar).
+- **(c) Lo nuevo va por encima de lo publicado.** «Publicada» = registrada en el commit de la última
+  etiqueta `v*`; se guarda versionado en `backend/infrastructure/db/migrations/published.py`
+  (`PUBLISHED_TAG`, `PUBLISHED_VERSIONS`) para no depender de git en CI. La guardia
+  `tests/architecture/test_migrations_above_published.py` falla si una versión registrada que no está
+  publicada es <= la máxima publicada. **Al liberar (responsable), antes de etiquetar:**
+  `python scripts/release/record_published_migrations.py vX.Y.Z`, commit, y la etiqueta sobre ese commit.
+  Valor actual: no existe ninguna etiqueta `v*` (`git tag -l 'v*'` vacío, local y `origin`), así que lo
+  publicado está vacío y la guardia todavía no restringe nada. Las de la ronda 4 (486, 490, 495–500,
+  505–507, 525–527) pasan; también pasarían contra el registro de `sdlc/sdlc-sync-006` (máximo 485).
+
 ### 525 — revisiones de una línea de precio (2026-12-07, SDLC-PRICE-001)
 
 - Tabla `product_price_revision` en `backend/infrastructure/db/schema/pricing_schema.py`; la 525
