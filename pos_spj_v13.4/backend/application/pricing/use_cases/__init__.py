@@ -20,6 +20,7 @@ from backend.application.pricing.use_cases.price_list_use_cases import (
 )
 from backend.application.pricing.use_cases.product_price_use_cases import (
     ApplyPriceToSelectionUseCase,
+    ReviseProductPriceUseCase,
     SetProductPriceUseCase,
     SetVolumePriceUseCase,
 )
@@ -32,6 +33,7 @@ __all__ = [
     "DuplicatePriceListUseCase",
     "SubmitPriceListUseCase",
     "ApplyPriceToSelectionUseCase",
+    "ReviseProductPriceUseCase",
     "SetProductPriceUseCase",
     "SetVolumePriceUseCase",
 ]

@@ -139,6 +139,10 @@ class PricingPresenter:
     def set_product_price(self, **fields) -> tuple[bool, str, dict]:
         return self._run("set_price", **fields)
 
+    def revise_product_price(self, **fields) -> tuple[bool, str, dict]:
+        """«Cambiar precio» de una lista aprobada o activa (SDLC-PRICE-001)."""
+        return self._run("revise_price", **fields)
+
     def set_volume_price(self, **fields) -> tuple[bool, str, dict]:
         return self._run("set_volume", **fields)
 

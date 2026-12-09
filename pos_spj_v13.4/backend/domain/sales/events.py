@@ -15,6 +15,7 @@ yet — confirmed none exists as of SALES-3.
 from datetime import datetime, timezone
 
 from backend.shared.ids import new_uuid, validate_uuidv7
+from backend.shared.operation_state import OperationState
 
 
 class SaleEvents:
@@ -52,12 +53,25 @@ ALL_SALE_EVENTS = frozenset(
 )
 
 
+#: SDLC-ARQ-IDEM-005: estado común de la operación que cierra cada evento
+#: terminal. Viaja dentro de `payload`, que es lo que leen Finanzas
+#: (`finance_translator`) y la replicación (`replication_sources`).
+TERMINAL_OPERATION_STATE = {
+    SaleEvents.COMPLETED: OperationState.CONFIRMED,
+    SaleEvents.CANCELLED: OperationState.REJECTED,
+    SaleEvents.RETURNED: OperationState.COMPENSATED,
+    SaleEvents.REVERSED: OperationState.COMPENSATED,
+}
+
+
 def sale_event_payload(event_name: str, *, operation_id: str, entity_id: str,
                         branch_id: str, user_id: str, **payload: object) -> dict[str, object]:
     if event_name not in ALL_SALE_EVENTS:
         raise ValueError(f"Unknown canonical Sale event: {event_name}")
     for value in (operation_id, entity_id, branch_id, user_id):
         validate_uuidv7(value)
+    if event_name in TERMINAL_OPERATION_STATE:
+        payload.setdefault("operation_state", TERMINAL_OPERATION_STATE[event_name].value)
     event_id = new_uuid()
     if event_id in {operation_id, entity_id}:
         raise ValueError("event_id, operation_id and entity_id must be distinct")

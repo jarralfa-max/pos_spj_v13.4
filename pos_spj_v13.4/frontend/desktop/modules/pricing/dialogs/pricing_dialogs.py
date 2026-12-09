@@ -233,6 +233,66 @@ class ProductPriceFormDialog(_PricingDialog):
         return datos
 
 
+class PriceRevisionDialog(_PricingDialog):
+    """«Cambiar precio» de una línea de una lista aprobada o activa
+    (SDLC-PRICE-001).
+
+    No reescribe la línea: registra un cambio con vigencia y motivo, y el
+    cobro usa el cambio vigente. Sin fecha de fin, rige hasta el siguiente
+    cambio; con fecha de fin es un precio temporal.
+    """
+
+    def __init__(self, parent=None, *, initial=None) -> None:
+        datos = dict(initial or {})
+        producto = " · ".join(str(v) for v in (datos.get("product_code"),
+                                               datos.get("product_name")) if v)
+        super().__init__(parent, title=f"Cambiar precio {producto}".strip())
+        self._price = MoneyInput()
+        self._min_price = MoneyInput()
+        self._from = DateInput()
+        self._bounded = QCheckBox("Precio temporal (con fecha de fin)")
+        self._to = DateInput()
+        self._reason = StandardLineEdit(placeholder="Motivo del cambio")
+        self._price.set_decimal_value(datos.get("sale_price"))
+        self._min_price.set_decimal_value(datos.get("min_price"))
+        self._from.set_date_value(date.today())
+        self._to.set_date_value(date.today())
+        self.form.addRow("Precio de venta *", self._price)
+        self.form.addRow("Precio mínimo", self._min_price)
+        self.form.addRow("Vigente desde *", self._from)
+        self.form.addRow("", self._bounded)
+        self.form.addRow("Vigente hasta", self._to)
+        self.form.addRow("Motivo *", self._reason)
+        self.form.addRow("", _hint(
+            "La lista no se duplica ni se reescribe: el cambio queda registrado con "
+            "su vigencia, motivo y autor, y el cobro usa el que rige ese día. Puede "
+            "programarse a futuro."))
+        self._finish("Registrar cambio")
+
+    def _error(self) -> str | None:
+        if self._price.decimal_value() <= 0:
+            return "El precio de venta debe ser mayor a cero."
+        minimo = self._min_price.decimal_value()
+        if minimo > 0 and self._price.decimal_value() < minimo:
+            return "El precio de venta no puede ser menor al mínimo."
+        if self._bounded.isChecked() and self._to.date_value() < self._from.date_value():
+            return "La vigencia no puede terminar antes de empezar."
+        if not self._reason.value().strip():
+            return "Escribe el motivo del cambio."
+        return None
+
+    def values(self) -> dict:
+        minimo = self._min_price.decimal_value()
+        return {
+            "sale_price": str(self._price.decimal_value()),
+            "min_price": str(minimo) if minimo > 0 else None,
+            "effective_from": self._from.date_value().isoformat(),
+            "effective_to": (self._to.date_value().isoformat()
+                             if self._bounded.isChecked() else None),
+            "reason": self._reason.value().strip(),
+        }
+
+
 class DuplicatePriceListDialog(_PricingDialog):
     """Código y nombre de la copia.
 

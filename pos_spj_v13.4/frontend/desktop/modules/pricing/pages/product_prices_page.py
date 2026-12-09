@@ -4,9 +4,10 @@ UI only: búsqueda, tabla y acciones. El precio mínimo, la inmutabilidad de una
 lista aprobada y la autorización para vender bajo el mínimo las decide el caso
 de uso, no esta pantalla.
 
-Cuando el precio pertenece a una lista de solo lectura, la pantalla no se
-limita a negarse: ofrece el único camino que el dominio permite —duplicar la
-lista— y abre el precio ya sobre la copia en borrador.
+Cuando el precio pertenece a una lista aprobada o activa, «Editar precio»
+abre «Cambiar precio»: un cambio de esa línea con vigencia y motivo, sin
+duplicar la lista (SDLC-PRICE-001). Para una lista inactiva (historia) sigue
+ofreciendo duplicarla y abre el precio ya sobre la copia en borrador.
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ from frontend.desktop.components.icons import Icons
 from frontend.desktop.modules.pricing.dialogs import (
     BulkPriceDialog,
     DuplicatePriceListDialog,
+    PriceRevisionDialog,
     ProductPriceFormDialog,
     VolumeTierDialog,
 )
@@ -175,6 +177,11 @@ class ProductPricesPage(QWidget):
         if motivo is None:
             self._save_from(self._price_dialog(initial=datos))
             return
+        if str(datos.get("list_status") or "") in ("ACTIVE", "APPROVED"):
+            # SDLC-PRICE-001: un precio de una lista vigente se CAMBIA (revisión
+            # de la línea con vigencia y motivo), no se duplica la lista.
+            self._revise(datos)
+            return
         # Lista de solo lectura: decir POR QUÉ y ofrecer la salida (duplicar),
         # salvo que el estado guardado no se reconozca — eso es un dato que
         # corregir, no una lista que copiar.
@@ -194,6 +201,14 @@ class ProductPricesPage(QWidget):
             # Upsert por (lista, producto, sucursal): guardar sobre la copia
             # reescribe el precio copiado, no crea otro.
             self._save_from(self._price_dialog(initial={**datos, "price_list_id": nueva}))
+
+    def _revise(self, datos: dict) -> None:
+        dialog = PriceRevisionDialog(self, initial=datos)
+        if not dialog.exec_():
+            return
+        ok, msg, _ = self._presenter.revise_product_price(
+            product_price_id=datos["id"], **dialog.values())
+        self._notify(ok, msg)
 
     def _apply_bulk(self) -> None:
         state = self._presenter.price_list_capture_state()

@@ -19,6 +19,7 @@ from __future__ import annotations
 PRICING_TABLES: tuple[str, ...] = (
     "price_list",
     "product_price",
+    "product_price_revision",
     "volume_price",
     "customer_price_list",
     "product_cost",
@@ -59,6 +60,31 @@ _DDL = (
         effective_to TEXT,
         created_at TEXT NOT NULL DEFAULT (datetime('now')),
         UNIQUE(price_list_id, product_id, branch_id),
+        FOREIGN KEY (price_list_id) REFERENCES price_list(id)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS product_price_revision (
+        -- SDLC-PRICE-001: versión nueva de UNA línea de una lista aprobada o
+        -- activa, sin reescribir la fila original de `product_price`.
+        id TEXT NOT NULL PRIMARY KEY,
+        product_price_id TEXT NOT NULL,
+        price_list_id TEXT NOT NULL,
+        product_id TEXT NOT NULL,
+        branch_id TEXT NOT NULL DEFAULT '',
+        sale_price TEXT NOT NULL,              -- Decimal string
+        sale_price_currency TEXT NOT NULL DEFAULT 'MXN',
+        min_price TEXT,
+        min_price_currency TEXT,
+        effective_from TEXT NOT NULL,          -- AAAA-MM-DD
+        effective_to TEXT,                     -- NULL = sin fin
+        reason TEXT NOT NULL,
+        created_by_user_id TEXT NOT NULL,
+        approved_by_user_id TEXT NOT NULL,
+        operation_id TEXT NOT NULL UNIQUE,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        UNIQUE(product_price_id, effective_from),
+        FOREIGN KEY (product_price_id) REFERENCES product_price(id),
         FOREIGN KEY (price_list_id) REFERENCES price_list(id)
     )
     """,
@@ -144,6 +170,8 @@ _INDEXES = (
     "CREATE INDEX IF NOT EXISTS idx_product_price_product ON product_price(product_id, branch_id)",
     "CREATE INDEX IF NOT EXISTS idx_product_price_list ON product_price(price_list_id)",
     "CREATE INDEX IF NOT EXISTS idx_volume_price_pp ON volume_price(product_price_id)",
+    "CREATE INDEX IF NOT EXISTS idx_product_price_revision_line "
+    "ON product_price_revision(product_price_id, effective_from)",
     "CREATE INDEX IF NOT EXISTS idx_customer_price_list_cust ON customer_price_list(customer_id)",
     "CREATE INDEX IF NOT EXISTS idx_product_cost_product ON product_cost(product_id, branch_id)",
     "CREATE INDEX IF NOT EXISTS idx_price_change_log_product ON price_change_log(product_id, created_at)",

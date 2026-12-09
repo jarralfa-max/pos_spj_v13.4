@@ -6177,3 +6177,38 @@ Se agrega `backend/domain/payments` con `PaymentIntent`, catálogos de canal/mé
 - Probada sobre bases temporales en memoria (cadena completa m000 + motor, y re-ejecución idempotente);
   no se probó sobre una copia de la base real (fuera del worktree del lote).
 - Reversa: borrar las cinco tablas, las filas `ACTIVOS:*` de `document_number_sequences` y la versión 450.
+
+### 525 — revisiones de una línea de precio (2026-12-07, SDLC-PRICE-001)
+
+- Tabla `product_price_revision` en `backend/infrastructure/db/schema/pricing_schema.py`; la 525
+  re-ejecuta el idempotente `create_pricing_schema` (patrón de la 259). Sólo agrega una tabla y un
+  índice; ninguna fila de `product_price` cambia.
+- «Cambiar precio» sobre una lista aprobada o activa registra una revisión de la línea (vigencia,
+  motivo, autor, aprobador = autor por decisión del 2026-11-02, mínimo). Rige la revisión vigente que
+  empezó más tarde; una revisión con fin no se interrumpe; misma fecha de inicio se rechaza.
+- Probada con el motor completo sobre bases temporales (nueva y migrada sin la 525, con un precio
+  previo) en `tests/integration/migrations/test_525_product_price_revision.py`; no sobre una copia de
+  la base real (fuera del worktree del lote).
+- Reversa: eliminar la tabla y la versión 525; el precio vuelve a ser el de la línea.
+
+### 526 — intentos y último error del outbox de ventas (2026-12-07, SDLC-SALES-003)
+
+- `sales_outbox.attempt_count` (INTEGER NOT NULL DEFAULT 0) y `last_error` (TEXT) vía
+  `create_sales_schema` (`_UPGRADE_COLUMNS`, patrón 356). Filas existentes: 0 intentos, sin error.
+- `dispatch_sales_outbox` cuenta cada fallo y guarda el error; tras `MAX_ATTEMPTS` (10, como
+  `cash_outbox`) el evento pasa a DEAD_LETTER y deja de reintentarse. `sales_outbox_health` lo muestra.
+- Probada en `tests/integration/migrations/test_526_sales_outbox_attempts.py` (motor completo sobre
+  base nueva; forma anterior de la tabla con un evento pendiente). No sobre copia de la base real.
+- Reversa: quitar las dos columnas; `UPDATE sales_outbox SET status='PENDING' WHERE status='DEAD_LETTER'`.
+
+### 527 — CHECK de `sales.status` por trigger (2026-12-07, SDLC-ARQ-IDEM-005)
+
+- Dos triggers (`trg_sales_status_check_insert`, `trg_sales_status_check_update`) vía
+  `create_sales_schema` rechazan un estado que no esté en `SaleStatus` (una tabla existente no admite
+  agregar CHECK sin reconstruirla). No modifica filas; las ya inválidas sólo se cuentan en el log.
+- Vocabulario común `backend/shared/operation_state.py` (DRAFT/PENDING/CONFIRMED/REJECTED/COMPENSATED)
+  con mapa por contrato (venta, pago de Caja, outbox, replicación); los eventos terminales de venta
+  llevan `operation_state` en su payload (lo leen Finanzas y la replicación).
+- Probada en `tests/integration/migrations/test_527_sales_status_check.py` (motor completo sobre base
+  nueva; esquema sin triggers con una venta guardada). No sobre copia de la base real.
+- Reversa: quitar los dos triggers.
