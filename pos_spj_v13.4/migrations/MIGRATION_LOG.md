@@ -6214,3 +6214,17 @@ Se agrega `backend/domain/payments` con `PaymentIntent`, catálogos de canal/mé
 - Probada sobre bases temporales en memoria (cadena completa) en
   `tests/integration/test_assets_transfer_use_cases.py`; no sobre una copia de la base real.
 - Reversa: borrar la tabla y la versión 497 de `schema_migrations`.
+
+### 498 — planes y órdenes de trabajo de mantenimiento (2026-12-08, SDLC-ASSET-016)
+
+- `create_assets_maintenance_schema` (en `assets_schema.py`, sólo la llama la 498):
+  `maintenance_plans` (§23), `maintenance_work_orders` (§24-25, folio `OT-<sucursal>-000001` único,
+  sucursal del activo al abrir, proveedor interno/externo/garantía), y la ejecución de §22:
+  `maintenance_work_order_tasks`, `maintenance_work_order_executions` (tramos de trabajo) y
+  `maintenance_work_order_resources` (mano de obra, herramienta, servicio; sin refacciones, ASSET-020).
+- Costos como texto Decimal no negativo (CHECK), nunca REAL. Nada se asienta desde Activos (ASSET-019).
+- Una sola OT por plan y vencimiento (`ux_maintenance_wo_plan_due`, base de la generación de
+  ASSET-017) y un solo tramo de trabajo abierto por orden. UUIDv7 TEXT con CHECK. Idempotente.
+- Probada sobre bases temporales en memoria (cadena completa) en
+  `tests/integration/test_assets_maintenance_use_cases.py`; no sobre una copia de la base real.
+- Reversa: borrar las cinco tablas y la versión 498 de `schema_migrations`.

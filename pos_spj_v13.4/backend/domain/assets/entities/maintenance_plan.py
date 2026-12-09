@@ -42,6 +42,8 @@ class MaintenancePlan:
     external_provider_id: str | None = None
     instructions: str = ""
     status: MaintenancePlanStatus = MaintenancePlanStatus.ACTIVE
+    created_by_user_id: str | None = None
+    version: int = 1
     created_at: str = field(default_factory=_utcnow)
     updated_at: str = field(default_factory=_utcnow)
 
@@ -63,11 +65,35 @@ class MaintenancePlan:
             next_due_at=next_due_at, **extra,
         )
 
+    #: Campos que se editan después de crear el plan (SDLC-ASSET-016).
+    EDITABLE_FIELDS = ("maintenance_type", "frequency_type", "frequency_value",
+                       "meter_trigger", "next_due_at", "priority",
+                       "estimated_duration_minutes", "estimated_cost", "assigned_team",
+                       "external_provider_id", "instructions")
+
+    def update_details(self, **changes) -> None:
+        if self.status is MaintenancePlanStatus.INACTIVE:
+            raise MaintenanceStateInvalidError("No se edita un plan inactivo")
+        unknown = set(changes) - set(self.EDITABLE_FIELDS)
+        if unknown:
+            raise AssetDomainError(f"Campos no editables del plan: {sorted(unknown)}")
+        for name, value in changes.items():
+            setattr(self, name, value)
+        if self.frequency_type is MaintenanceFrequencyType.CUSTOM and not self.frequency_value:
+            raise AssetDomainError(
+                "MaintenancePlan with CUSTOM frequency requires frequency_value")
+        if self.frequency_type is MaintenanceFrequencyType.METER_BASED and not self.meter_trigger:
+            raise AssetDomainError(
+                "MaintenancePlan with METER_BASED frequency requires meter_trigger")
+        self.version += 1
+        self.updated_at = _utcnow()
+
     def reschedule(self, next_due_at: date) -> None:
         if self.status is not MaintenancePlanStatus.ACTIVE:
             raise MaintenanceStateInvalidError(
                 f"No se puede reprogramar un plan en estado {self.status.value}")
         self.next_due_at = next_due_at
+        self.version += 1
         self.updated_at = _utcnow()
 
     def pause(self) -> None:
@@ -75,6 +101,7 @@ class MaintenancePlan:
             raise MaintenanceStateInvalidError(
                 f"No se puede pausar un plan en estado {self.status.value}")
         self.status = MaintenancePlanStatus.PAUSED
+        self.version += 1
         self.updated_at = _utcnow()
 
     def resume(self) -> None:
@@ -82,8 +109,10 @@ class MaintenancePlan:
             raise MaintenanceStateInvalidError(
                 f"No se puede reanudar un plan en estado {self.status.value}")
         self.status = MaintenancePlanStatus.ACTIVE
+        self.version += 1
         self.updated_at = _utcnow()
 
     def deactivate(self) -> None:
         self.status = MaintenancePlanStatus.INACTIVE
+        self.version += 1
         self.updated_at = _utcnow()

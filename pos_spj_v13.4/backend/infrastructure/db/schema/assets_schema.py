@@ -30,6 +30,11 @@ from backend.domain.assets.enums import (
     AssetTagType,
     AssetTransferStatus,
     AssetWarrantyStatus,
+    MaintenanceFrequencyType,
+    MaintenancePlanStatus,
+    MaintenanceProviderType,
+    MaintenanceType,
+    MaintenanceWorkOrderStatus,
 )
 from backend.shared.ids import new_uuid
 
@@ -406,4 +411,148 @@ def create_assets_transfer_schema(conn) -> None:
     for statement in _TRANSFER_DDL:
         conn.execute(statement)
     for index in _TRANSFER_INDEXES:
+        conn.execute(index)
+
+
+# ── SDLC-ASSET-016 (migración 498): planes y órdenes de trabajo ──────────────
+ASSET_MAINTENANCE_TABLES: tuple[str, ...] = (
+    "maintenance_plans",
+    "maintenance_work_orders",
+    "maintenance_work_order_tasks",
+    "maintenance_work_order_executions",
+    "maintenance_work_order_resources",
+)
+
+#: Importe como texto Decimal no negativo (nunca REAL).
+_MONEY = "({0} IS NULL OR (trim({0})<>'' AND {0} NOT LIKE '-%'))"
+
+_MAINTENANCE_DDL = (
+    # §23: plan preventivo. Costos como TEXT Decimal, nunca REAL.
+    f"""
+    CREATE TABLE IF NOT EXISTS maintenance_plans (
+        id                          TEXT NOT NULL PRIMARY KEY CHECK({_uuid('id')}),
+        asset_id                    TEXT NOT NULL REFERENCES asset_registry(id),
+        maintenance_type            TEXT NOT NULL CHECK({_in('maintenance_type', MaintenanceType)}),
+        frequency_type              TEXT NOT NULL CHECK({_in('frequency_type', MaintenanceFrequencyType)}),
+        frequency_value             INTEGER,
+        meter_trigger               TEXT,
+        next_due_at                 TEXT,
+        priority                    TEXT NOT NULL CHECK({_in('priority', AssetCriticality)}),
+        estimated_duration_minutes  INTEGER,
+        estimated_cost              TEXT CHECK({_MONEY.format('estimated_cost')}),
+        currency_code               TEXT NOT NULL DEFAULT 'MXN',
+        assigned_team               TEXT,
+        external_provider_id        TEXT,
+        instructions                TEXT NOT NULL DEFAULT '',
+        status                      TEXT NOT NULL CHECK({_in('status', MaintenancePlanStatus)}),
+        operation_id                TEXT NOT NULL UNIQUE CHECK(trim(operation_id)<>''),
+        created_by_user_id          TEXT,
+        version                     INTEGER NOT NULL DEFAULT 1,
+        created_at                  TEXT NOT NULL,
+        updated_at                  TEXT NOT NULL
+    )
+    """,
+    # §24-25: orden de trabajo con folio por sucursal.
+    f"""
+    CREATE TABLE IF NOT EXISTS maintenance_work_orders (
+        id                    TEXT NOT NULL PRIMARY KEY CHECK({_uuid('id')}),
+        work_order_number     TEXT NOT NULL UNIQUE CHECK(trim(work_order_number)<>''),
+        asset_id              TEXT NOT NULL REFERENCES asset_registry(id),
+        branch_id             TEXT,
+        maintenance_plan_id   TEXT REFERENCES maintenance_plans(id),
+        plan_due_key          TEXT,
+        maintenance_type      TEXT NOT NULL CHECK({_in('maintenance_type', MaintenanceType)}),
+        priority              TEXT NOT NULL CHECK({_in('priority', AssetCriticality)}),
+        status                TEXT NOT NULL CHECK({_in('status', MaintenanceWorkOrderStatus)}),
+        description           TEXT NOT NULL DEFAULT '',
+        reported_issue        TEXT NOT NULL DEFAULT '',
+        provider_type         TEXT NOT NULL CHECK({_in('provider_type', MaintenanceProviderType)}),
+        scheduled_at          TEXT,
+        started_at            TEXT,
+        completed_at          TEXT,
+        assigned_employee_id  TEXT,
+        external_supplier_id  TEXT,
+        estimated_cost        TEXT CHECK({_MONEY.format('estimated_cost')}),
+        actual_cost           TEXT CHECK({_MONEY.format('actual_cost')}),
+        currency_code         TEXT NOT NULL DEFAULT 'MXN',
+        downtime_minutes      INTEGER CHECK(downtime_minutes IS NULL OR downtime_minutes >= 0),
+        resolution            TEXT NOT NULL DEFAULT '',
+        root_cause            TEXT NOT NULL DEFAULT '',
+        created_by_user_id    TEXT,
+        approved_by_user_id   TEXT,
+        operation_id          TEXT NOT NULL UNIQUE CHECK(trim(operation_id)<>''),
+        version               INTEGER NOT NULL DEFAULT 1,
+        created_at            TEXT NOT NULL,
+        updated_at            TEXT NOT NULL
+    )
+    """,
+    # §22 MaintenanceTask: pasos de la orden; se cierran, nunca se borran.
+    f"""
+    CREATE TABLE IF NOT EXISTS maintenance_work_order_tasks (
+        id             TEXT NOT NULL PRIMARY KEY CHECK({_uuid('id')}),
+        work_order_id  TEXT NOT NULL REFERENCES maintenance_work_orders(id),
+        sequence       INTEGER NOT NULL,
+        description    TEXT NOT NULL CHECK(trim(description)<>''),
+        status         TEXT NOT NULL CHECK(status IN ('PENDING','DONE','SKIPPED')),
+        completed_by   TEXT,
+        completed_at   TEXT,
+        notes          TEXT NOT NULL DEFAULT '',
+        UNIQUE(work_order_id, sequence)
+    )
+    """,
+    # §22 MaintenanceExecution: tramos de trabajo (iniciar/reanudar → pausar/completar).
+    f"""
+    CREATE TABLE IF NOT EXISTS maintenance_work_order_executions (
+        id             TEXT NOT NULL PRIMARY KEY CHECK({_uuid('id')}),
+        work_order_id  TEXT NOT NULL REFERENCES maintenance_work_orders(id),
+        started_by     TEXT NOT NULL,
+        started_at     TEXT NOT NULL,
+        ended_at       TEXT,
+        ended_by       TEXT,
+        end_reason     TEXT NOT NULL DEFAULT ''
+    )
+    """,
+    # §22 MaintenanceResource: mano de obra/herramienta/servicio (sin refacciones, ASSET-020).
+    f"""
+    CREATE TABLE IF NOT EXISTS maintenance_work_order_resources (
+        id             TEXT NOT NULL PRIMARY KEY CHECK({_uuid('id')}),
+        work_order_id  TEXT NOT NULL REFERENCES maintenance_work_orders(id),
+        resource_type  TEXT NOT NULL CHECK(resource_type IN ('LABOR','TOOL','SERVICE','OTHER')),
+        description    TEXT NOT NULL CHECK(trim(description)<>''),
+        quantity       TEXT NOT NULL CHECK(trim(quantity)<>''),
+        unit_cost      TEXT NOT NULL CHECK({_MONEY.format('unit_cost')}),
+        currency_code  TEXT NOT NULL DEFAULT 'MXN',
+        employee_id    TEXT,
+        supplier_id    TEXT,
+        recorded_by    TEXT,
+        recorded_at    TEXT NOT NULL
+    )
+    """,
+)
+
+_MAINTENANCE_INDEXES = (
+    # Una sola OT por plan y vencimiento (idempotencia del generador, SDLC-ASSET-017).
+    "CREATE UNIQUE INDEX IF NOT EXISTS ux_maintenance_wo_plan_due"
+    " ON maintenance_work_orders(maintenance_plan_id, plan_due_key)"
+    " WHERE maintenance_plan_id IS NOT NULL AND plan_due_key IS NOT NULL",
+    # Un solo tramo de trabajo abierto por orden.
+    "CREATE UNIQUE INDEX IF NOT EXISTS ux_maintenance_execution_open"
+    " ON maintenance_work_order_executions(work_order_id) WHERE ended_at IS NULL",
+    "CREATE INDEX IF NOT EXISTS ix_maintenance_plans_asset ON maintenance_plans(asset_id, status)",
+    "CREATE INDEX IF NOT EXISTS ix_maintenance_plans_due ON maintenance_plans(status, next_due_at)",
+    "CREATE INDEX IF NOT EXISTS ix_maintenance_wo_asset ON maintenance_work_orders(asset_id, status)",
+    "CREATE INDEX IF NOT EXISTS ix_maintenance_wo_branch"
+    " ON maintenance_work_orders(branch_id, status)",
+    "CREATE INDEX IF NOT EXISTS ix_maintenance_wo_tasks"
+    " ON maintenance_work_order_tasks(work_order_id, sequence)",
+    "CREATE INDEX IF NOT EXISTS ix_maintenance_wo_resources"
+    " ON maintenance_work_order_resources(work_order_id)",
+)
+
+
+def create_assets_maintenance_schema(conn) -> None:
+    """Idempotente. La llama la migración 498 (SDLC-ASSET-016)."""
+    for statement in _MAINTENANCE_DDL:
+        conn.execute(statement)
+    for index in _MAINTENANCE_INDEXES:
         conn.execute(index)

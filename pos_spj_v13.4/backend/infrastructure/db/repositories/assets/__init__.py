@@ -13,6 +13,14 @@ from backend.infrastructure.db.repositories.assets.custody_repositories import (
     SqliteAssetAssignmentRepository,
     SqliteAssetLoanRepository,
 )
+from backend.infrastructure.db.repositories.assets.maintenance_repositories import (
+    SqliteMaintenanceExecutionRepository,
+    SqliteMaintenancePlanRepository,
+    SqliteMaintenanceResourceRepository,
+    SqliteMaintenanceTaskRepository,
+    SqliteMaintenanceWorkOrderRepository,
+    WorkOrderNumberGenerator,
+)
 from backend.infrastructure.db.repositories.assets.operations_repositories import (
     SqliteAssetAuditLog,
     SqliteAssetOutboxRepository,
@@ -40,4 +48,10 @@ __all__ = [
     "SqliteAssetRepository",
     "SqliteAssetTagRepository",
     "SqliteAssetTransferRepository",
+    "SqliteMaintenanceExecutionRepository",
+    "SqliteMaintenancePlanRepository",
+    "SqliteMaintenanceResourceRepository",
+    "SqliteMaintenanceTaskRepository",
+    "SqliteMaintenanceWorkOrderRepository",
+    "WorkOrderNumberGenerator",
 ]

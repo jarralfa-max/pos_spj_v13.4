@@ -22,6 +22,14 @@ from backend.infrastructure.db.repositories.assets.custody_repositories import (
     SqliteAssetAssignmentRepository,
     SqliteAssetLoanRepository,
 )
+from backend.infrastructure.db.repositories.assets.maintenance_repositories import (
+    SqliteMaintenanceExecutionRepository,
+    SqliteMaintenancePlanRepository,
+    SqliteMaintenanceResourceRepository,
+    SqliteMaintenanceTaskRepository,
+    SqliteMaintenanceWorkOrderRepository,
+    WorkOrderNumberGenerator,
+)
 from backend.infrastructure.db.repositories.assets.operations_repositories import (
     SqliteAssetAuditLog,
     SqliteAssetOutboxRepository,
@@ -54,4 +62,11 @@ class AssetsUnitOfWork(TransactionalUnitOfWork):
         self.loans = SqliteAssetLoanRepository(connection)
         # SDLC-ASSET-015: transferencias entre sucursales.
         self.transfers = SqliteAssetTransferRepository(connection)
+        # SDLC-ASSET-016: planes, órdenes de trabajo y su ejecución.
+        self.maintenance_plans = SqliteMaintenancePlanRepository(connection)
+        self.work_orders = SqliteMaintenanceWorkOrderRepository(connection)
+        self.work_order_numbers = WorkOrderNumberGenerator(connection)
+        self.work_order_tasks = SqliteMaintenanceTaskRepository(connection)
+        self.work_order_executions = SqliteMaintenanceExecutionRepository(connection)
+        self.work_order_resources = SqliteMaintenanceResourceRepository(connection)
         self._completed = False

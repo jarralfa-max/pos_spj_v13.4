@@ -70,6 +70,10 @@ class MaintenanceWorkOrder:
     root_cause: str = ""
     created_by_user_id: str | None = None
     approved_by_user_id: str | None = None
+    #: Sucursal del activo al abrir la orden (folio y alcance, SDLC-ASSET-016).
+    branch_id: str | None = None
+    #: Vencimiento del plan que originó la orden: una sola OT por plan y vencimiento.
+    plan_due_key: str | None = None
     version: int = 1
     created_at: str = field(default_factory=_utcnow)
     updated_at: str = field(default_factory=_utcnow)

@@ -7,6 +7,22 @@ from backend.application.assets.use_cases.custody_use_cases import (
     ReturnAssetUseCase,
     ReturnLoanedAssetUseCase,
 )
+from backend.application.assets.use_cases.maintenance_use_cases import (
+    AddWorkOrderTaskUseCase,
+    ApproveMaintenanceWorkOrderUseCase,
+    AssignMaintenanceWorkOrderUseCase,
+    CancelMaintenanceWorkOrderUseCase,
+    CloseMaintenanceWorkOrderUseCase,
+    CompleteMaintenanceWorkOrderUseCase,
+    CompleteWorkOrderTaskUseCase,
+    CreateCorrectiveWorkOrderUseCase,
+    CreateMaintenancePlanUseCase,
+    GenerateMaintenanceWorkOrderUseCase,
+    PauseMaintenanceWorkOrderUseCase,
+    RecordWorkOrderResourceUseCase,
+    StartMaintenanceWorkOrderUseCase,
+    UpdateMaintenancePlanUseCase,
+)
 from backend.application.assets.use_cases.transfer_use_cases import (
     ApproveAssetTransferUseCase,
     CancelAssetTransferUseCase,
@@ -26,6 +42,20 @@ from backend.application.assets.use_cases.registry_use_cases import (
 )
 
 __all__ = [
+    "AddWorkOrderTaskUseCase",
+    "ApproveMaintenanceWorkOrderUseCase",
+    "AssignMaintenanceWorkOrderUseCase",
+    "CancelMaintenanceWorkOrderUseCase",
+    "CloseMaintenanceWorkOrderUseCase",
+    "CompleteMaintenanceWorkOrderUseCase",
+    "CompleteWorkOrderTaskUseCase",
+    "CreateCorrectiveWorkOrderUseCase",
+    "CreateMaintenancePlanUseCase",
+    "GenerateMaintenanceWorkOrderUseCase",
+    "PauseMaintenanceWorkOrderUseCase",
+    "RecordWorkOrderResourceUseCase",
+    "StartMaintenanceWorkOrderUseCase",
+    "UpdateMaintenancePlanUseCase",
     "ApproveAssetTransferUseCase",
     "CancelAssetTransferUseCase",
     "PrepareAssetTransferUseCase",

@@ -19,6 +19,22 @@ from backend.application.assets.use_cases.custody_use_cases import (
     ReturnAssetUseCase,
     ReturnLoanedAssetUseCase,
 )
+from backend.application.assets.use_cases.maintenance_use_cases import (
+    AddWorkOrderTaskUseCase,
+    ApproveMaintenanceWorkOrderUseCase,
+    AssignMaintenanceWorkOrderUseCase,
+    CancelMaintenanceWorkOrderUseCase,
+    CloseMaintenanceWorkOrderUseCase,
+    CompleteMaintenanceWorkOrderUseCase,
+    CompleteWorkOrderTaskUseCase,
+    CreateCorrectiveWorkOrderUseCase,
+    CreateMaintenancePlanUseCase,
+    GenerateMaintenanceWorkOrderUseCase,
+    PauseMaintenanceWorkOrderUseCase,
+    RecordWorkOrderResourceUseCase,
+    StartMaintenanceWorkOrderUseCase,
+    UpdateMaintenancePlanUseCase,
+)
 from backend.application.assets.use_cases.transfer_use_cases import (
     ApproveAssetTransferUseCase,
     CancelAssetTransferUseCase,
@@ -59,7 +75,41 @@ REGISTRY_USE_CASES: dict[str, type] = {
     "receive_transfer": ReceiveTransferredAssetUseCase,
     "reject_transfer": RejectAssetTransferUseCase,
     "cancel_transfer": CancelAssetTransferUseCase,
+    # SDLC-ASSET-016: planes y órdenes de trabajo (§66) y su ejecución (§22).
+    "create_maintenance_plan": CreateMaintenancePlanUseCase,
+    "update_maintenance_plan": UpdateMaintenancePlanUseCase,
+    "generate_work_order": GenerateMaintenanceWorkOrderUseCase,
+    "create_corrective_work_order": CreateCorrectiveWorkOrderUseCase,
+    "approve_work_order": ApproveMaintenanceWorkOrderUseCase,
+    "assign_work_order": AssignMaintenanceWorkOrderUseCase,
+    "start_work_order": StartMaintenanceWorkOrderUseCase,
+    "pause_work_order": PauseMaintenanceWorkOrderUseCase,
+    "complete_work_order": CompleteMaintenanceWorkOrderUseCase,
+    "close_work_order": CloseMaintenanceWorkOrderUseCase,
+    "cancel_work_order": CancelMaintenanceWorkOrderUseCase,
+    "add_work_order_task": AddWorkOrderTaskUseCase,
+    "complete_work_order_task": CompleteWorkOrderTaskUseCase,
+    "record_work_order_resource": RecordWorkOrderResourceUseCase,
 }
+
+
+#: Casos de uso de mantenimiento (reciben los lookups de RRHH y Compras).
+MAINTENANCE_USE_CASE_NAMES = (
+    "create_maintenance_plan",
+    "update_maintenance_plan",
+    "generate_work_order",
+    "create_corrective_work_order",
+    "approve_work_order",
+    "assign_work_order",
+    "start_work_order",
+    "pause_work_order",
+    "complete_work_order",
+    "close_work_order",
+    "cancel_work_order",
+    "add_work_order_task",
+    "complete_work_order_task",
+    "record_work_order_resource",
+)
 
 
 class AssetCommandService:
@@ -105,9 +155,18 @@ def _extra_dependencies(connection) -> dict[str, dict[str, Any]]:
     """Dependencias propias de algunos casos de uso (lookups de RRHH/Compras)."""
     from backend.application.assets.integrations.hr_employee_lookup import HrEmployeeLookup
 
+    from backend.application.assets.integrations.procurement_supplier_lookup import (
+        ProcurementSupplierLookup,
+    )
+
     employees = {"employee_lookup": HrEmployeeLookup(connection)}
-    return {name: employees for name in ("assign_asset", "return_asset", "loan_asset",
-                                         "return_loaned_asset")}
+    extra = {name: employees for name in ("assign_asset", "return_asset", "loan_asset",
+                                          "return_loaned_asset")}
+    # SDLC-ASSET-016: técnico por RRHH y proveedor externo por el maestro de Compras.
+    maintenance = {"employee_lookup": employees["employee_lookup"],
+                   "supplier_lookup": ProcurementSupplierLookup(connection)}
+    extra.update({name: maintenance for name in MAINTENANCE_USE_CASE_NAMES})
+    return extra
 
 
 __all__ = ["AssetCommandContext", "AssetCommandService", "build_asset_command_service"]
