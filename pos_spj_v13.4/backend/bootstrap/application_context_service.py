@@ -31,6 +31,7 @@ from backend.bootstrap.application_context import ApplicationContext, FeatureCon
 from backend.bootstrap.application_context_errors import (
     BranchNotFoundError,
     ContextSwitchNotAllowedError,
+    WorkstationSwitchNotAllowedError,
 )
 from backend.bootstrap.application_context_events import (
     APPLICATION_CONTEXT_CHANGED,
@@ -58,6 +59,8 @@ OpenOperationsChecker = Callable[[], bool]
 SiteAccessChecker = Callable[[str, str], bool]
 RolesLoader = Callable[[str, str], tuple]
 SiteCapabilitiesLoader = Callable[[str], Optional[frozenset]]
+#: () → tipo de ESTA estación (`workstations.workstation_type`); `""` si no hay registro.
+StationTypeLoader = Callable[[], str]
 
 
 class ApplicationContextService:
@@ -72,6 +75,7 @@ class ApplicationContextService:
         site_access_checker: Optional[SiteAccessChecker] = None,
         roles_loader: Optional[RolesLoader] = None,
         site_capabilities_loader: Optional[SiteCapabilitiesLoader] = None,
+        station_type_loader: Optional[StationTypeLoader] = None,
     ) -> None:
         self._resolve_branch = branch_resolver
         self._load_permissions = permissions_loader
@@ -81,6 +85,7 @@ class ApplicationContextService:
         self._covers = site_access_checker
         self._load_roles = roles_loader
         self._load_site_capabilities = site_capabilities_loader
+        self._load_station_type = station_type_loader
 
     def change_branch(
         self, context: ApplicationContext, *, new_branch_id: str, now: datetime | None = None,
@@ -119,6 +124,48 @@ class ApplicationContextService:
             "user_id": context.user_id, "from_branch_id": context.branch_id, "to_branch_id": branch_id,
         })
         return self._rebuild_at(context, branch_id)
+
+    def switch_session_branch(
+        self, context: ApplicationContext, *, branch_id: str,
+    ) -> ApplicationContext:
+        """«Cambiar sucursal» del shell (SDLC-UI-016): la sesión opera otra sucursal
+        y el anclaje de la estación se conserva.
+
+        Decisión del responsable (2026-11-02): lo que autoriza el cambio es que el
+        usuario tenga acceso en la sucursal destino (y que vuelva a escribir su
+        contraseña, que verifica `SwitchSessionBranchUseCase`), no el permiso plano
+        `APPLICATION_CONTEXT_SWITCH`, que no está en el catálogo. Sin verificador de
+        alcance se niega (falla cerrado): no se puede saber si el usuario tiene
+        acceso allí. Un turno de caja abierto no lo impide.
+
+        Condición de esa aceptación (decisión 2026-12-08, SDLC-ARQ-SCOPE-001): sólo
+        en estaciones LOGISTICS, BACK_OFFICE o ADMIN. En POS, con tipo desconocido o
+        sin poder leer el tipo de la estación se niega (falla cerrado).
+        """
+        if not self.session_branch_switch_allowed():
+            raise WorkstationSwitchNotAllowedError()
+        if self._covers is None:
+            raise ContextSwitchNotAllowedError(
+                "No se puede verificar su acceso a otras sucursales en esta base.")
+        self._audit(APPLICATION_CONTEXT_CHANGING, {
+            "user_id": context.user_id, "from_branch_id": context.branch_id, "to_branch_id": branch_id,
+        })
+        return self._rebuild_at(context, branch_id)
+
+    def session_branch_switch_allowed(self) -> bool:
+        """¿Esta estación ofrece «Cambiar sucursal»? Falla cerrado: sin lector del
+        tipo de estación, o si la lectura falla, la respuesta es no."""
+        from backend.domain.organization.branchless_session import (
+            session_branch_switch_allowed,
+        )
+
+        if self._load_station_type is None:
+            return False
+        try:
+            tipo = self._load_station_type()
+        except Exception:  # noqa: BLE001 - sin tipo legible no se ofrece (falla cerrado)
+            return False
+        return session_branch_switch_allowed(tipo)
 
     def _rebuild_at(self, context: ApplicationContext, new_branch_id: str) -> ApplicationContext:
         branch = self._resolve_branch(new_branch_id)

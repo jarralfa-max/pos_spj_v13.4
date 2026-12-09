@@ -75,6 +75,7 @@ class SidebarResolver:
                 group=item.group, order=item.order,
                 badge_count=self._badges.count_for(item.badge_key) if item.badge_key else None,
                 is_active=(item.route_id == current_route_id),
+                keywords=item.keywords,
             ))
         return tuple(resolved)
 

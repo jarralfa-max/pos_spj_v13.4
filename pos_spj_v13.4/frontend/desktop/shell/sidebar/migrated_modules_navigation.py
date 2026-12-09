@@ -18,7 +18,8 @@ verbatim (minus the emoji prefix — new-shell icons are semantic
 identifiers, not emoji; see `test_no_emoji_icons_in_new_frontend`), so a
 user moving from the legacy menu to this one sees the same names. `order`
 follows the same top-to-bottom sequence `menu_lateral.py` already uses for
-these 9 buttons.
+these 9 buttons. (SDLC-UI-012 replaced that sequence with the approved
+grouped order below.)
 
 Not itself wired into `NavigationItemRegistry` here — `register_migrated_
 modules_navigation()` is a small helper for whatever composes the real
@@ -122,115 +123,143 @@ from frontend.desktop.modules.transfers.shell_registration import (
 from frontend.desktop.shell.sidebar.navigation_item_definition import NavigationItemDefinition
 from frontend.desktop.shell.sidebar.navigation_item_registry import NavigationItemRegistry
 
-MIGRATED_MODULES_GROUP = "operacion"
+# SDLC-UI-012 — orden y grupos aprobados por el responsable (BACKLOG,
+# Decisiones aprobadas 2026-11-02). Antes todo vivía en un solo grupo
+# técnico `operacion` que se imprimía crudo como encabezado.
+#   1. Inicio (Dashboard)   — no hay pantalla todavía; queda fuera del alcance.
+#   2. Ventas y clientes    — POS, CRM, Repartos, WhatsApp (WhatsApp no tiene
+#                             módulo de escritorio).
+#   3. Abastecimiento y Distribución — Compras, Transferencias, Logística.
+#   4. Inventarios y Producción — Inventario, Productos, Precios, Producción, Merma.
+#   5. Administración       — Activos, Finanzas, RRHH, BI («Reportes»).
+#   6. Sistema              — Configuración, siempre al final.
+# Caja y Fidelidad no aparecían en la lista aprobada. Decisión del responsable
+# (2026-12-08): el grupo «Ventas y clientes» abre con POS, Caja, Clientes (CRM),
+# Fidelidad, en ese orden; Pedidos y Reparto (Repartos) va después.
+GROUP_VENTAS = "Ventas y clientes"
+GROUP_ABASTECIMIENTO = "Abastecimiento y Distribución"
+GROUP_INVENTARIOS = "Inventarios y Producción"
+GROUP_ADMINISTRACION = "Administración"
+GROUP_SISTEMA = "Sistema"
+
+_GROUP_ORDER = {
+    GROUP_VENTAS: 20,
+    GROUP_ABASTECIMIENTO: 30,
+    GROUP_INVENTARIOS: 40,
+    GROUP_ADMINISTRACION: 50,
+    GROUP_SISTEMA: 60,
+}
+
+
+def _nav(*, group: str, **kwargs) -> NavigationItemDefinition:
+    return NavigationItemDefinition(group=group, group_order=_GROUP_ORDER[group], **kwargs)
+
 
 MIGRATED_MODULES_NAVIGATION_ITEMS: tuple[NavigationItemDefinition, ...] = (
-    NavigationItemDefinition(
+    # --- Ventas y clientes ---
+    _nav(
         item_id="nav.sales_pos", module_id=SALES_POS_MODULE_ID, route_id=SALES_POS_ROUTE_ID,
-        label="Punto de Venta", icon=Icons.SALES, order=10, group=MIGRATED_MODULES_GROUP,
-        required_permission=SALES_POS_REQUIRED_PERMISSION,
+        label="Punto de Venta", icon=Icons.SALES, order=10, group=GROUP_VENTAS,
+        required_permission=SALES_POS_REQUIRED_PERMISSION, keywords=("POS", "Ventas"),
     ),
-    NavigationItemDefinition(
+    _nav(
         item_id="nav.cash_register", module_id=CASH_REGISTER_MODULE_ID, route_id=CASH_REGISTER_ROUTE_ID,
-        label="Caja / Cortes Z", icon=Icons.CASH, order=20, group=MIGRATED_MODULES_GROUP,
-        required_permission=CASH_REGISTER_REQUIRED_PERMISSION,
+        label="Caja / Cortes Z", icon=Icons.CASH, order=20, group=GROUP_VENTAS,
+        required_permission=CASH_REGISTER_REQUIRED_PERMISSION, keywords=("Turno", "Corte"),
     ),
-    NavigationItemDefinition(
-        item_id="nav.inventory", module_id=INVENTORY_MODULE_ID, route_id=INVENTORY_ROUTE_ID,
-        label="Inventario", icon=Icons.INVENTORY, order=30, group=MIGRATED_MODULES_GROUP,
-        required_permission=INVENTORY_REQUIRED_PERMISSION,
-    ),
-    NavigationItemDefinition(
-        item_id="nav.transfers", module_id=TRANSFERS_MODULE_ID, route_id=TRANSFERS_ROUTE_ID,
-        label="Transferencias", icon=Icons.TRANSFERS, order=40, group=MIGRATED_MODULES_GROUP,
-        required_permission=TRANSFERS_REQUIRED_PERMISSION,
-    ),
-    NavigationItemDefinition(
-        item_id="nav.products", module_id=PRODUCTS_MODULE_ID, route_id=PRODUCTS_ROUTE_ID,
-        label="Productos", icon=Icons.PRODUCTS, order=50, group=MIGRATED_MODULES_GROUP,
-        required_permission=PRODUCTS_REQUIRED_PERMISSION,
-    ),
-    NavigationItemDefinition(
+    _nav(
         item_id="nav.customers_crm", module_id=CUSTOMERS_CRM_MODULE_ID, route_id=CUSTOMERS_CRM_ROUTE_ID,
-        label="Clientes y CRM", icon=Icons.CUSTOMERS, order=60, group=MIGRATED_MODULES_GROUP,
+        label="Clientes y CRM", icon=Icons.CUSTOMERS, order=30, group=GROUP_VENTAS,
         required_permission=CUSTOMERS_CRM_REQUIRED_PERMISSION,
     ),
-    NavigationItemDefinition(
-        item_id="nav.purchasing", module_id=PURCHASING_MODULE_ID, route_id=PURCHASING_ROUTE_ID,
-        label="Compras", icon=Icons.PURCHASES, order=70, group=MIGRATED_MODULES_GROUP,
-        required_permission=PURCHASING_REQUIRED_PERMISSION,
-    ),
-    NavigationItemDefinition(
-        item_id="nav.finance", module_id=FINANCE_MODULE_ID, route_id=FINANCE_ROUTE_ID,
-        label="Finanzas", icon=Icons.FINANCE, order=80, group=MIGRATED_MODULES_GROUP,
-        required_permission=FINANCE_REQUIRED_PERMISSION,
-    ),
-    NavigationItemDefinition(
-        item_id="nav.hr", module_id=HR_MODULE_ID, route_id=HR_ROUTE_ID,
-        label="Recursos Humanos", icon=Icons.HR, order=90, group=MIGRATED_MODULES_GROUP,
-        required_permission=HR_REQUIRED_PERMISSION,
-    ),
-    NavigationItemDefinition(
-        item_id="nav.configuracion", module_id=CONFIGURACION_MODULE_ID, route_id=CONFIGURACION_ROUTE_ID,
-        label="Configuración", icon=Icons.SETTINGS, order=100, group=MIGRATED_MODULES_GROUP,
-        required_permission=CONFIGURACION_REQUIRED_PERMISSION,
-    ),
-    NavigationItemDefinition(
-        item_id="nav.business_intelligence", module_id=BUSINESS_INTELLIGENCE_MODULE_ID,
-        route_id=BUSINESS_INTELLIGENCE_ROUTE_ID, label="Inteligencia de Negocios",
-        icon=Icons.ANALYTICS, order=110, group=MIGRATED_MODULES_GROUP,
-        required_permission=BUSINESS_INTELLIGENCE_REQUIRED_PERMISSION,
-    ),
-    NavigationItemDefinition(
-        item_id="nav.losses", module_id=LOSSES_MODULE_ID, route_id=LOSSES_ROUTE_ID,
-        label="Mermas y Pérdidas", icon=Icons.WARNING, order=120, group=MIGRATED_MODULES_GROUP,
-        required_permission=LOSSES_REQUIRED_PERMISSION,
-    ),
-    NavigationItemDefinition(
-        item_id="nav.meat_processing", module_id=MEAT_PROCESSING_MODULE_ID, route_id=MEAT_PROCESSING_ROUTE_ID,
-        label="Producción", icon=Icons.PRODUCTION, order=130, group=MIGRATED_MODULES_GROUP,
-        required_permission=MEAT_PROCESSING_REQUIRED_PERMISSION,
-    ),
-    NavigationItemDefinition(
-        item_id="nav.orders_delivery", module_id=ORDERS_DELIVERY_MODULE_ID, route_id=ORDERS_DELIVERY_ROUTE_ID,
-        label="Pedidos y Reparto", icon=Icons.DELIVERY, order=140, group=MIGRATED_MODULES_GROUP,
-        required_permission=ORDERS_DELIVERY_REQUIRED_PERMISSION,
-    ),
-    # Logística (integración 32cfbf): contenedores, embarques y compra en origen.
-    NavigationItemDefinition(
-        item_id="nav.logistics", module_id=LOGISTICS_MODULE_ID, route_id=LOGISTICS_ROUTE_ID,
-        label="Logística", icon=Icons.DELIVERY, order=145, group=MIGRATED_MODULES_GROUP,
-        required_permission=LOGISTICS_REQUIRED_PERMISSION,
-    ),
-    NavigationItemDefinition(
+    _nav(
         item_id="nav.fidelidad", module_id=FIDELIDAD_MODULE_ID, route_id=FIDELIDAD_ROUTE_ID,
-        label="Fidelidad", icon=Icons.LOYALTY, order=150, group=MIGRATED_MODULES_GROUP,
-        required_permission=FIDELIDAD_REQUIRED_PERMISSION,
+        label="Fidelidad", icon=Icons.LOYALTY, order=40, group=GROUP_VENTAS,
+        required_permission=FIDELIDAD_REQUIRED_PERMISSION, keywords=("Puntos", "Lealtad"),
     ),
     # Tarjetas de fidelidad ya no es entrada global: vive DENTRO de Fidelidad
     # como su propia sección (prompt maestro §5-6, LOY-29).
-    # Activos estaba CONSTRUIDO y sin puerta: 12 archivos de UI que nadie podía
-    # abrir. Ojo con lo que muestra — el módulo no tiene capa de persistencia
-    # (ni repositorios ni tablas), así que abre en estado vacío. El motivo
-    # completo está en su `shell_registration.py`.
-    NavigationItemDefinition(
-        item_id="nav.assets", module_id=ASSETS_MODULE_ID, route_id=ASSETS_ROUTE_ID,
-        label="Activos", icon=Icons.ASSETS, order=170, group=MIGRATED_MODULES_GROUP,
-        required_permission=ASSETS_REQUIRED_PERMISSION,
+    _nav(
+        item_id="nav.orders_delivery", module_id=ORDERS_DELIVERY_MODULE_ID, route_id=ORDERS_DELIVERY_ROUTE_ID,
+        label="Pedidos y Reparto", icon=Icons.DELIVERY, order=50, group=GROUP_VENTAS,
+        required_permission=ORDERS_DELIVERY_REQUIRED_PERMISSION, keywords=("Repartos", "Entregas"),
     ),
-    # Precios y Costos: mismo caso que Activos —construido y sin puerta— pero
-    # aquí SÍ hay datos detrás (esquema + migraciones 149/150 + servicio de
-    # lectura).
-    # ACTUALIZADO 2026-09-17: este comentario decía que su permiso era plano
-    # (`PRICING_VIEW`) y que la entrada "sólo la verá el administrador". Ya no:
-    # el contexto migró a `PRECIOS.<accion>`, salió de `FLAT_CODE_CONTEXTS` y sus
-    # acciones son otorgables desde Configuración → Seguridad → Permisos. La
-    # migración 260 las siembra para system_owner/admin/gerente.
-    NavigationItemDefinition(
+    # --- Abastecimiento y Distribución ---
+    _nav(
+        item_id="nav.purchasing", module_id=PURCHASING_MODULE_ID, route_id=PURCHASING_ROUTE_ID,
+        label="Compras", icon=Icons.PURCHASES, order=60, group=GROUP_ABASTECIMIENTO,
+        required_permission=PURCHASING_REQUIRED_PERMISSION, keywords=("Proveedores",),
+    ),
+    _nav(
+        item_id="nav.transfers", module_id=TRANSFERS_MODULE_ID, route_id=TRANSFERS_ROUTE_ID,
+        label="Transferencias", icon=Icons.TRANSFERS, order=70, group=GROUP_ABASTECIMIENTO,
+        required_permission=TRANSFERS_REQUIRED_PERMISSION,
+    ),
+    # Logística (integración 32cfbf): contenedores, embarques y compra en origen.
+    _nav(
+        item_id="nav.logistics", module_id=LOGISTICS_MODULE_ID, route_id=LOGISTICS_ROUTE_ID,
+        label="Logística", icon=Icons.DELIVERY, order=80, group=GROUP_ABASTECIMIENTO,
+        required_permission=LOGISTICS_REQUIRED_PERMISSION, keywords=("Embarques", "Contenedores"),
+    ),
+    # --- Inventarios y Producción ---
+    _nav(
+        item_id="nav.inventory", module_id=INVENTORY_MODULE_ID, route_id=INVENTORY_ROUTE_ID,
+        label="Inventario", icon=Icons.INVENTORY, order=90, group=GROUP_INVENTARIOS,
+        required_permission=INVENTORY_REQUIRED_PERMISSION, keywords=("Existencias", "Almacén"),
+    ),
+    _nav(
+        item_id="nav.products", module_id=PRODUCTS_MODULE_ID, route_id=PRODUCTS_ROUTE_ID,
+        label="Productos", icon=Icons.PRODUCTS, order=100, group=GROUP_INVENTARIOS,
+        required_permission=PRODUCTS_REQUIRED_PERMISSION, keywords=("Catálogo", "Recetas"),
+    ),
+    # Precios y Costos: construido y con datos detrás (esquema + migraciones
+    # 149/150 + servicio de lectura). Su permiso es `PRECIOS.<accion>`, otorgable
+    # desde Configuración → Seguridad → Permisos (migración 260).
+    _nav(
         item_id="nav.pricing", module_id=PRICING_MODULE_ID, route_id=PRICING_ROUTE_ID,
-        label="Precios y Costos", icon=Icons.FINANCE, order=180,
-        group=MIGRATED_MODULES_GROUP,
-        required_permission=PRICING_REQUIRED_PERMISSION,
+        label="Precios y Costos", icon=Icons.FINANCE, order=110, group=GROUP_INVENTARIOS,
+        required_permission=PRICING_REQUIRED_PERMISSION, keywords=("Listas de precios",),
+    ),
+    _nav(
+        item_id="nav.meat_processing", module_id=MEAT_PROCESSING_MODULE_ID, route_id=MEAT_PROCESSING_ROUTE_ID,
+        label="Producción", icon=Icons.PRODUCTION, order=120, group=GROUP_INVENTARIOS,
+        required_permission=MEAT_PROCESSING_REQUIRED_PERMISSION, keywords=("Cárnico", "Despiece"),
+    ),
+    _nav(
+        item_id="nav.losses", module_id=LOSSES_MODULE_ID, route_id=LOSSES_ROUTE_ID,
+        label="Mermas y Pérdidas", icon=Icons.WARNING, order=130, group=GROUP_INVENTARIOS,
+        required_permission=LOSSES_REQUIRED_PERMISSION,
+    ),
+    # --- Administración ---
+    # Activos: módulo separado de Finanzas → «Activos fijos» (decisión
+    # 2026-11-02, SDLC-UI-017). Su `shell_registration.py` explica su estado.
+    _nav(
+        item_id="nav.assets", module_id=ASSETS_MODULE_ID, route_id=ASSETS_ROUTE_ID,
+        label="Activos", icon=Icons.ASSETS, order=140, group=GROUP_ADMINISTRACION,
+        required_permission=ASSETS_REQUIRED_PERMISSION, keywords=("Mantenimiento",),
+    ),
+    _nav(
+        item_id="nav.finance", module_id=FINANCE_MODULE_ID, route_id=FINANCE_ROUTE_ID,
+        label="Finanzas", icon=Icons.FINANCE, order=150, group=GROUP_ADMINISTRACION,
+        required_permission=FINANCE_REQUIRED_PERMISSION, keywords=("Contabilidad", "Tesorería"),
+    ),
+    _nav(
+        item_id="nav.hr", module_id=HR_MODULE_ID, route_id=HR_ROUTE_ID,
+        label="Recursos Humanos", icon=Icons.HR, order=160, group=GROUP_ADMINISTRACION,
+        required_permission=HR_REQUIRED_PERMISSION, keywords=("RRHH", "Nómina", "Empleados"),
+    ),
+    # «Reportes» es Inteligencia de Negocios (decisión 2026-11-02).
+    _nav(
+        item_id="nav.business_intelligence", module_id=BUSINESS_INTELLIGENCE_MODULE_ID,
+        route_id=BUSINESS_INTELLIGENCE_ROUTE_ID, label="Inteligencia de Negocios",
+        icon=Icons.ANALYTICS, order=170, group=GROUP_ADMINISTRACION,
+        required_permission=BUSINESS_INTELLIGENCE_REQUIRED_PERMISSION, keywords=("BI", "Reportes"),
+    ),
+    # --- Sistema ---
+    _nav(
+        item_id="nav.configuracion", module_id=CONFIGURACION_MODULE_ID, route_id=CONFIGURACION_ROUTE_ID,
+        label="Configuración", icon=Icons.SETTINGS, order=180, group=GROUP_SISTEMA,
+        required_permission=CONFIGURACION_REQUIRED_PERMISSION, keywords=("Ajustes",),
     ),
 )
 

@@ -7,7 +7,9 @@ is `SidebarResolver`'s job at resolve time, not this registry's — an item
 can be registered before its route or module exists, the same ordering
 independence `RouteRegistry` already has from `ModuleRegistry`.
 
-`all()` returns items pre-sorted by `(group, order, label)` — the order
+`all()` returns items pre-sorted by `(group_order, group, order, label)`
+(SDLC-UI-012: `group_order` puts readable group names in the approved
+sequence instead of alphabetical order) — the order
 `GlobalSidebar` renders them in, and the order groups end up contiguous so
 `GlobalSidebar._render()` only has to notice when the group changes.
 """
@@ -44,7 +46,7 @@ class NavigationItemRegistry:
         return item
 
     def all(self) -> tuple[NavigationItemDefinition, ...]:
-        return tuple(sorted(self._items.values(), key=lambda i: (i.group, i.order, i.label)))
+        return tuple(sorted(self._items.values(), key=lambda i: (i.group_order, i.group, i.order, i.label)))
 
     def by_module_id(self, module_id: str) -> tuple[NavigationItemDefinition, ...]:
         return tuple(i for i in self.all() if i.module_id == module_id)

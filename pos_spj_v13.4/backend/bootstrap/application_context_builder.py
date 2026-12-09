@@ -284,4 +284,42 @@ class ApplicationContextBuilder:
             site_access_checker=resolver.covers if resolver.supports_scopes else None,
             roles_loader=query.roles_for,
             site_capabilities_loader=self._site_capabilities,
+            # «Cambiar sucursal» sólo en LOGISTICS/BACK_OFFICE/ADMIN (SDLC-UI-016,
+            # decisión 2026-12-08): el tipo se lee en vivo de `workstations`.
+            station_type_loader=self._station_type,
+        )
+
+    def switch_session_branch_use_case(self, *, user_id: str):
+        """«Cambiar sucursal» de la sesión (SDLC-UI-016), con el mismo servicio de
+        contexto que `context_service()`, el verificador de clave del login y el
+        rastro `audit_logs`."""
+        from backend.bootstrap.session_branch_switch import SwitchSessionBranchUseCase
+        from backend.infrastructure.db.repositories.settings.audit_log_repository import (
+            SqliteAuditLogRepository,
+        )
+        from backend.security.authentication.user_credentials import (
+            SqliteUserCredentialsRepository,
+        )
+        from backend.security.authentication.verify_authorizer_credentials_use_case import (
+            build_authorizer_credentials_verifier,
+        )
+
+        branches = SqliteBranchDirectoryRepository(self._conn)
+        resolver = AccessScopeResolver(SqlitePermissionRepository(self._conn))
+
+        def reachable(uid: str) -> tuple:
+            if not resolver.supports_scopes:
+                return ()
+            reach = resolver.reach(uid)
+            ids = None if reach.company_wide else tuple(sorted(reach.site_ids))
+            rows = branches.search(branch_ids=ids, active_only=True, limit=500)
+            return tuple((str(r["id"]), str(r["nombre"] or "")) for r in rows)
+
+        return SwitchSessionBranchUseCase(
+            context_service=self.context_service(user_id=user_id),
+            verify_credentials=build_authorizer_credentials_verifier(self._conn),
+            credentials_repository=SqliteUserCredentialsRepository(self._conn),
+            audit_log=SqliteAuditLogRepository(self._conn),
+            commit=self._conn.commit,
+            reachable_branches=reachable,
         )

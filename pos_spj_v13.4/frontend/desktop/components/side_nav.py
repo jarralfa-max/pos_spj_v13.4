@@ -116,14 +116,25 @@ class SideNav(QListWidget):
 
     def select(self, index: int) -> None:
         if 0 <= index < self.count():
-            if not self.item(index).data(self._GROUP_ROLE):
-                for row in range(index - 1, -1, -1):
-                    if self.item(row).data(self._GROUP_ROLE):
-                        self.item(row).setData(self._EXPANDED_ROLE, True)
-                        self._refresh_group(self.item(row))
-                        break
-                self._apply_group_visibility()
             self.setCurrentRow(index)
+
+    def setCurrentRow(self, row: int, *args) -> None:  # noqa: N802 - Qt API
+        """SDLC-UI-017: posicionar el menú (`select()` o un enlace profundo del
+        módulo con `setCurrentRow`) expande el grupo de la fila, para que nunca
+        quede oculta la fila de la página que se está mostrando."""
+        self._reveal_row(row)
+        super().setCurrentRow(row, *args)
+
+    def _reveal_row(self, index: int) -> None:
+        if not 0 <= index < self.count() or self.item(index).data(self._GROUP_ROLE):
+            return
+        for row in range(index - 1, -1, -1):
+            group = self.item(row)
+            if group.data(self._GROUP_ROLE):
+                group.setData(self._EXPANDED_ROLE, True)
+                self._refresh_group(group)
+                break
+        self._apply_group_visibility()
 
     @property
     def collapsed(self) -> bool:

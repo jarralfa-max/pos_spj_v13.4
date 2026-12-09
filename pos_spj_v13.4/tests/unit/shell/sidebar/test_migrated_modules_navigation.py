@@ -187,3 +187,49 @@ def test_register_all_populates_a_real_registry_without_duplicates():
         item = registry.item_for_route(route_id)
         assert item is not None
         assert item.module_id == module_id
+
+
+# --- SDLC-UI-012: orden y grupos aprobados por el responsable (2026-11-02) ---
+_ORDEN_APROBADO = (
+    ("Ventas y clientes", (
+        SALES_POS_MODULE_ID, CASH_REGISTER_MODULE_ID, CUSTOMERS_CRM_MODULE_ID,
+        FIDELIDAD_MODULE_ID, ORDERS_DELIVERY_MODULE_ID)),
+    ("Abastecimiento y Distribución", (
+        PURCHASING_MODULE_ID, TRANSFERS_MODULE_ID, LOGISTICS_MODULE_ID)),
+    ("Inventarios y Producción", (
+        INVENTORY_MODULE_ID, PRODUCTS_MODULE_ID, PRICING_MODULE_ID,
+        MEAT_PROCESSING_MODULE_ID, LOSSES_MODULE_ID)),
+    ("Administración", (
+        ASSETS_MODULE_ID, FINANCE_MODULE_ID, HR_MODULE_ID, BUSINESS_INTELLIGENCE_MODULE_ID)),
+    ("Sistema", (CONFIGURACION_MODULE_ID,)),
+)
+
+
+def test_no_raw_technical_group_header_sdlc_ui_012():
+    grupos = {item.group for item in MIGRATED_MODULES_NAVIGATION_ITEMS}
+    assert "operacion" not in grupos
+    assert grupos == {nombre for nombre, _ in _ORDEN_APROBADO}
+
+
+def test_registry_renders_the_approved_order_sdlc_ui_012():
+    registry = NavigationItemRegistry()
+    register_migrated_modules_navigation(registry)
+    real = [(item.group, item.module_id) for item in registry.all()]
+    esperado = [(grupo, m) for grupo, modulos in _ORDEN_APROBADO for m in modulos]
+    assert real == esperado
+    assert real[-1] == ("Sistema", CONFIGURACION_MODULE_ID)
+
+
+def test_bi_is_found_as_reportes_sdlc_ui_012():
+    bi = next(i for i in MIGRATED_MODULES_NAVIGATION_ITEMS
+              if i.module_id == BUSINESS_INTELLIGENCE_MODULE_ID)
+    assert "Reportes" in bi.keywords
+
+
+def test_ventas_y_clientes_opens_with_pos_caja_crm_fidelidad_decision_2026_12_08():
+    """Decisión del responsable (2026-12-08): POS, Caja, Clientes (CRM), Fidelidad."""
+    registry = NavigationItemRegistry()
+    register_migrated_modules_navigation(registry)
+    ventas = [item.module_id for item in registry.all() if item.group == "Ventas y clientes"]
+    assert ventas[:4] == [SALES_POS_MODULE_ID, CASH_REGISTER_MODULE_ID,
+                          CUSTOMERS_CRM_MODULE_ID, FIDELIDAD_MODULE_ID]

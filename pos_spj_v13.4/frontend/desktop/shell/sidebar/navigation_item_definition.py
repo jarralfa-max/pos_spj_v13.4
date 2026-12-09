@@ -25,6 +25,10 @@ class NavigationItemDefinition:
     required_permission: str = ""
     feature_flag: str = ""
     badge_key: str = ""
+    # SDLC-UI-012: posición del grupo en el menú (los grupos con nombre legible
+    # ya no se pueden ordenar alfabéticamente) y sinónimos de la búsqueda.
+    group_order: int = 0
+    keywords: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.item_id or not self.item_id.strip():

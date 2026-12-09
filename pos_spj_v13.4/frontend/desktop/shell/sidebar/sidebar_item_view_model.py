@@ -21,3 +21,4 @@ class SidebarItemViewModel:
     order: int
     badge_count: int | None
     is_active: bool
+    keywords: tuple[str, ...] = ()  # SDLC-UI-012: sinónimos para la búsqueda
