@@ -11,6 +11,10 @@ auditoría y evento en la misma transacción, idempotente por ``operation_id``.
 - Costos en ``Decimal``/``Money``; capturar un costo exige además
   ``ACTIVOS.mantenimiento.costo.editar``. Activos no asienta ni paga:
   ``MAINTENANCE_COST_CONFIRMED`` hacia Finanzas/CxP es SDLC-ASSET-019.
+- El activo durante la OT (decisión del responsable, 2026-12-08): al INICIAR la
+  primera OT pasa a ``IN_MAINTENANCE`` por su máquina de estados; la OT guarda el
+  estado previo (migración 500). Al completar o cancelar la ÚLTIMA OT iniciada
+  regresa a ese estado, salvo que alguien lo haya cambiado (entonces no se pisa).
 """
 
 from __future__ import annotations
@@ -25,7 +29,11 @@ from backend.application.assets.use_cases.base import (
     AssetUseCaseBase,
     Outcome,
 )
-from backend.application.assets.use_cases.registry_use_cases import _load
+from backend.application.assets.use_cases.registry_use_cases import (
+    ENTITY_ASSET,
+    _load,
+    asset_snapshot,
+)
 from backend.domain.assets.entities.maintenance_execution import (
     MaintenanceExecution,
     MaintenanceResource,
@@ -47,6 +55,7 @@ from backend.domain.assets.events import AssetEvents
 from backend.domain.assets.exceptions import (
     AssetConcurrencyError,
     AssetDomainError,
+    AssetStateInvalidError,
     EmployeeLookupUnavailableError,
     MaintenanceCostInvalidError,
     MaintenancePlanNotFoundError,
@@ -109,6 +118,8 @@ def wo_snapshot(wo: MaintenanceWorkOrder) -> dict:
         "estimated_cost": None if wo.estimated_cost is None else str(wo.estimated_cost.amount),
         "actual_cost": None if wo.actual_cost is None else str(wo.actual_cost.amount),
         "downtime_minutes": wo.downtime_minutes, "approved_by": wo.approved_by_user_id,
+        "asset_status_before_maintenance": None if wo.asset_status_before_maintenance is None
+        else wo.asset_status_before_maintenance.value,
         "version": wo.version,
     }
 
@@ -438,6 +449,64 @@ class _WorkOrderStepUseCase(_MaintenanceUseCase):
 
         return self._run(ctx, self.permission, apply)
 
+    # ── el activo durante la OT (decisión del responsable, 2026-12-08) ──────
+    @staticmethod
+    def _other_holders(uow, wo: MaintenanceWorkOrder) -> list[MaintenanceWorkOrder]:
+        """Otras OT iniciadas, sin terminar, que retienen al activo en mantenimiento.
+
+        Sólo cuentan las que guardaron el estado previo: una OT iniciada antes de
+        la migración 500 nunca retuvo al activo y no debe impedir que regrese.
+        """
+        return [o for o in uow.work_orders.list_open_for_asset(wo.asset_id)
+                if o.id != wo.id and o.holds_asset_in_maintenance
+                and o.asset_status_before_maintenance is not None]
+
+    def _record_asset_status(self, uow, ctx, asset, wo, before: dict, action: str) -> None:
+        after = asset_snapshot(asset)
+        self._record(uow, ctx, entity_type=ENTITY_ASSET, entity_id=asset.id, action=action,
+                     event_name=AssetEvents.ASSET_STATUS_CHANGED, asset=asset, before=before,
+                     after=after, previous_status=before["status"],
+                     new_status=after["status"], work_order_id=wo.id,
+                     work_order_number=wo.work_order_number)
+
+    def _hold_asset(self, uow, wo: MaintenanceWorkOrder, asset, ctx) -> None:
+        """Primer inicio de la OT: el activo pasa a IN_MAINTENANCE y la OT guarda el
+        estado previo. Si otra OT ya lo retiene, ésta hereda el estado previo a la
+        primera; el activo no cambia."""
+        if asset.status is AssetStatus.IN_MAINTENANCE:
+            wo.asset_status_before_maintenance = next(
+                (o.asset_status_before_maintenance for o in self._other_holders(uow, wo)),
+                None)
+            return
+        before = asset_snapshot(asset)
+        try:
+            wo.asset_status_before_maintenance = asset.enter_maintenance()
+        except AssetStateInvalidError as exc:
+            raise MaintenanceStateInvalidError(
+                f"No se puede iniciar la orden {wo.work_order_number}: {exc}") from exc
+        uow.assets.update(asset)
+        self._record_asset_status(uow, ctx, asset, wo, before, "MAINTENANCE_ENTER")
+
+    def _release_asset(self, uow, wo: MaintenanceWorkOrder, asset, ctx) -> None:
+        """La OT deja de retener al activo (completada o cancelada después de
+        iniciarse). Regresa al estado previo sólo si era la última OT iniciada y el
+        activo sigue en IN_MAINTENANCE; si alguien lo cambió, no se pisa."""
+        previous = wo.asset_status_before_maintenance
+        if previous is None or self._other_holders(uow, wo):
+            return
+        if asset.status is not AssetStatus.IN_MAINTENANCE:
+            # Sólo auditoría: el cambio de otra persona prevalece.
+            self._record(uow, ctx, entity_type=ENTITY_ASSET, entity_id=asset.id,
+                         action="MAINTENANCE_EXIT_SKIPPED", event_name=None, asset=asset,
+                         after={"status": asset.status.value, "work_order_id": wo.id,
+                                "work_order_number": wo.work_order_number,
+                                "asset_status_before_maintenance": previous.value})
+            return
+        before = asset_snapshot(asset)
+        asset.leave_maintenance(previous)
+        uow.assets.update(asset)
+        self._record_asset_status(uow, ctx, asset, wo, before, "MAINTENANCE_EXIT")
+
     @staticmethod
     def _close_open_execution(uow, wo, ctx, reason: str) -> None:
         execution = uow.work_order_executions.get_open(wo.id)
@@ -490,6 +559,8 @@ class StartMaintenanceWorkOrderUseCase(_WorkOrderStepUseCase):
 
     def _step(self, uow, wo, asset, ctx, **_):
         resumed = wo.status is not MaintenanceWorkOrderStatus.ASSIGNED
+        if not resumed:
+            self._hold_asset(uow, wo, asset, ctx)
         if wo.status in (MaintenanceWorkOrderStatus.WAITING_PARTS,
                          MaintenanceWorkOrderStatus.WAITING_PROVIDER):
             wo.resume_from_wait()
@@ -547,6 +618,7 @@ class CompleteMaintenanceWorkOrderUseCase(_WorkOrderStepUseCase):
         wo.complete(cost, resolution, downtime_minutes=downtime_minutes,
                     root_cause=root_cause or "")
         self._close_open_execution(uow, wo, ctx, "COMPLETED")
+        self._release_asset(uow, wo, asset, ctx)
 
 
 class CloseMaintenanceWorkOrderUseCase(_WorkOrderStepUseCase):
@@ -570,8 +642,11 @@ class CancelMaintenanceWorkOrderUseCase(_WorkOrderStepUseCase):
     def _step(self, uow, wo, asset, ctx, **_):
         if not (ctx.reason or "").strip():
             raise AssetDomainError("Cancelar una orden requiere motivo")
+        was_holding = wo.holds_asset_in_maintenance
         wo.cancel(ctx.reason.strip())
         self._close_open_execution(uow, wo, ctx, "CANCELLED")
+        if was_holding:                    # una OT iniciada y cancelada también restaura
+            self._release_asset(uow, wo, asset, ctx)
 
 
 # ── ejecución: tareas y recursos (§22) ───────────────────────────────────────

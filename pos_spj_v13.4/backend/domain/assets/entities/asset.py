@@ -41,6 +41,15 @@ _SUSPENDABLE_STATUSES = frozenset({
     AssetStatus.AVAILABLE, AssetStatus.ASSIGNED, AssetStatus.IN_USE, AssetStatus.LOANED,
 })
 
+#: Estados desde los que una OT iniciada lleva el activo a IN_MAINTENANCE y a los
+#: que regresa al terminarla (decisión del responsable, 2026-12-08). Un préstamo se
+#: devuelve antes de repararlo; borrador, extraviado, baja pendiente y terminales no
+#: entran a mantenimiento.
+_MAINTAINABLE_STATUSES = frozenset({
+    AssetStatus.AVAILABLE, AssetStatus.ASSIGNED, AssetStatus.IN_USE,
+    AssetStatus.OUT_OF_SERVICE,
+})
+
 
 def _utcnow() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -185,6 +194,35 @@ class Asset:
 
     def is_available_for_assignment(self) -> bool:
         return self.status is AssetStatus.AVAILABLE
+
+    # ── mantenimiento (§25, decisión del 2026-12-08) ────────────────────────
+    def enter_maintenance(self) -> AssetStatus:
+        """Estado previo → IN_MAINTENANCE al iniciar una orden de trabajo.
+
+        Devuelve el estado previo para que la orden lo guarde y el activo regrese
+        a él al terminarla (``leave_maintenance``). El custodio se conserva.
+        """
+        if self.status not in _MAINTAINABLE_STATUSES:
+            hint = (" (devuelve primero el préstamo)" if self.status is AssetStatus.LOANED
+                    else "")
+            raise AssetStateInvalidError(
+                f"El activo {self.asset_number} no puede entrar a mantenimiento en estado"
+                f" {self.status.value}{hint}")
+        previous = self.status
+        self.status = AssetStatus.IN_MAINTENANCE
+        self._touch()
+        return previous
+
+    def leave_maintenance(self, restore_to: AssetStatus) -> None:
+        """IN_MAINTENANCE → el estado que tenía antes de la primera orden abierta."""
+        if self.status is not AssetStatus.IN_MAINTENANCE:
+            raise AssetStateInvalidError(
+                f"El activo no está en mantenimiento (estado actual: {self.status.value})")
+        if restore_to not in _MAINTAINABLE_STATUSES:
+            raise AssetStateInvalidError(
+                f"Un activo no regresa de mantenimiento a {getattr(restore_to, 'value', restore_to)}")
+        self.status = restore_to
+        self._touch()
 
     # ── custodia y préstamos (§19, §21, SDLC-ASSET-014) ─────────────────────
     def assign_custody(self, *, user_id: str | None, employee_id: str | None) -> None:

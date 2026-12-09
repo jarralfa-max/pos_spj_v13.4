@@ -611,3 +611,13 @@ def create_assets_meter_schema(conn) -> None:
         conn.execute(statement)
     for index in _METER_INDEXES:
         conn.execute(index)
+
+
+# ── OT que retiene al activo en mantenimiento (migración 500, decisión 2026-12-08) ──
+#: Columna que la 500 agrega a ``maintenance_work_orders``: estado del activo antes de
+#: la primera OT iniciada; al terminar la última OT abierta el activo regresa ahí.
+MAINTENANCE_WORK_ORDER_HOLD_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("asset_status_before_maintenance",
+     "TEXT CHECK(asset_status_before_maintenance IS NULL OR "
+     f"{_in('asset_status_before_maintenance', AssetStatus)})"),
+)

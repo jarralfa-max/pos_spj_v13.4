@@ -21,6 +21,7 @@ from datetime import datetime, timezone
 
 from backend.domain.assets.enums import (
     AssetCriticality,
+    AssetStatus,
     MaintenanceProviderType,
     MaintenanceType,
     MaintenanceWorkOrderStatus,
@@ -39,6 +40,10 @@ _ACTIVE_WORK_STATES = frozenset({
     MaintenanceWorkOrderStatus.WAITING_PARTS,
     MaintenanceWorkOrderStatus.WAITING_PROVIDER,
 })
+
+#: Una OT iniciada y aún sin completar ni cancelar mantiene al activo en
+#: IN_MAINTENANCE (la pausa y las esperas no lo liberan).
+_HOLDS_ASSET_STATES = _ACTIVE_WORK_STATES | {MaintenanceWorkOrderStatus.PAUSED}
 
 
 def _utcnow() -> str:
@@ -74,6 +79,9 @@ class MaintenanceWorkOrder:
     branch_id: str | None = None
     #: Vencimiento del plan que originó la orden: una sola OT por plan y vencimiento.
     plan_due_key: str | None = None
+    #: Estado del activo antes de la primera OT iniciada sobre él (migración 500,
+    #: decisión 2026-12-08): al terminar la última OT abierta el activo regresa ahí.
+    asset_status_before_maintenance: AssetStatus | None = None
     version: int = 1
     created_at: str = field(default_factory=_utcnow)
     updated_at: str = field(default_factory=_utcnow)
@@ -91,6 +99,11 @@ class MaintenanceWorkOrder:
             maintenance_type=maintenance_type, operation_id=operation_id,
             created_by_user_id=created_by_user_id, **extra,
         )
+
+    @property
+    def holds_asset_in_maintenance(self) -> bool:
+        """True mientras la orden está iniciada y sin completar ni cancelar."""
+        return self.status in _HOLDS_ASSET_STATES
 
     def _assert_status(self, *allowed: MaintenanceWorkOrderStatus) -> None:
         if self.status not in allowed:

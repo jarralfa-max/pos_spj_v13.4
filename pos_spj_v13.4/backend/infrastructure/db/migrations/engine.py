@@ -401,6 +401,7 @@ MIGRATIONS = [
     _Migration("497",  "migrations.standalone.497_assets_transfers"),
     _Migration("498",  "migrations.standalone.498_assets_maintenance"),
     _Migration("499",  "migrations.standalone.499_assets_meters_schedule"),
+    _Migration("500",  "migrations.standalone.500_assets_work_order_asset_hold"),
 ]
 
 def _ensure_tracking_table(conn):

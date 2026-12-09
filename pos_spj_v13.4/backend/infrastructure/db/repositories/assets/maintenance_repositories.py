@@ -24,6 +24,7 @@ from backend.domain.assets.entities.maintenance_plan import MaintenancePlan
 from backend.domain.assets.entities.maintenance_work_order import MaintenanceWorkOrder
 from backend.domain.assets.enums import (
     AssetCriticality,
+    AssetStatus,
     MaintenanceFrequencyType,
     MaintenancePlanStatus,
     MaintenanceProviderType,
@@ -213,7 +214,9 @@ _WO_COLS = ("id", "work_order_number", "asset_id", "branch_id", "maintenance_pla
             "assigned_employee_id", "external_supplier_id", "estimated_cost", "actual_cost",
             "currency_code", "downtime_minutes", "resolution", "root_cause",
             "created_by_user_id", "approved_by_user_id", "operation_id", "version",
-            "created_at", "updated_at")
+            "created_at", "updated_at",
+            # Migración 500 (decisión 2026-12-08): estado del activo antes de la OT.
+            "asset_status_before_maintenance")
 _WO_MUTABLE = tuple(c for c in _WO_COLS
                     if c not in ("id", "work_order_number", "asset_id", "branch_id",
                                  "maintenance_plan_id", "plan_due_key", "operation_id",
@@ -233,6 +236,9 @@ def _wo_row(wo: MaintenanceWorkOrder) -> dict:
     data["root_cause"] = wo.root_cause or ""
     data["description"] = wo.description or ""
     data["reported_issue"] = wo.reported_issue or ""
+    data["asset_status_before_maintenance"] = (
+        None if wo.asset_status_before_maintenance is None
+        else wo.asset_status_before_maintenance.value)
     return data
 
 
@@ -245,6 +251,9 @@ def _wo(row: dict) -> MaintenanceWorkOrder:
     data["provider_type"] = MaintenanceProviderType(data["provider_type"])
     data["estimated_cost"] = _money(data["estimated_cost"], currency)
     data["actual_cost"] = _money(data["actual_cost"], currency)
+    if data["asset_status_before_maintenance"] is not None:
+        data["asset_status_before_maintenance"] = AssetStatus(
+            data["asset_status_before_maintenance"])
     return MaintenanceWorkOrder(**data)
 
 

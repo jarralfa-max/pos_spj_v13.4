@@ -6243,3 +6243,19 @@ Se agrega `backend/domain/payments` con `PaymentIntent`, catálogos de canal/mé
   `tests/integration/test_assets_maintenance_schedule.py`; no sobre una copia de la base real.
 - Reversa: borrar las dos tablas, reconstruir `maintenance_plans` sin las tres columnas y borrar
   la versión 499 de `schema_migrations`.
+
+### 500 — la OT guarda el estado del activo antes de mantenimiento (2026-12-08, SDLC-ASSET-016)
+
+- Decisión del responsable (2026-12-08): al INICIAR una OT el activo pasa a `IN_MAINTENANCE` por su
+  máquina de estados (`Asset.enter_maintenance`) y al completarla o cancelarla regresa al estado
+  previo (`Asset.leave_maintenance`). El estado previo se guarda en la OT.
+- La 500 agrega a `maintenance_work_orders` (ALTER con revisión previa de columnas)
+  `asset_status_before_maintenance` (TEXT con CHECK sobre `AssetStatus`, NULL si la OT nunca se
+  inició). La definición vive en `MAINTENANCE_WORK_ORDER_HOLD_COLUMNS` de `assets_schema.py`;
+  ningún `CREATE TABLE` nuevo, así que la allowlist de `assets_schema.py` no cambia.
+- No rellena filas previas: una OT iniciada antes de la 500 queda con NULL, no retiene al activo y
+  no impide que regrese cuando termina otra OT.
+- Sólo agrega; idempotente. Probada sobre bases temporales en memoria (cadena completa) en
+  `tests/integration/test_assets_maintenance_asset_status.py`; no sobre una copia de la base real.
+- Reversa: reconstruir `maintenance_work_orders` sin la columna y quitar la versión 500 de
+  `schema_migrations`.
