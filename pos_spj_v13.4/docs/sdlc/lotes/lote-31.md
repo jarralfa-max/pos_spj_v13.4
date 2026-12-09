@@ -113,3 +113,50 @@ Decisiones aplicadas (2026-11-02):
 ## Fallos preexistentes (no los causa este lote)
 - `tests/ui/test_module_layout.py`: 92 failed, 1 passed, tanto con este lote como con `side_nav.py` de la rama base (`assert None == 'standard'` en `moduleLayoutVariant` de `PricingWorkspace`). No tiene relación con estos ítems.
 - Los dos `xfailed` de la tabla ya figuran como fallas en `docs/sdlc/baseline/2026-10-28.md` (SDLC-CORE-009).
+
+## Ajustes por decisiones del 2026-12-08
+
+### SDLC-UI-012 — orden de «Ventas y clientes» (commit 160be0e5)
+
+- Decisión: el grupo abre con POS, Caja, Clientes (CRM), Fidelidad.
+- La configuración de 79717fcb **ya tenía ese orden** (`order` 10/20/30/40 en `migrated_modules_navigation.py`), así que no se movió ninguna entrada. Se cambió el comentario («pendiente de confirmar» → decisión del 2026-12-08) y se agregó `test_ventas_y_clientes_opens_with_pos_caja_crm_fidelidad_decision_2026_12_08`, que fija esos cuatro primeros.
+- Pedidos y Reparto (los «Repartos» de la lista del 2026-11-02) sigue en quinto lugar del grupo: la decisión no lo menciona y no se movió.
+
+### SDLC-UI-016 — «Cambiar sucursal» sólo fuera de POS (commit 34e663ea)
+
+Decisión: se acepta sin `APPLICATION_CONTEXT_SWITCH` con la condición de SDLC-ARQ-SCOPE-001. El cambio sólo se ofrece en estaciones LOGISTICS, BACK_OFFICE y ADMIN; una estación POS sigue anclada a su sucursal.
+
+- **Dominio.** `session_branch_switch_allowed()` en `backend/domain/organization/branchless_session.py` usa el mismo conjunto (`BRANCHLESS_WORKSTATION_TYPES`) y la misma normalización (`BACKOFFICE`→BACK_OFFICE, `ADMINISTRATION`→ADMIN, `DELIVERY_COORDINATION`→LOGISTICS). No se agregó vocabulario.
+- **Backend.**
+  - `ApplicationContextService` recibe un puerto nuevo, `station_type_loader`. El builder lo compone con `_station_type()`, que lee `workstations.workstation_type` de esta terminal en vivo.
+  - `switch_session_branch` lanza `WorkstationSwitchNotAllowedError` (subclase de `ContextSwitchNotAllowedError`) si la estación es POS, si el tipo es desconocido o vacío, si no hay fila en `workstations`, si no hay lector o si la lectura falla. En todos esos casos falla cerrado.
+  - `SwitchSessionBranchUseCase` revisa la estación **antes** de verificar la contraseña. Así, en POS no se consume un intento del bloqueo. Si rechaza, deja el intento en `audit_logs` (`sesion.cambiar_sucursal`, `RECHAZADO`, motivo `STATION_NOT_ALLOWED`), y en ese caso `available_branches()` devuelve `()`. Los cambios aplicados se siguen auditando como `APLICADO`, igual que antes.
+- **Shell.**
+  - `TopBar.switch_branch_action` nace oculta.
+  - `ApplicationWindow.refresh_branch_switch_action` la muestra sólo si `SessionBranchSwitcher.offered()` (es decir, el backend) dice que esta estación la ofrece. Es una sola `QAction`, así que queda oculta en Archivo y en el menú de usuario a la vez.
+  - `open_dialog` también se niega si no se ofrece.
+
+### Pruebas (desde `pos_spj_v13.4/`, `QT_QPA_PLATFORM=offscreen`)
+
+| Suite | Resultado |
+|---|---|
+| `tests/integration/shell/test_switch_session_branch.py` (9 previas + 16 nuevas: tabla de dominio, POS rechazado con clave buena y mala y auditado, 3 tipos permitidos aceptados y auditados, 7 tipos no permitidos rechazados, estación sin fila rechazada, servicio que falla cerrado sin lector, con error, con POS, vacío u «OTRO», acción oculta en POS, acción visible en oficina) | 25 passed |
+| `tests/unit/shell/sidebar` | 61 passed |
+| Sidebar: `tests/unit/shell/sidebar`, `test_global_sidebar.py`, `test_application_window_sidebar.py`, `test_migrated_modules_sidebar.py`, `test_losses_navigation_unittest.py`, `test_permission_catalog_matches_menu_modules.py` | 87 passed |
+| Sesión/shell: `test_installation_branch_session_follow.py`, `test_session_lock_shell.py`, `test_application_context_service.py`, `test_top_bar.py`, `test_user_session_controls.py`, `test_application_window.py`, `test_shell_ui_contracts.py`, `tests/integration/configuracion/test_branchless_session.py` | 85 passed |
+| `test_side_nav_deep_link_reveals_group.py`, `test_desktop_shell_window_composition.py`, `test_cash_register_module_migration.py`, `test_cash_register_shell_registration.py` | 28 passed |
+| Guardias: `test_dialogs_capture_only`, `test_frontend_infrastructure_imports_ratchet`, `test_no_commit_rollback_in_frontend`, `test_no_external_frontend_backend_imports`, `test_no_sql_in_frontend`, `test_no_sql_in_pyqt_modules`, `test_sql_in_ui_ratchet`, `test_single_authentication_system`, `test_shell_cutover_ratchet`, `test_uuid_identity_guard` | 22 passed |
+| Guardias: `test_permission_codes_contract`, `test_icon_catalog`, `test_standard_dialog_ownership` | 80 passed |
+| `test_design_system_guardrails` | 28 passed, 2 xfailed |
+| `test_main_database_bootstrap_is_single_sequence`, `test_no_hardcoded_numeric_defaults_in_ui`, `test_no_hardcoded_paths`, `test_permission_catalog_matches_menu_modules`, `test_purchasing_desktop_shell` | 19 passed, 2 xfailed (los dos xfailed son preexistentes, línea base 2026-10-28) |
+
+`tests/ui/test_module_layout.py` no se corrió: sus 92 fallos son de la base (ver arriba).
+
+### Supuestos
+
+- La tabla `workstations` real tiene un CHECK con el vocabulario local (`POS`, `BACKOFFICE`, `WAREHOUSE`, `RECEIVING`, `PRODUCTION`, `PROCESSING`, `DELIVERY_COORDINATION`, `CUSTOMER_SERVICE`, `ADMINISTRATION`, `MOBILE`, `KIOSK_FUTURE`). Por eso, en la práctica, sólo `BACKOFFICE`, `ADMINISTRATION` y `DELIVERY_COORDINATION` habilitan el cambio. Los nombres del enrolamiento (`LOGISTICS`, `BACK_OFFICE`, `ADMIN`) se aceptan en la regla de dominio, pero esa tabla no los puede guardar.
+- `WAREHOUSE`, `RECEIVING`, `PRODUCTION`, `PROCESSING`, `CUSTOMER_SERVICE`, `MOBILE` y `KIOSK_FUTURE` se rechazan porque la decisión enumera sólo tres tipos.
+- Una terminal nueva se registra como `POS` (`DEFAULT_WORKSTATION_TYPE`). Hasta que Configuración → Estaciones le cambie el tipo, no ofrece «Cambiar sucursal». Lo mismo pasa en una base sin registro de terminales (migración 392): sin tipo legible, falla cerrado.
+- Si la estación cambia de tipo con la sesión abierta, el backend usa el tipo vigente al momento de ejecutar el cambio. La visibilidad de la acción se recalcula al montar la ventana y después de cada cambio aplicado.
+- No hubo migraciones.
+
