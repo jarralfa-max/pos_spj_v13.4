@@ -1,6 +1,9 @@
-"""Migraciones 505/506 (SDLC-CORE-004): antes eran 172/173 y el motor nunca las
-corría, así que una base creada antes de que `inventory_schema.py` declarara
-`unit_id`/`location_type` se quedaba sin esas columnas.
+"""Migraciones 505/506 (SDLC-CORE-004): antes eran 172/173 de Inventario y el motor
+dejó de correrlas en 8aceb467 (2026-08-03, choque con las 172/173 de Logística), así
+que una base creada antes de que `inventory_schema.py` declarara
+`unit_id`/`location_type` se quedaba sin esas columnas. Una base migrada con la
+línea de Inventario del 2026-08-02 ya tiene las columnas (y "172"/"173" marcadas):
+ahí 505/506 se ejecutan otra vez y no cambian nada.
 
 Se prueban sobre bases temporales, nunca sobre un `.db` real.
 """
@@ -54,3 +57,27 @@ def test_sin_las_tablas_no_hacen_nada(tmp_path):
     for modulo in ("505_inventory_ledger_line_unit_id", "506_storage_location_type"):
         importlib.import_module(f"migrations.standalone.{modulo}").run(conn)
     assert conn.execute("SELECT COUNT(*) FROM sqlite_master").fetchone()[0] == 0
+
+
+def _esquema(conn):
+    return sorted(conn.execute("SELECT type, name, tbl_name, sql FROM sqlite_master"))
+
+
+def test_sobre_una_base_que_ya_las_corrio_como_172_173_no_cambian_nada(tmp_path):
+    """Verificación del 2026-12-08: la línea de Inventario registró 172/173 en el
+    motor (dbc21658, 2c95d631); una base migrada con ella ya tiene las columnas."""
+    conn = _base_vieja(tmp_path)
+    conn.executescript("""
+        ALTER TABLE inventory_ledger_lines ADD COLUMN unit_id TEXT;
+        ALTER TABLE storage_locations ADD COLUMN location_type TEXT;
+        CREATE TABLE schema_migrations (version TEXT NOT NULL PRIMARY KEY, executed_at TEXT);
+        INSERT INTO schema_migrations(version) VALUES ('172'), ('173');
+    """)
+    antes = _esquema(conn)
+    for _ in range(2):
+        for modulo in ("505_inventory_ledger_line_unit_id", "506_storage_location_type"):
+            importlib.import_module(f"migrations.standalone.{modulo}").run(conn)
+        assert _esquema(conn) == antes
+    assert conn.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+    assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+    assert conn.execute("SELECT unit, unit_id FROM inventory_ledger_lines").fetchone() == ("KG", None)

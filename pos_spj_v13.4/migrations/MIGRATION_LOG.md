@@ -6202,3 +6202,27 @@ Decisión por archivo de `migrations/standalone/` que el motor no corría:
 - 505/506 probadas sobre bases temporales (`tests/integration/migrations/test_505_506_inventory_columns.py`):
   base vieja sin las columnas → columnas nuevas nulas, datos intactos, re-ejecución idempotente.
 - Reversa: revertir el commit. Las columnas agregadas son nulas y nadie las exige.
+
+**Corrección (2026-12-08, verificación pedida por el responsable).** 172 y 173 de Inventario SÍ
+estuvieron en el motor: `dbc21658` (172) y `2c95d631` (173), 2026-08-02, en la línea de Inventario
+(paralela a la de Logística, que registró sus 172/173 en `6aa8a7d1`). El merge `35f03a11` dejó las
+cuatro con versiones repetidas (Logística primero, así que las de Inventario se saltaban por
+`_already_run`) y `8aceb467` (2026-08-03) quitó las de Inventario. Ninguna rama ni etiqueta termina en
+esa línea sin el merge. En `schema_migrations` la versión es el texto `"172"`/`"173"`, el mismo de
+Logística: una base migrada con el código de esa línea las tendría marcadas por Inventario. Sobre ella
+505/506 se ejecutan una vez más y no cambian nada (la columna ya existe); comprobado con el motor del
+worktree dos veces sobre bases temporales (esquema idéntico, `integrity_check` ok, 0 violaciones de FK).
+
+### 507 — 172/173 de Logística sombreadas (2026-12-08, SDLC-CORE-004)
+
+- Hallazgo de la misma verificación: una base migrada con la línea de Inventario (`f877b145`) tiene
+  "172"/"173" marcadas por Inventario y el motor actual nunca le corre las 172/173 de Logística; le
+  faltan `logistics_loading_authorizations` y `logistics_shipment_photos` (las usan
+  `backend/application/logistics/service.py`, `queries.py` y `mobile_workflow.py`). Comprobado sobre una
+  base temporal migrada con `f877b145` y luego con el motor del worktree.
+- `507_logistics_172_173_reapply.py` repite el DDL de 172/173 con `IF NOT EXISTS` (no importa esos
+  archivos: el texto queda fijo aunque cambien). Aditiva; en una base con la historia normal no cambia
+  el esquema.
+- Prueba: `tests/integration/migrations/test_507_logistics_172_173_reapply.py`.
+- Reversa: quitarla del motor y borrar su versión de `schema_migrations`; las tablas que haya creado
+  son las mismas de 172/173.

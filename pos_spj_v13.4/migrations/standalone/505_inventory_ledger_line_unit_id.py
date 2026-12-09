@@ -1,4 +1,5 @@
-# migrations/standalone/505_inventory_ledger_line_unit_id.py (antes 172, sin registrar; SDLC-CORE-004)
+# migrations/standalone/505_inventory_ledger_line_unit_id.py (antes 172; fuera del motor desde
+# 8aceb467, 2026-08-03, al chocar con la 172 de Logística; SDLC-CORE-004)
 """P0-B (§4.3) — unidad canónica (`unit_id` UUIDv7) en líneas del ledger.
 
 La columna `unit` de `inventory_ledger_lines` es un código de texto libre ("PZA",

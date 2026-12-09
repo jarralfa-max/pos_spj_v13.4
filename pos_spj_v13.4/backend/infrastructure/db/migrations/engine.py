@@ -396,9 +396,12 @@ MIGRATIONS = [
     _Migration("483",  "migrations.standalone.483_asset_file_limits"),
     _Migration("484",  "migrations.standalone.484_processor_fee_tariffs"),
     _Migration("485",  "migrations.standalone.485_security_outbox"),
-    # SDLC-CORE-004: eran 172/173 sin registrar (números de Logística).
+    # SDLC-CORE-004: eran 172/173 de Inventario, fuera del motor desde 8aceb467 (números de Logística).
     _Migration("505",  "migrations.standalone.505_inventory_ledger_line_unit_id"),
     _Migration("506",  "migrations.standalone.506_storage_location_type"),
+    # SDLC-CORE-004 (verificación 2026-12-08): 172/173 de Logística sombreadas en
+    # bases migradas con la línea de Inventario del 2026-08-02.
+    _Migration("507",  "migrations.standalone.507_logistics_172_173_reapply"),
 ]
 
 def _ensure_tracking_table(conn):

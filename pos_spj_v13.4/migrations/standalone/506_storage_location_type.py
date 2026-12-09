@@ -1,4 +1,5 @@
-# migrations/standalone/506_storage_location_type.py (antes 173, sin registrar; SDLC-CORE-004)
+# migrations/standalone/506_storage_location_type.py (antes 173; fuera del motor desde
+# 8aceb467, 2026-08-03, al chocar con la 173 de Logística; SDLC-CORE-004)
 """P0-B (§8) — clasificación de ubicaciones técnicas en `storage_locations`.
 
 §8 exige ubicaciones técnicas explícitas (RECEIVING/AVAILABLE/PICKING/QUARANTINE/
