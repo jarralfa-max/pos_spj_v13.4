@@ -6,13 +6,9 @@ Módulo 11 de la migración módulo a módulo fuera del contenedor legacy
 Sigue el mismo patrón que `transfers/shell_registration.py`.
 
 Por qué este módulo sí y otros del mismo lote no: `business_intelligence`
-construye páginas **reales** en 10 de sus 13 rutas
-(`_REAL_ROUTE_BUILDERS` en `business_intelligence_routes.py`: ejecutivo,
-ventas, inventario, compras, finanzas, forecast, recomendaciones,
-escenarios, alertas, reportes). Sus 3 rutas restantes caen a un
-placeholder explícito. `orders_delivery` sólo tiene 3 de 23 reales —
-cablear un módulo así sería registrar pantallas vacías, no migrar
-funcionalidad (§2).
+construye páginas **reales** en casi todas sus rutas (`_REAL_ROUTE_BUILDERS`
+en `business_intelligence_routes.py`); hoy sólo `bi_production` cae a un
+placeholder explícito.
 
 CORRECCIÓN: este docstring afirmaba que `losses` y `meat_processing`
 devuelven placeholder en **todas** sus rutas. Es falso, y el error venía de
@@ -27,9 +23,9 @@ no "todas".
 activator no reimplementa esa composición: le entrega los tres valores que
 la vista ya sabe usar.
 
-No se cablea en `main.py`/`MainWindow`/`MenuLateral` en esta ronda,
-igual que los diez módulos anteriores: el slot `INTELIGENCIA_BI` del menú
-legacy sigue siendo la ruta viva hasta que `main.py` corte al shell nuevo.
+El shell canónico (`ApplicationWindow`) es el único que existe: el menú y
+la ventana legacy se borraron con el corte del shell (SDLC-CORE-005 retiró
+de aquí las menciones a ellos).
 """
 from __future__ import annotations
 

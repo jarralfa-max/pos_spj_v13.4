@@ -53,14 +53,10 @@ def _ensure_category(conn, categoria) -> str | None:
 def add_product(conn, nombre, categoria, costo, precio=None, branch_id=None,
                 existencia=5, stock_minimo=10) -> str:
     pid = new_uuid()
-    precio = precio if precio is not None else costo * 1.6
-    conn.execute(
-        "INSERT INTO productos (id,nombre,categoria,precio,precio_compra,existencia,"
-        "stock_minimo,unidad,activo) VALUES (?,?,?,?,?,?,?,?,1)",
-        (pid, nombre, categoria, precio, costo, existencia, stock_minimo, "kg"))
     # ── Maestro canónico (`products`) + catálogos: los lectores BI ya no leen la
-    # tabla legacy `productos`; el nombre, estado, categoría, unidad, costo y stock
-    # mínimo viven en el maestro/catálogos canónicos con la MISMA identidad (pid).
+    # tabla legacy `productos`, que se retiró (PROD-22) y `fresh_db()` ya no crea
+    # (SDLC-CORE-011); el nombre, estado, categoría, unidad, costo y stock mínimo
+    # viven en el maestro/catálogos canónicos.
     unit_id = _ensure_kg_unit(conn)
     cat_id = _ensure_category(conn, categoria)
     conn.execute(

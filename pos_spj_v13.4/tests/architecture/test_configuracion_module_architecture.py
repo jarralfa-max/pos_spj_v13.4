@@ -40,7 +40,6 @@ def test_settings_use_cases_exist():
         "save_happy_hour_rule_use_case.py",
         "save_user_use_case.py",
         "save_role_permissions_use_case.py",
-        "execute_monthly_closing_use_case.py",
     ]
     missing = [f for f in required if not (use_cases_dir / f).exists()]
     assert not missing, f"Missing settings use case files: {missing}"

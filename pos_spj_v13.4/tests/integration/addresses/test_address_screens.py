@@ -162,10 +162,12 @@ class TestCustomers:
         from frontend.desktop.modules.customers_crm.pages.customer_profile_page import (
             CustomerProfilePage,
         )
-        presenter, _conn, _cid = crm
+        presenter, _conn, cid = crm
         pagina = CustomerProfilePage(presenter)
-        pagina._build_table_tab("direcciones")
-        assert pagina.add_address_button.isEnabled()
+        pagina._build_tab("direcciones")
+        pagina._addresses_section.set_customer(cid)
+        boton = _boton(pagina._addresses_section, "Agregar dirección")
+        assert boton is not None and boton.isEnabled()
 
     def test_without_permission_the_button_is_disabled(self, app, crm):
         from frontend.desktop.modules.customers_crm.pages.customer_profile_page import (
@@ -179,8 +181,18 @@ class TestCustomers:
 
         presenter._session = _SinPermiso()
         pagina = CustomerProfilePage(presenter)
-        pagina._build_table_tab("direcciones")
-        assert not pagina.add_address_button.isEnabled()
+        pagina._build_tab("direcciones")
+        pagina._addresses_section.set_customer(_cid)
+        # La sección de direcciones omite la acción que el usuario no puede ejecutar.
+        assert _boton(pagina._addresses_section, "Agregar dirección") is None
+
+
+def _boton(seccion, texto):
+    """El botón de acción de una sección del expediente, por su nombre accesible."""
+    for boton, _requiere_fila in seccion._buttons:
+        if boton.accessibleName() == texto:
+            return boton
+    return None
 
 
 # ── Configuración ────────────────────────────────────────────────────────────

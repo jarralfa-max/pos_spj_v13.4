@@ -1,4 +1,5 @@
-# migrations/standalone/173_storage_location_type.py
+# migrations/standalone/506_storage_location_type.py (antes 173; fuera del motor desde
+# 8aceb467, 2026-08-03, al chocar con la 173 de Logística; SDLC-CORE-004)
 """P0-B (§8) — clasificación de ubicaciones técnicas en `storage_locations`.
 
 §8 exige ubicaciones técnicas explícitas (RECEIVING/AVAILABLE/PICKING/QUARANTINE/
@@ -12,7 +13,7 @@ from __future__ import annotations
 
 import logging
 
-logger = logging.getLogger("spj.migrations.173")
+logger = logging.getLogger("spj.migrations.506")
 
 
 def _table_exists(conn, name: str) -> bool:
@@ -29,11 +30,11 @@ def _column_exists(conn, table: str, column: str) -> bool:
 def run(conn) -> None:
     table = "storage_locations"
     if not _table_exists(conn, table):
-        logger.info("173: %s no existe todavía; el esquema born-clean lo crea con "
+        logger.info("506: %s no existe todavía; el esquema born-clean lo crea con "
                     "location_type", table)
         return
     if _column_exists(conn, table, "location_type"):
-        logger.info("173: %s.location_type ya existe; idempotente", table)
+        logger.info("506: %s.location_type ya existe; idempotente", table)
         return
     conn.execute(f"ALTER TABLE {table} ADD COLUMN location_type TEXT")
-    logger.info("173: %s.location_type agregado (ubicaciones técnicas §8)", table)
+    logger.info("506: %s.location_type agregado (ubicaciones técnicas §8)", table)

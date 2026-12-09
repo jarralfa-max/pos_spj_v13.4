@@ -18,8 +18,6 @@ _SQL_LEGACY = re.compile(r"(FROM|INTO|UPDATE|JOIN)\s+delivery_orders\b|['\"]pend
 #: Lectores y escritores legacy medidos el 2026-11-06. Sólo puede encoger.
 PERMITIDOS = frozenset({
     "backend/application/customers/queries/customer_delivery_summary_query.py",
-    "backend/application/queries/driver_settlement_query_service.py",
-    "backend/application/use_cases/settle_delivery_driver_use_case.py",
 })
 
 

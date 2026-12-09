@@ -3,16 +3,10 @@
 Module 4 of the module-by-module migration off the legacy application-wide
 dependency container (modules 1-3: `sales_pos`, `customers_crm`, `finance`
 — see `frontend/desktop/modules/sales_pos/shell_registration.py` for the
-template this mirrors). Same shape as `finance`: `hr_routes.py`'s own
-`create_hr_view(container, parent=None)` still takes that container
-directly, but the lower-level `build_hr_presenter(connection, session_context=None)`
-it calls internally is already fully explicit-dependency, so this file
-bypasses `create_hr_view` entirely and calls `build_hr_presenter` + `HRView`
-directly.
-
-Deliberately **not** wired into `main.py`/`MainWindow`/`MenuLateral` this
-round, matching modules 1-3's own scope boundary. `modulos/rrhh.py`
-remains the live bridge for now.
+template this mirrors). It calls `build_hr_presenter(connection,
+session_context=None)` + `HRView` directly, with explicit dependencies. The
+legacy container factory `create_hr_view` was removed (SDLC-CORE-005): it had
+no callers.
 """
 from __future__ import annotations
 
@@ -60,8 +54,8 @@ class HRModuleActivator:
     convention every activator/service test double in this codebase
     already follows. Registers `hr`'s real view factory into a live
     `ViewFactoryRegistry`, given only the same two explicit values
-    `build_hr_presenter` already takes today — never the whole dependency
-    bundle `hr_routes.py::create_hr_view` still accepts."""
+    `build_hr_presenter` already takes today — never a whole dependency
+    bundle."""
 
     def __init__(
         self, *, connection, view_factory_registry, session_context: Optional[object] = None,

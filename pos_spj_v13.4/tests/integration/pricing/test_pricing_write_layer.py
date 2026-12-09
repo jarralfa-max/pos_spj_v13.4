@@ -425,7 +425,7 @@ def _seed_seguridad(conn, *, user_id="gerente", role="gerente_precios", grants=(
     """
     conn.executescript(
         """
-        CREATE TABLE IF NOT EXISTS usuarios (id TEXT PRIMARY KEY, rol TEXT);
+        CREATE TABLE IF NOT EXISTS usuarios (id TEXT PRIMARY KEY, rol TEXT, sucursal_id TEXT);
         CREATE TABLE IF NOT EXISTS roles (id TEXT PRIMARY KEY, nombre TEXT);
         CREATE TABLE IF NOT EXISTS rol_permisos (
             rol_id TEXT, modulo TEXT, accion TEXT, permitido INTEGER);

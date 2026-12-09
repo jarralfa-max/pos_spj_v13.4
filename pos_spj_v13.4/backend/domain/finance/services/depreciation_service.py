@@ -4,8 +4,15 @@ from __future__ import annotations
 
 from backend.domain.finance.entities.fixed_asset import FixedAsset
 from backend.domain.finance.enums import FixedAssetStatus
+from backend.domain.finance.exceptions import DepreciationCurrencyMismatchError
 from backend.domain.finance.policies.depreciation_policy import DepreciationPolicy
 from backend.domain.finance.value_objects.money import Money
+
+
+def _asset_label(asset: FixedAsset) -> str:
+    """Identificador legible: «CÓDIGO — Nombre», o sólo el nombre sin código."""
+    code = (asset.asset_code or "").strip()
+    return f"{code} — {asset.name}" if code else asset.name
 
 
 class DepreciationDomainService:
@@ -22,6 +29,21 @@ class DepreciationDomainService:
             return amount
         asset.register_depreciation(amount, period_code)
         return amount
+
+    @staticmethod
+    def ensure_single_currency(assets: list[FixedAsset], period_code: str,
+                               expected_currency: str) -> None:
+        """Una corrida suma un solo total: si sus activos están en más de una
+        moneda, lanza ``DepreciationCurrencyMismatchError`` con cada activo que
+        no está en ``expected_currency`` (código/nombre y su moneda)."""
+        currencies = {asset.acquisition_cost.currency_code for asset in assets}
+        if len(currencies) <= 1:
+            return
+        expected = (expected_currency or "").strip().upper()
+        mismatched = sorted(
+            (_asset_label(asset), asset.acquisition_cost.currency_code)
+            for asset in assets if asset.acquisition_cost.currency_code != expected)
+        raise DepreciationCurrencyMismatchError(period_code, expected, mismatched)
 
     @staticmethod
     def depreciable_assets(assets: list[FixedAsset], period_code: str) -> list[FixedAsset]:

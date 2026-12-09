@@ -44,7 +44,7 @@ from tests.integration import bi_seed as S  # noqa: E402
 def mundo():
     conn = S.fresh_db()
     centro, norte = S.add_branch(conn, "Centro"), S.add_branch(conn, "Norte")
-    pollo = new_uuid()      # `bi_seed.add_product` escribe en `productos`, ya retirada
+    pollo = new_uuid()      # basta el id: la consulta por sucursal no lee el maestro
     S.add_sale(conn, centro, [(pollo, 1, 100.0, 10.0)], when=S.this_month_day())
     S.add_sale(conn, norte, [(pollo, 1, 900.0, 10.0)], when=S.this_month_day())
     conn.commit()

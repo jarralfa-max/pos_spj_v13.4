@@ -17,6 +17,25 @@ class CurrencyMismatchError(FinanceDomainError):
     """Raised when two Money values of different currencies are combined."""
 
 
+class DepreciationCurrencyMismatchError(CurrencyMismatchError):
+    """Una corrida de depreciación con activos en monedas distintas.
+
+    El mensaje lista cada activo fuera de la moneda esperada (código/nombre y su
+    moneda) para que se pueda corregir (SDLC-CORE-006, decisión 2026-12-08).
+    ``mismatched`` conserva esa lista como ``[(activo, moneda), ...]``."""
+
+    def __init__(self, period_code: str, expected_currency: str,
+                 mismatched: list[tuple[str, str]]) -> None:
+        self.period_code = period_code
+        self.expected_currency = expected_currency
+        self.mismatched = list(mismatched)
+        detalle = "; ".join(f"{label} ({currency})" for label, currency in self.mismatched)
+        super().__init__(
+            f"La depreciación de {period_code} mezcla monedas: se esperaba "
+            f"{expected_currency} y estos activos están en otra moneda: {detalle}. "
+            "Corrija la moneda de esos activos y vuelva a correr la depreciación.")
+
+
 class InvalidMoneyError(FinanceDomainError):
     """Raised when a monetary amount cannot be constructed safely."""
 

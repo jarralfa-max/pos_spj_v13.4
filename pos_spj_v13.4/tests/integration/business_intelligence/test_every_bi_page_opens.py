@@ -187,6 +187,15 @@ def tragados(caplog):
     return caplog
 
 
+def _tragadas(caplog):
+    """Sólo los avisos de `spj.bi`: `caplog` también recibe los de otros loggers
+    que propagan a la raíz (p. ej. «Unknown icon identifier» de
+    `frontend.desktop.components.icons`), y esos no son una consulta tragada
+    (SDLC-CORE-011)."""
+    return [r for r in caplog.records
+            if r.name == "spj.bi" or r.name.startswith("spj.bi.")]
+
+
 @pytest.fixture
 def vistas(app):
     """Construye vistas y las DESTRUYE al terminar cada prueba.
@@ -259,9 +268,9 @@ def test_the_route_opens_against_a_migrated_database(app, vistas, conn, sesion,
     assert not _errores(dialogos), (
         f"{page_id} aviso de un fallo al abrirse: {_errores(dialogos)}")
     if page_id not in SECCIONES_ROTAS:
-        assert not tragados.records, (
+        assert not _tragadas(tragados), (
             f"{page_id} trago un fallo de consulta y pinto ceros: "
-            f"{[r.getMessage() for r in tragados.records]}")
+            f"{[r.getMessage() for r in _tragadas(tragados)]}")
 
 
 def test_the_initial_route_opens_clean(app, vistas, conn, sesion, dialogos):
@@ -323,9 +332,9 @@ def test_the_cash_section_reads_the_canonical_tables(app, vistas, conn, sesion,
     tragados.clear()
     _abrir_desde_cero(vista, "bi_cash")
 
-    assert not tragados.records, (
+    assert not _tragadas(tragados), (
         "bi_cash volvio a tragar un fallo de consulta: "
-        f"{[r.getMessage() for r in tragados.records]}")
+        f"{[r.getMessage() for r in _tragadas(tragados)]}")
 
 
 def test_no_other_section_is_silently_broken(app, vistas, conn, sesion, dialogos,
@@ -340,7 +349,7 @@ def test_no_other_section_is_silently_broken(app, vistas, conn, sesion, dialogos
         vista = vistas(conn, sesion)
         tragados.clear()
         _abrir_desde_cero(vista, page_id)
-        if any("no such table" in r.getMessage() for r in tragados.records):
+        if any("no such table" in r.getMessage() for r in _tragadas(tragados)):
             rotas.add(page_id)
 
     nuevas = sorted(rotas - SECCIONES_ROTAS)

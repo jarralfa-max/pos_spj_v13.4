@@ -72,8 +72,10 @@ def test_operation_id_is_unique_and_distinct_from_entity_id(connection):
         "SELECT id FROM loss_classifications WHERE code='EXPIRY'").fetchone()[0]
     reason = new_uuid()
     connection.execute(
-        "INSERT INTO loss_reasons(id, classification_id, code, display_name, active) VALUES (?,?,?,?,1)",
-        (reason, classification, "EXPIRED", "Caducado"),
+        "INSERT INTO loss_reasons(id, classification_id, code, display_name, active,"
+        " created_at, updated_at) VALUES (?,?,?,?,1,?,?)",
+        (reason, classification, "EXPIRED", "Caducado",
+         "2026-08-03T10:00:00+00:00", "2026-08-03T10:00:00+00:00"),
     )
     operation = new_uuid()
     _insert_case(connection, case_id=new_uuid(), operation_id=operation,

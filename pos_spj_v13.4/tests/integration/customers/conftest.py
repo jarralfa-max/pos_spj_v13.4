@@ -49,7 +49,7 @@ CREATE TABLE IF NOT EXISTS cuentas_por_cobrar (
 # Fidelidad — each is the sanctioned read-only-summary exception, same
 # footing as _CXC_DDL above. Real columns copied from
 # migrations/m000_base_schema.py (clientes, pedidos_whatsapp,
-# loyalty_snapshots) and migrations/093_create_delivery_core.sql
+# loyalty_snapshots) and migrations/093_create_delivery_core.sql (retired in SDLC-CORE-004; see git history)
 # (delivery_orders/delivery_order_history) — see
 # backend/application/customers/queries/customer_orders_summary_query.py /
 # customer_delivery_summary_query.py / loyalty_customer_summary_query.py /
