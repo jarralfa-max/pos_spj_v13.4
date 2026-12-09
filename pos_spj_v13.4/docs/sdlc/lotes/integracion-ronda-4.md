@@ -22,3 +22,26 @@ Nota de entorno: el equipo se suspendió ~5 h durante la verificación del lote 
 | 8 | `fix/lote-32` | `a7c15d23` | `MIGRATION_LOG.md` (cabecera: 490 vs p009) | ambas entradas, p009 (2026-12-08) arriba de 490 (2026-12-07), como el resto de la cabecera (más reciente primero). `PG_MIGRATIONS` se fusionó solo: p001…p008, **p009** (ningún otro lote agrega `pg`). compileall rc=0. Registro + known_failures, `tests/unit/security`, `tests/unit/central_sync`, `tests/integration/central_sync`, `tests/integration/central_pg` (saltadas sin PG), recuperación/transporte de replicación, `test_schema_versions`: **428 passed, 8 skipped** |
 
 Registro SQLite final (desde 485): 485, 486, 490, 495–500, 505–507, 525–527; sin versiones repetidas (lo exige ya la guardia ampliada por el lote 29, que pasa). Carril `pg`: p001–p009.
+
+### Detectores de pérdida (tras los 8 merges, HEAD `c9991f7f`)
+
+- **Líneas agregadas por cada rama ausentes en HEAD** (diff `e70ae22a`→rama, `-U0`, cada línea agregada no vacía buscada en el archivo de HEAD): **0 en las 8 ramas**. Único archivo de una rama que no existe en HEAD: `tests/integration/integrations/test_mercadopago_credential_resolver.py` (lote 29), el borrado justificado arriba.
+- **Archivos borrados por una rama que reaparecen en HEAD:** 0 (lote 26 borró 3, lote 28 borró 2, lote 29 borró 25; ninguno volvió).
+- **Marcadores de conflicto** (`git grep` de `<<<<<<<`/`>>>>>>>` en HEAD): 0.
+- **Nombres sin definir (F821)** en los 247 `.py` agregados/modificados por los lotes (sin pyflakes/ruff en el venv: detector con `symtable`, probado con un archivo con dos nombres sin definir, que detecta): **0 en HEAD** (0 también en esos archivos en `db98a3f0`).
+- **Conflictos resueltos:** `engine.py` (lotes 26, 27, 28, 29) y `MIGRATION_LOG.md` (27, 29, 32): siempre ambos lados, en orden numérico (registro) o por fecha en la cabecera del log; el único lado tomado entero es el borrado de la prueba del resolvedor de Mercado Pago (justificado en la fila del lote 29).
+
+### Migraciones (motor oficial `backend/infrastructure/db/migrations/engine.py::up`, bases temporales en el directorio temporal, `PRAGMA foreign_keys=ON`)
+
+| Base | Resultado |
+|---|---|
+| Migrada con el árbol de `db98a3f0` (`git archive`) | 370 versiones, 1718 objetos, sha `2fe5886eb791`; `integrity_check` ok, `foreign_key_check` vacío; target 485 |
+| La anterior + motor de HEAD | corren **486, 490, 495, 496, 497, 498, 499, 500, 505, 506, 507, 525, 526, 527** (14); 384 versiones, 1767 objetos, sha `feb744fe3d5f`; integridad ok, FK vacío; target 527 |
+| Segunda corrida sobre la anterior | 0 migraciones, mismo sha `feb744fe3d5f` |
+| Nueva con el motor de HEAD | 384 versiones, 1767 objetos, sha `ec82884999cf`; integridad ok, FK vacío |
+| Segunda corrida sobre la nueva | 0 migraciones, mismo sha `ec82884999cf` |
+| Registro | 384 entradas, sin versiones repetidas; carril `pg`: p001–p009 |
+
+**Diferencia de sha entre migrada y nueva, explicada:** el único objeto con SQL distinto es `sales_outbox`: en la base migrada la 526 agrega `attempt_count`/`last_error` con `ALTER TABLE ... ADD COLUMN` (SQLite guarda `..., dispatched_at TEXT , attempt_count INTEGER NOT NULL DEFAULT 0, last_error TEXT)`), y en la nueva la tabla nace con esas columnas en su `CREATE TABLE`. Mismos objetos (ninguno sólo en una), y el sha estructural (`table_xinfo` + `foreign_key_list` + `index_list` de cada tabla) coincide: **`11f83c35f12f` en ambas** (`3cae7e05c6bc` en la base de `db98a3f0`). Es el patrón esperado de una columna agregada (como la 356); no es deriva.
+
+`p009` sólo se registra: sin `SPJ_TEST_PG_DSN` no se corrió (queda para el job `central-postgres`).
