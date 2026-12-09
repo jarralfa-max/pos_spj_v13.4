@@ -142,4 +142,54 @@ Prueba (`9d76a81c`): `tests/unit/test_sales004_expiry_grant_not_role_assigned.py
 ### Supuestos
 
 - «Quién liberó» en el cierre de caja es quien operó el Corte Z (`user_id` del sobre `CASH_SHIFT_CLOSED`), que puede ser distinto del cajero dueño del turno.
-- La auditoría va en el rastro de Inventario (`inventory_audit_log`) y en los eventos, no en `audit_logs`. Hoy ninguna cancelación de venta escribe en `audit_logs`, y agregarlo cambiaría lo que muestra la pantalla de Auditoría. Si el responsable quiere esa fila, es un cambio aparte.
+- La auditoría va en el rastro de Inventario (`inventory_audit_log`) y en los eventos, no en `audit_logs`. Hoy ninguna cancelación de venta escribe en `audit_logs`, y agregarlo cambiaría lo que muestra la pantalla de Auditoría. Si el responsable quiere esa fila, es un cambio aparte. *(Resuelto el 2026-12-09 para la expiración: ver la sección siguiente.)*
+
+## Ajustes por decisiones del 2026-12-09
+
+Sólo SDLC-SALES-004. Sin migraciones (528 y 529 siguen libres): `audit_logs` ya existe (la crea m000).
+
+### La expiración de una venta suspendida aparece en Auditoría
+
+Decisión: como la expiración libera reservas de inventario, debe verse en la pantalla de Auditoría (`audit_logs`). El actor es el sistema, con quién había suspendido la venta y, en el cierre de caja, quién operó el Corte Z.
+
+Lo que había (HEAD `74ba95e2`): la expiración sólo dejaba rastro en `inventory_audit_log` (fila RELEASED) y en los eventos (`INVENTORY_RESERVATION_RELEASED`, `SALE_CANCELLED`). No escribía nada en `audit_logs`.
+
+Cambio (`589bd9aa`, `backend/application/sales/use_cases/suspension_sweep_use_cases.py`):
+
+- Mecanismo existente: `record_sales_audit_entry` (`backend/application/sales/audit.py`), que envuelve `record_audit_entry` → `SqliteAuditLogRepository.record`. Es el mismo que ya usa el traspaso de una venta reanudada (`lifecycle_use_cases.py`, `SALE_RESUME_TRANSFERRED`). No se agregó SQL.
+- Acción `ventas.expirar_suspendida` (constante `AUDIT_SUSPENDED_EXPIRED`), módulo `POS`, entidad `venta`, `entidad_id` = la venta, `sucursal_id` = su sucursal.
+- `usuario` = `SYSTEM_ACTOR` (`"sistema"`, `backend/application/sales/use_cases/_base.py:30`), la identidad que Ventas ya usa para los barridos programados. El proceso concreto va en `valor_despues.released_by.process` = `sales_suspension_expiry`.
+- `valor_antes`: `status` SUSPENDED, `inventory_reservation_id`, `suspended_by_user_id`, `cashier_user_id`, `suspended_at`.
+- `valor_despues`: `status` CANCELLED, `inventory_reservation_id` null, `released_reservation_id` (lo que la venta retenía; las filas de `inventory_reservation` llevan ese valor como `source_document_id`), `trigger` (`PERIODIC_SWEEP` o `CASH_SHIFT_CLOSED`), `released_by` completo (proceso, disparador, `user_id` = quien operó el Corte Z o null en el barrido, `shift_id`, `max_age_hours` en el barrido), `suspended_by_user_id` y `on_behalf_of_user_id`.
+- `detalles`: motivo, `occurred_at` y el `operation_id`, que es el mismo del `SALE_CANCELLED`. Así se enlazan.
+- **Comportamiento ante una falla de auditoría.** La fila se escribe dentro de la misma `SalesUnitOfWork` que cancela la venta, suelta la reserva (UoW anidada → SAVEPOINT) y encola el evento. Si la escritura falla, se deshace la expiración de esa venta completa: sigue SUSPENDED, la reserva sigue retenida y no hay SALE_CANCELLED ni fila RELEASED. La venta queda en `SuspensionSweepResult.failures` con aviso en el log, las demás siguen y el siguiente barrido la reintenta. En el cierre de caja, la falla no detiene el Corte Z (eso ya lo garantizaba `7fc7517c`). Nunca queda una venta expirada sin fila.
+- La cancelación manual (`CancelSaleUseCase`) no cambia y sigue sin escribir en `audit_logs`. Ese hueco general es otro ítem, fuera de este lote.
+- No se agregó ningún `uow.sales.get(` (el archivo conserva el único que ya tenía).
+
+Pruebas: `tests/unit/test_sales004_expiry_audit_logs.py` (4):
+
+1. El barrido periódico deja la fila con `usuario` = sistema, la reserva liberada, el disparador, quién suspendió y el `operation_id` del evento.
+2. El cierre de caja deja la fila con `released_by.user_id` = el supervisor que operó el Corte Z, distinto del cajero que suspendió.
+3. Si la auditoría falla, la venta sigue suspendida, con la reserva en su estado anterior, sin RELEASED ni SALE_CANCELLED y reportada en `failures`. El siguiente barrido la expira y deja la fila.
+4. La cancelación manual no escribe en `audit_logs`.
+
+El fixture `conn` de `tests/unit/test_sales_suspension.py` ahora crea `audit_logs` con `tests/integration/_audit_trail_table.py`, cuyas columnas se comprueban contra m000. Lo comparten las pruebas del barrido. Además se verificó la escritura de una fila `ventas.expirar_suspendida` sobre una base en memoria migrada con `migrations.engine.up`: `usuario` = `sistema`, `modulo` = `POS`.
+
+### Pruebas (desde `pos_spj_v13.4/`, `QT_QPA_PLATFORM=offscreen`, `-p no:cacheprovider`)
+
+| Corrida | Resultado |
+|---|---|
+| `tests/unit`: `test_sales004_expiry_audit_logs.py`, `test_sales004_release_audit.py`, `test_sales004_expiry_grant_not_role_assigned.py`, `test_sales004_suspension_sweep.py`, `test_sales_suspension.py`, `test_sales_inventory_reservation.py`, `test_core012_sale_*.py`, `sales_pos/`, `test_sales*.py` | **576 passed, 1 failed, 1 xpassed**. La falla es `test_sales_payment.py::TestRecordSalePaymentUseCase::test_credit_approved_records_payment_and_registers_cxc`, que ya fallaba en la base (ver «Fallas preexistentes») |
+| `tests/integration`: `inventory/`, `sales/`, `loyalty/test_loyalty_live_wiring.py`, `loyalty/test_sdlc_loy_001_coupon_expiry.py`, `test_reverse_reconstruction_from_cutting_scheme.py`, `test_sales_pos_reverse_reconstruction.py`, `test_sales_checkout_settles_everything.py` | **860 passed, 2 xfailed** |
+| `py_compile` de los 3 archivos tocados | ok |
+
+`tests/architecture` no se corrió. En esta rama, `test_sales_single_completion_path::test_use_cases_load_sales_only_through_the_branch_scoped_loader` sigue señalando el `uow.sales.get(` que ya existía en el barrido. La rama de integración lo resuelve (`046331b8`).
+
+### Supuestos
+
+- El «identificador del proceso de fondo» en la columna `usuario` es `SYSTEM_ACTOR` (`"sistema"`), la constante existente de Ventas, y no un valor nuevo como `sales_suspension_expiry`. El nombre del proceso queda en `valor_despues.released_by.process`.
+- «La reserva liberada» es el `inventory_reservation_id` que la venta retenía (el asa con la que Inventario agrupa sus filas). No se listan los ids de cada fila de `inventory_reservation`: esos ya están en las filas RELEASED de `inventory_audit_log`, enlazadas por `after_json.sale_id`.
+
+### Preguntas
+
+- ¿La columna `usuario` debe mostrar `sistema` o el nombre del proceso (`sales_suspension_expiry`)? Cambiarlo es una sola constante.
