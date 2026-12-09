@@ -248,3 +248,102 @@ verde, así que no queda ningún fallo por atribuir.
 
 No se pudo crear una copia de trabajo de la rama base para correr la comparación (git
 no pudo crear el índice en la ruta temporal). Como no hubo fallos, no hizo falta.
+
+## Ajustes por decisiones del 2026-12-08
+
+### Decisión 1 (AJUSTE) — el activo durante la OT
+
+Sustituye el supuesto 6 de arriba. Commit `2be518af` (SDLC-ASSET-016).
+
+- Máquina de estados del dominio (`backend/domain/assets/entities/asset.py`):
+  `enter_maintenance()` (línea 199) devuelve el estado previo y pasa a `IN_MAINTENANCE`;
+  `leave_maintenance(previo)` (línea 216) regresa. Nadie escribe el estado a mano.
+- `MaintenanceWorkOrder.holds_asset_in_maintenance`: la OT retiene al activo desde que se
+  inicia hasta que se completa o se cancela. La pausa y las esperas no lo liberan.
+- Casos de uso (`backend/application/assets/use_cases/maintenance_use_cases.py`):
+  `_hold_asset` (472) en el primer inicio, `_release_asset` (490) al completar (621) y al
+  cancelar una OT iniciada (649).
+- Auditoría `MAINTENANCE_ENTER` / `MAINTENANCE_EXIT` sobre el activo y evento
+  `ASSET_STATUS_CHANGED` (con `previous_status`, `new_status`, `work_order_id`), en la
+  misma transacción y `operation_id` del paso de la OT. `wo_snapshot` incluye el estado
+  previo guardado.
+
+### Decisión 2 (CONFIRMAR) — transferencias
+
+Sin cambio de código. Commit `b3a95b5d` (SDLC-ASSET-015), sólo prueba.
+
+- `Asset.apply_transfer` (`asset.py:179-193`) cambia sólo sucursal y ubicación
+  (`asset.py:192`), nunca el estado. Lo llama sólo `ReceiveTransferredAssetUseCase`
+  (`transfer_use_cases.py:170`).
+- Nueva prueba `test_status_never_changes_and_location_updates_on_receive`
+  (`tests/integration/test_assets_transfer_use_cases.py:104`), con activo disponible y
+  fuera de servicio: el estado no cambia en ningún paso; sucursal y ubicación de destino
+  se aplican sólo al recibir. Pasó a la primera: la ubicación ya se actualizaba.
+
+### Decisión 3 — sin cambios
+
+Medidores siguen con los permisos de mantenimiento; aviso de «próximo» a 7 días.
+
+### Migración
+
+- **500** `500_assets_work_order_asset_hold`: agrega a `maintenance_work_orders` la
+  columna `asset_status_before_maintenance` (TEXT con CHECK sobre `AssetStatus`). ALTER
+  con revisión previa de columnas; idempotente; no rellena filas previas.
+- Registrada en `engine.py` y documentada en `migrations/MIGRATION_LOG.md`.
+- La definición vive en `MAINTENANCE_WORK_ORDER_HOLD_COLUMNS` de `assets_schema.py`. No
+  hay `CREATE TABLE` nuevo: la allowlist sigue en 19.
+- Probada sólo sobre bases temporales en memoria (cadena completa). Libres: 501–504.
+
+### Supuestos
+
+1. **El activo regresa al COMPLETAR la OT, no al cerrarla.** Completar es cuando termina
+   la reparación; cerrar es administrativo. Esperar el cierre dejaría un activo reparado
+   como «en mantenimiento». Cerrar una OT completada no cambia nada. Si el responsable
+   quería el cierre, es cambiar una llamada.
+2. Dónde se guarda el estado previo: en la OT (`asset_status_before_maintenance`).
+3. Varias OT: la segunda que se inicia hereda el estado previo de la que ya retiene al
+   activo, que es el previo a la primera. El activo regresa sólo cuando termina la última
+   OT que lo retiene. Hay una sola entrada y una sola salida auditadas.
+4. Cancelar una OT iniciada restaura. Cancelar una no iniciada no toca el activo.
+   Cancelar una ya completada no restaura otra vez.
+5. Estados que admiten mantenimiento: AVAILABLE, ASSIGNED, IN_USE y OUT_OF_SERVICE.
+   Cada uno regresa a sí mismo: ASSIGNED conserva al custodio y OUT_OF_SERVICE sigue
+   suspendido.
+6. Estados que rechazan iniciar la OT: LOANED (mensaje «devuelve primero el préstamo»),
+   DRAFT, MISSING, DISPOSAL_PENDING y los terminales. El mensaje es «No se puede iniciar
+   la orden OT-…: el activo … no puede entrar a mantenimiento en estado …». Nada cambia.
+7. Si al terminar el activo ya no está en IN_MAINTENANCE, no se pisa. Queda sólo una
+   auditoría `MAINTENANCE_EXIT_SKIPPED`, sin evento.
+8. Las OT iniciadas antes de la 500 tienen el estado previo vacío. No retienen al activo,
+   no bloquean su regreso y al terminar no tocan nada.
+9. Mientras el activo está en mantenimiento no se puede asignar, prestar ni transferir,
+   porque esos flujos exigen AVAILABLE. Tampoco se puede devolver su custodia, porque
+   `release_custody` exige ASSIGNED.
+
+### Pruebas
+
+Todas las corridas usaron `QT_QPA_PLATFORM=offscreen` y `-p no:cacheprovider`.
+
+| Corrida | Resultado |
+|---|---|
+| `tests/integration/test_assets_maintenance_asset_status.py` (nueva) | 13 passed |
+| La misma sobre el caso de uso anterior (roja) | 8 failed, 5 passed |
+| Unitarias nuevas en `test_asset_entity.py` y `test_maintenance_plan_and_work_order.py` (ambos archivos) | 43 passed |
+| `-k status_never` de `test_assets_transfer_use_cases.py` | 2 passed |
+| Suite del módulo: `tests/unit/assets`, `tests/integration/test_asset_*.py` y `test_assets_*.py`, incluida la composición del shell | **524 passed** (7:44) |
+| Guardias: `tests/architecture/test_asset*.py`, `test_assets_*.py`, `test_no_monetary_float`, `test_no_monetary_real_schema`, `test_no_schema_changes_outside_migrations`, `test_standalone_migrations_registered`, `test_uuid_identity_guard`, `test_sql_in_ui_ratchet` y `test_derived_operation_ids_are_uuids` | **63 passed** (9:27) |
+| `tests/unit/finance/test_event_names_integrity.py` | 3 passed |
+
+En la corrida roja pasan cinco pruebas que no dependen del cambio: OT sin iniciar, OT
+previa a la 500, cancelar sin iniciar, activo suspendido y la migración. Las demás
+fallan porque el activo no cambiaba de estado.
+
+No se corrió la suite completa `tests/architecture`. Sin fallos ni preexistentes.
+
+### Preguntas nuevas
+
+1. ¿El activo regresa al completar la OT (lo implementado) o hasta cerrarla?
+2. Con una transferencia abierta (aprobada o en tránsito), ¿se puede iniciar una OT? Hoy
+   se puede. Custodia y préstamo, en cambio, se bloquean mientras hay transferencia
+   abierta. Si se recibe estando en mantenimiento, el activo cambia de sucursal en
+   IN_MAINTENANCE.
