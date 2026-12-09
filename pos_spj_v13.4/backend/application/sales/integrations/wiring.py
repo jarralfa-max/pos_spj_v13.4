@@ -109,6 +109,7 @@ def on_cash_shift_closed(connection, envelope: dict) -> int:
     Devuelve cuántas expiró; sin cajero o sucursal no barre nada."""
     from backend.application.sales.use_cases.suspension_sweep_use_cases import (
         SHIFT_CLOSED_REASON,
+        SHIFT_CLOSED_TRIGGER,
         ExpireSuspendedSalesUseCase,
     )
     envelope = envelope or {}
@@ -129,9 +130,15 @@ def on_cash_shift_closed(connection, envelope: dict) -> int:
     from datetime import datetime, timezone
     closed_at = (pick("closed_at") or pick("timestamp")
                  or datetime.now(timezone.utc).isoformat(timespec="seconds"))
+    # Auditoría (decisión 2026-12-08): quién cerró el turno —el operador del
+    # Corte Z, `user_id` del sobre de Caja— y qué turno; el que suspendió lo
+    # pone el barrido por venta.
+    closed_by = str(envelope.get("user_id") or inner.get("actor_user_id") or "") or None
+    shift_id = pick("shift_id") or (str(envelope.get("entity_id") or "") or None)
     result = ExpireSuspendedSalesUseCase().sweep(
         connection, reason=SHIFT_CLOSED_REASON, suspended_before=closed_at,
-        branch_id=branch, suspended_by_user_id=cashier)
+        branch_id=branch, suspended_by_user_id=cashier,
+        trigger=SHIFT_CLOSED_TRIGGER, triggered_by_user_id=closed_by, shift_id=shift_id)
     for failure in result.failures:
         logger.warning("Cierre de caja: venta suspendida %s sin expirar: %s",
                        failure.sale_id, failure.reason)

@@ -147,13 +147,24 @@ class CreateReservationUseCase:
 
 
 class ReleaseReservationUseCase:
+    """Suelta una reserva activa y devuelve la mercancía a disponible.
+
+    `release_audit` (opcional): quién o qué proceso pidió soltarla cuando no es
+    el propio operador (SDLC-SALES-004, decisión del responsable 2026-12-08: la
+    expiración de una venta suspendida registra QUIÉN LIBERÓ y QUIÉN SUSPENDIÓ).
+    Se guarda tal cual en `after_json` de la fila RELEASED de
+    `inventory_audit_log`, su `source_module` (si lo trae) pasa a la columna
+    del mismo nombre, y el evento lo lleva en `release_audit`.
+    """
+
     def __init__(self, authorization: InventoryAuthorizationPolicy | None = None) -> None:
         self._auth = authorization or unwired(InventoryAuthorizationPolicy)
 
     def execute(self, connection, *, reservation_id: str, operation_id: str,
                 actor_user_id: str, reason: str = "",
                 context: InventoryExecutionContext | None = None,
-                owns_transaction: bool = True) -> InventoryResult:
+                owns_transaction: bool = True,
+                release_audit: dict | None = None) -> InventoryResult:
         try:
             self._auth.require(actor_user_id, InventoryPermissions.RESERVATION_RELEASE)
         except InventoryPermissionDeniedError as exc:
@@ -187,14 +198,24 @@ class ReleaseReservationUseCase:
                     uow.balances.upsert(balance)
                 reservation.release()
                 uow.reservations.update_status(reservation.id, reservation.status)
+                audit_extra = {}
+                if release_audit:
+                    audit_extra = {
+                        "after_json": json.dumps(release_audit, ensure_ascii=False,
+                                                 default=str),
+                        "source_module": str(release_audit.get("source_module")
+                                             or "inventory"),
+                    }
                 uow.audit.record(entity_type="RESERVATION", entity_id=reservation.id,
                                  action="RELEASED", user_id=actor_user_id,
                                  operation_id=operation_id, reason=reason,
-                                 product_id=reservation.product_id)
+                                 product_id=reservation.product_id, **audit_extra)
+                event_extra = {"release_audit": dict(release_audit)} if release_audit else {}
                 _emit(uow, InventoryEvents.INVENTORY_RESERVATION_RELEASED,
                       operation_id=operation_id, entity_id=reservation.id,
                       product_id=reservation.product_id, branch_id=reservation.branch_id,
-                      actor_user_id=actor_user_id, **reservation_origin(reservation))
+                      actor_user_id=actor_user_id, **reservation_origin(reservation),
+                      **event_extra)
         except InventoryDomainError as exc:
             return InventoryResult.fail(str(exc), "INVENTORY_RULE_VIOLATION",
                                         operation_id=operation_id)

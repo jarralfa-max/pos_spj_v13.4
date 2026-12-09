@@ -23,6 +23,16 @@ caja u 8 h»):
   suspendió la venta. El evento CANCELLED sale a nombre de esa misma persona y
   lleva `customer_id`/`loyalty_redeemed`, como la cancelación manual, para que
   Fidelidad devuelva lo canjeado.
+- Auditoría (decisión del responsable 2026-12-08): la liberación registra
+  AMBOS — qué proceso la liberó (`released_by`: el barrido periódico de 8 h o
+  el cierre de caja, con quien cerró el turno y el turno) y quién suspendió la
+  venta (`suspended_by_user_id`). Va en la fila RELEASED de
+  `inventory_audit_log` (`after_json`, `source_module`), en el evento de
+  Inventario y en el SALE_CANCELLED de Ventas.
+- La concesión de Inventario NO se asigna a ningún rol (misma decisión): es
+  una `IntegrationGrant` declarada en código por el dueño, que sólo concede al
+  operador delegado de ESTE proceso; no está en el catálogo de permisos ni en
+  ninguna siembra, y el proceso de fondo no necesita que nadie la tenga.
 - Una venta suspendida con pagos vivos no se cancela: el dominio de hoy no
   permite llegar ahí (los pagos sólo se registran en CHECKOUT_PENDING y sólo
   ACTIVE pasa a SUSPENDED), así que sería un dato heredado; se reporta para
@@ -57,6 +67,10 @@ DEFAULT_MAX_AGE_HOURS = 8
 #: Módulo origen con el que la expiración pide a Inventario soltar la reserva.
 EXPIRY_SOURCE_MODULE = "sales_suspension_expiry"
 
+#: Qué disparó la expiración (va en `released_by.trigger` de la auditoría).
+PERIODIC_TRIGGER = "PERIODIC_SWEEP"
+SHIFT_CLOSED_TRIGGER = "CASH_SHIFT_CLOSED"
+
 
 @dataclass(frozen=True)
 class SuspensionSweepFailure:
@@ -90,13 +104,26 @@ class ExpireSuspendedSalesUseCase(_SalesBaseUseCase):
     def sweep(self, connection, *, max_age_hours: float = DEFAULT_MAX_AGE_HOURS,
               reason: str = _DEFAULT_REASON, suspended_before: str | None = None,
               branch_id: str | None = None,
-              suspended_by_user_id: str | None = None) -> SuspensionSweepResult:
+              suspended_by_user_id: str | None = None,
+              trigger: str = PERIODIC_TRIGGER,
+              triggered_by_user_id: str | None = None,
+              shift_id: str | None = None) -> SuspensionSweepResult:
         """Expira las suspendidas antes del corte. `suspended_before` (ISO)
         manda sobre `max_age_hours`; `branch_id`/`suspended_by_user_id` acotan
-        el barrido (cierre de caja de un cajero)."""
+        el barrido (cierre de caja de un cajero). `trigger`,
+        `triggered_by_user_id` y `shift_id` dicen QUÉ PROCESO liberó (y quién lo
+        disparó, si hubo alguien): quedan en la auditoría de cada liberación."""
         cutoff = suspended_before or (
             datetime.now(timezone.utc) - timedelta(hours=max_age_hours)
         ).isoformat(timespec="seconds")
+        released_by = {
+            "process": EXPIRY_SOURCE_MODULE,
+            "trigger": trigger,
+            "user_id": triggered_by_user_id,
+            "shift_id": shift_id,
+        }
+        if suspended_before is None:
+            released_by["max_age_hours"] = max_age_hours
         with SalesUnitOfWork(connection) as uow:
             candidates = [
                 sale.id for sale in uow.sales.list_suspended_before(cutoff)
@@ -108,14 +135,16 @@ class ExpireSuspendedSalesUseCase(_SalesBaseUseCase):
         failures: list[SuspensionSweepFailure] = []
         for sale_id in candidates:
             try:
-                if self._expire_one(connection, sale_id, reason=reason):
+                if self._expire_one(connection, sale_id, reason=reason,
+                                    released_by=released_by):
                     expired.append(sale_id)
             except Exception as exc:  # noqa: BLE001 - una venta no detiene el barrido
                 logger.warning("No se pudo expirar la venta suspendida %s: %s", sale_id, exc)
                 failures.append(SuspensionSweepFailure(sale_id, str(exc)))
         return SuspensionSweepResult(tuple(expired), tuple(failures))
 
-    def _expire_one(self, connection, sale_id: str, *, reason: str) -> bool:
+    def _expire_one(self, connection, sale_id: str, *, reason: str,
+                    released_by: dict | None = None) -> bool:
         with SalesUnitOfWork(connection) as uow:
             sale = uow.sales.get(sale_id)
             if sale is None or sale.status is not SaleStatus.SUSPENDED:
@@ -125,17 +154,28 @@ class ExpireSuspendedSalesUseCase(_SalesBaseUseCase):
                     "La venta suspendida tiene pagos registrados: cancélala a mano "
                     "(anula cada pago) en lugar de expirarla")
             actor = sale.suspended_by_user_id or sale.cashier_user_id
+            released_by = dict(released_by or {"process": EXPIRY_SOURCE_MODULE,
+                                               "trigger": PERIODIC_TRIGGER})
             sale.cancel(reason)
             if sale.inventory_reservation_id:
                 self._expiry_inventory_client(
                     connection, branch_id=sale.branch_id, actor_user_id=actor,
-                ).release(sale.inventory_reservation_id, reason="expirada")
+                ).release(sale.inventory_reservation_id, reason="expirada",
+                          release_audit={
+                              "source_module": EXPIRY_SOURCE_MODULE,
+                              "released_by": released_by,
+                              "suspended_by_user_id": sale.suspended_by_user_id,
+                              "on_behalf_of_user_id": actor,
+                              "sale_id": sale.id,
+                          })
                 sale.inventory_reservation_id = None
             uow.sales.save(sale)
             sweep_operation_id = new_uuid()
             payload = sale_event_payload(
                 SaleEvents.CANCELLED, operation_id=sweep_operation_id, entity_id=sale.id,
                 branch_id=sale.branch_id, user_id=actor, reason=reason, expired=True,
+                released_by=released_by,
+                suspended_by_user_id=sale.suspended_by_user_id,
                 customer_id=sale.customer_id,
                 loyalty_redeemed=str(sale.loyalty_redeemed_amount))
             uow.outbox.enqueue(

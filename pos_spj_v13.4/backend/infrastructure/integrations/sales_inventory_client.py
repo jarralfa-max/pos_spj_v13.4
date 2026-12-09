@@ -561,17 +561,22 @@ class SalesInventoryClient:
             raise InventoryReservationFailedError(
                 result.message or "No se pudo descontar el inventario de la venta.")
 
-    def release(self, reservation_handle: str, *, reason: str = "cancelada") -> None:
-        """La operación se canceló: la mercancía vuelve a estar disponible."""
-        self._release_all(reservation_handle, reason=reason)
+    def release(self, reservation_handle: str, *, reason: str = "cancelada",
+                release_audit: dict | None = None) -> None:
+        """La operación se canceló: la mercancía vuelve a estar disponible.
+        `release_audit`: quién o qué proceso la soltó, si no es el operador
+        (ver `ReleaseReservationUseCase`)."""
+        self._release_all(reservation_handle, reason=reason, release_audit=release_audit)
 
-    def _release_all(self, reservation_handle: str, *, reason: str) -> None:
+    def _release_all(self, reservation_handle: str, *, reason: str,
+                     release_audit: dict | None = None) -> None:
         use_case = ReleaseReservationUseCase(self._authorization)
         for reservation in self._active_reservations(reservation_handle):
             result = use_case.execute(
                 self._connection, reservation_id=reservation.id,
                 operation_id=derived_uuidv7(reservation_handle, f"release:{reservation.id}"),
                 actor_user_id=self._actor_user_id, reason=reason, owns_transaction=False,
+                release_audit=release_audit,
             )
             if not result.success:
                 raise InventoryReservationFailedError(result.message)
