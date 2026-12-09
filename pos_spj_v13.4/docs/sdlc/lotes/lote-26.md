@@ -298,3 +298,152 @@ registrada en `engine.py` es la 490.
 - Supuesto: las bitácoras usan su propio valor (`log_retention_days`), con el mismo
   criterio (90 por omisión, inválido → 90), y no el mismo número que los mensajes.
   Las dos opciones dan 90 hoy. ¿Debe ser un solo valor para todo?
+
+## Ajustes por decisiones del 2026-12-09
+
+Decisión del responsable sobre SDLC-WA-011 (responde la última pregunta de arriba):
+
+- Se mantienen **dos valores separados**: `message_retention_days` (mensajes) y
+  `log_retention_days` (bitácoras), 90 días ambos. No hay cambio de código en la
+  retención.
+- **Condición:** las bitácoras no guardan el contenido de los mensajes. Sólo guardan
+  identificadores, estados, tipos de evento y errores.
+
+### Auditoría de lo que se escribe en las bitácoras
+
+Las bitácoras que se purgan con `log_retention_days` son dos
+(`whatsapp_service/application/message_retention_service.py:71-73`). Las rutas son
+relativas a `whatsapp_service/` salvo que se indique otra cosa. Las líneas de la auditoría
+son las de `e49e187e`, antes del cambio.
+
+**`whatsapp_webhook_deliveries`: cumplía.**
+
+- Su único escritor es `WebhookDeliveryLedger.claim`
+  (`whatsapp_service/infrastructure/webhooks/delivery_ledger.py:66-78`).
+- Guarda `id`, `provider`, `payload_sha256` (SHA-256 del cuerpo, nunca el cuerpo),
+  `provider_event_id` (los `id` de mensajes y estados de Meta, `meta_event_id`, :47-59)
+  y `received_at`.
+- El esquema no tiene columna para el cuerpo (`pos_spj_v13.4/migrations/whatsapp_runtime.py:30-33`).
+
+**`wa_event_log`: NO cumplía.**
+
+El esquema guarda un `data_json` libre (`whatsapp_runtime.py:73-75`). Lo escriben cuatro
+lugares; ninguno guardaba el texto de un mensaje del cliente, pero tres guardaban datos
+personales:
+
+| Escritor | Evento | Qué guardaba de más |
+|---|---|---|
+| `WAEventEmitter.emit` (`erp/events.py:79-95`), payload del que llama: | | |
+| — `flows/registro_flow.py:163-168` | `WA_CLIENTE_REGISTRADO` | `nombre` y `telefono` completo |
+| — `flows/delivery_flow.py:39-43` | `WA_DELIVERY_CREADO` | `direccion` y `telefono` completo |
+| — `webhook/mercadopago.py:264-277` | `PAYMENT_RECEIVED`, `WA_ANTICIPO_PAGADO` | `telefono` completo |
+| — `erp/business_orchestrator.py:263-268`, `298-301`, `344-349` | `STAFF_NOTIFICATION` | `phones` (teléfonos del personal, completos) y `mensaje` (texto armado con folio e importe) |
+| — `erp/business_orchestrator.py:334-340` | `PURCHASE_ORDER_CREATED` | `nombre` del producto (no es dato personal) |
+| `POSNotifier._insert_wa_event` (`erp/pos_notifier.py:166-193`), payloads de :62-83 y :123-145 | `WHATSAPP_ORDER_CREATED`, `WA_PEDIDO_CREADO`, `SALE_CREATED`, `BRANCH_NOTIFICATION_CREATED`, `WHATSAPP_SCHEDULED_ORDER_CREATED` | `cliente` y `customer_name` (nombre), `direccion`, `items` con el nombre de cada producto; cada pedido se escribía 4 veces |
+| `AdjustmentApprovalService` (`erp/adjustment_approval.py:164-173`) | `DELIVERY_TOTAL_UPDATED` | `cliente_tel` completo, copiado de `delivery_orders` |
+| `delivery_router.py:230-236` | `DELIVERY_STATUS_SYNC` | nada: `venta_id`, `whatsapp_order_id`, `status`, `estado_venta` |
+
+Los demás `emit` sólo llevaban ids, folios, importes, estados y motivos: cotizaciones
+(`business_orchestrator.py:89-107`, `cotizacion_flow.py:156-160`, `191-195`, `230-241`),
+ventas y anticipos (`business_orchestrator.py:128-151`, `171-181`, `210-258`, `286-293`),
+pronóstico (`:313-318`) y la purga (`message_retention_service.py:76-80`).
+
+No hay ningún lector de `data_json` en producción. Todas las lecturas de
+`wa_event_log` están en `whatsapp_service/tests/`, y en `pos_spj_v13.4/` sólo aparecen el
+esquema y `personal_data_erasure.py:44`, que la lista como pendiente. Quitar llaves de
+la bitácora no rompe a ningún consumidor.
+
+### Cambios (líneas en `d0f23393`)
+
+- `redact_event_payload` (`whatsapp_service/infrastructure/security/redaction.py:59-113`) es
+  el único filtro del `data_json`:
+  - Omite las llaves de contenido o de datos personales. Son nombres (del cliente y del
+    producto, porque el id ya identifica), direcciones, textos libres (`mensaje`, `notas`,
+    `text`, `body`…), correos y RFC.
+  - Enmascara los teléfonos (llaves `*phone*`, `*telefono*`, `*_tel`) con `redact_phone`:
+    `***` más los últimos 4 dígitos, también dentro de listas (`phones`). No se usa un
+    hash: el sha256 sin sal se revierte enumerando números (ver `ai/audit_log.py:13-17`).
+  - Aplica lo mismo a diccionarios y listas anidados (`items` conserva `producto_id` y
+    `cantidad`).
+  - No muta el payload que recibe.
+- Lo aplican:
+  - `WAEventEmitter.emit`, en `erp/events.py:90`;
+  - `POSNotifier._insert_wa_event`, en `erp/pos_notifier.py:193`. La bandeja del cajero
+    (`notification_inbox`) sigue recibiendo el payload completo, porque es operativa y no
+    una bitácora.
+- `AdjustmentApprovalService` escribe `cliente_tel` enmascarado con `redact_phone`
+  (`erp/adjustment_approval.py:164-178`).
+- `tests/test_mercadopago_webhook_matching.py:175-177` esperaba el teléfono completo en
+  `PAYMENT_RECEIVED`. Ahora espera el enmascarado. El aviso al cliente sigue usando el
+  número real (`:171`).
+
+### Filas existentes: basta la purga de 90 días, sin migración
+
+- **Sin verificar:** no se pudo medir cuántas filas de la base real traen estos datos.
+  La consulta de sólo lectura sobre `data/spj_pos_database.db` fue denegada por el modo
+  automático y la copia del `.db` la bloquea el hook `guard.py`.
+- Lo que se sabe por el código: ningún escritor guardó texto de mensajes del cliente. Lo
+  que puede haber son nombres, teléfonos completos, direcciones y nombres de productos.
+  Esos mismos datos viven también en las tablas operativas (`clientes`,
+  `delivery_orders`, `notification_inbox`).
+- Decisión: **no se agrega migración.**
+  - La primera purga al arrancar borra todo lo anterior a 90 días.
+  - Lo que queda desaparece a más tardar 90 días después del despliegue.
+  - Una limpieza inmediata obligaría a una migración de datos del ERP (491) que reescriba
+    `data_json` con una copia del filtro del microservicio: duplica lógica entre procesos
+    y no es imprescindible.
+  - Si el responsable quiere la limpieza inmediata, es una migración aditiva de datos
+    (sin cambio de esquema) que se prueba en una base temporal.
+
+### Commits
+
+- `d0f23393` fix(whatsapp): las bitácoras del canal sólo guardan ids, estados y teléfono enmascarado [SDLC-WA-011]
+
+### Pruebas
+
+- `whatsapp_service/tests/test_wa011_logs_without_content.py` (nueva, 15 casos):
+  - el filtro: conserva ids, folios, importes, estado y error; omite nombre, cliente,
+    dirección, mensaje y notas; enmascara `telefono`, `cliente_tel` y `phones`; `items`
+    queda con `producto_id` y `cantidad`; no muta el original;
+  - textos centinela (nombre, dirección, texto libre, nombre de producto, teléfono
+    completo) por cada escritor de producción, revisando que no aparezcan en **ninguna
+    columna de ninguna fila** de `wa_event_log`: `WAEventEmitter` con los payloads de
+    registro, Mercado Pago y orden de compra; `DeliveryBridge.crear_entrega`;
+    `BusinessOrchestrator.procesar_pedido_wa` (incluye `STAFF_NOTIFICATION`);
+    `POSNotifier` (pedido nuevo y programado, y la bandeja conserva el nombre);
+    `AdjustmentApprovalService`; el evento de la purga;
+  - `whatsapp_webhook_deliveries` con un cuerpo de Meta que trae nombre, teléfono y
+    texto: sólo quedan el hash y `wamid`;
+  - guardia: los únicos `INSERT INTO wa_event_log` / `whatsapp_webhook_deliveries` de
+    producción son los cuatro y el uno revisados, y los dos escritores de payload llaman
+    a `redact_event_payload`.
+  - Sobre `e49e187e` (código sin el cambio, aplicando el diff al revés en el worktree y
+    reponiéndolo después): **11 failed, 4 passed**. Pasan la purga, el registro de
+    entregas y las dos guardias de escritores, que ya cumplían. Con el cambio:
+    **15 passed**.
+- `whatsapp_service/tests` completo (`PYTHONPATH` en las rutas `C:/…` del worktree):
+  - primera corrida: 2 failed, 1090 passed. Las 2 fallas eran
+    `test_mercadopago_webhook_matching.py::test_approved_payment_confirms_the_referenced_sale`
+    (×2), que esperaba el teléfono completo en la bitácora; se corrigió la expectativa;
+  - sobre `d0f23393`: **1092 passed** in 106.05s (1077 de antes + 15 nuevas).
+- Integración ERP del canal: `test_wa003`, `wa029`, `wa034`, `wa035`, `wa038`,
+  `whatsapp_startup_regression`, `migration_411` y
+  `migrations/test_490_whatsapp_webhook_delivery_ledger.py`: **35 passed** in 600.65s.
+- `tests/architecture/test_whatsapp_runtime_imports.py` y `test_no_raw_sqlite_connect.py`:
+  2 passed, 1 xpassed.
+
+### Migraciones
+
+Ninguna. Las migraciones 491 y 492 siguen libres.
+
+### Preguntas para el responsable
+
+- `whatsapp_webhook_rejections` (`delivery_ledger.py:86-100`) es otra bitácora técnica
+  del canal, con IP (`client_host`), hash y motivo. **No** se purga con
+  `log_retention_days` (`message_retention_service.py:68-74`) y crece sin límite. ¿Se
+  agrega a la purga de 90 días?
+- `notification_inbox` recibe el nombre, la dirección y los productos del pedido
+  (`pos_notifier.py:92-106`). Es operativa y no entra en esta condición. ¿Necesita su
+  propia retención?
+- ¿Se quiere la limpieza inmediata de las filas viejas de `wa_event_log` (migración 491)
+  o basta la purga de 90 días?
