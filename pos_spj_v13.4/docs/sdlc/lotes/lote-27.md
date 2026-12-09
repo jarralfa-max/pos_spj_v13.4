@@ -1,0 +1,224 @@
+# Lote 27 — Activos (rama `fix/lote-27`)
+
+Base: `sdlc/sdlc-sync-006` @ `e70ae22a` (más `f061b3b4`, aprobación del intent de
+SDLC-ASSET-011 por el responsable). Corrección directa de intents aprobados.
+Fecha: 2026-12-08.
+
+## Estado por ítem
+
+| Ítem | Estado | Commit |
+|---|---|---|
+| SDLC-ASSET-011 | **LISTO** | `f5b8d1ed` |
+| SDLC-ASSET-014 | **LISTO** | `2e1dd00f` |
+| SDLC-ASSET-015 | **LISTO** | `b074aec7` |
+| SDLC-ASSET-016 | **LISTO** | `7e1a7310` |
+| SDLC-ASSET-017 | **LISTO** | `ddb57ebf` |
+| SDLC-ASSET-018 | **LISTO** | `82c43b39` |
+| SDLC-ASSET-019 | **BLOQUEADO** | — (pregunta abajo) |
+
+Migraciones usadas: 495, 496, 497, 498 y 499 (rango asignado 495–504; quedan libres
+500–504). Todas registradas en `backend/infrastructure/db/migrations/engine.py` y en
+`migrations/MIGRATION_LOG.md`, probadas sólo sobre bases temporales en memoria con la
+cadena completa (m000 + motor); **no** sobre una copia de la base real.
+
+Para todas las pruebas nuevas, la corrida «roja» sobre el commit anterior falla al
+importar: los módulos, tablas y casos de uso que ejercitan no existían.
+
+## SDLC-ASSET-011 — casos de uso del registro, auditoría y outbox
+
+- Seguía vigente: ningún caso de uso; `AssetAuthorizationPolicy` sin llamadores y con un
+  docstring que decía «siempre auditado»; sobre de evento con `timestamp` y sin
+  `entity_id`; segundo catálogo (`EventName.ASSET_CREATED`, `MAINTENANCE_SCHEDULED`,
+  `MAINTENANCE_COMPLETED`) sin productor ni consumidor.
+- Hecho:
+  - Migración 495: `asset_audit_log` (campos de §86), `asset_outbox`
+    (PENDING/DISPATCHED/FAILED/DEAD_LETTER, 10 intentos), `asset_processed_operations`
+    y `asset_processed_events`.
+  - `AssetUseCaseBase._run`: `require()` → UoW → replay por `operation_id` → alcance
+    (fallo cerrado sin resolvedor) → auditoría + outbox en la misma transacción →
+    registro de la operación → commit → drenado del outbox.
+  - Casos de uso Create, Update, Commission, Suspend (exige motivo), Reactivate y
+    ChangeCondition. Campos sensibles exigen además `ACTIVOS.editar.sensible`; el
+    responsable sólo cambia por custodia.
+  - Sobre canónico (`event_id`, `operation_id`, `entity_id`, `occurred_at`) validado
+    contra el catálogo único `AssetEvents`; se quitaron los tres nombres muertos de
+    `EventName`.
+  - Drenado al arranque (`event_wiring`) y periódico (servicio `assets.outbox`).
+- Prueba: `tests/integration/test_assets_registry_use_cases.py` (12).
+
+## SDLC-ASSET-014 — custodia y préstamos
+
+- Seguía vigente: entidades sin tablas ni casos de uso; nada consultaba RRHH.
+- Hecho:
+  - Migración 496: `asset_assignments` y `asset_loans` con historial (devolver cierra la
+    fila) e índices únicos parciales: una sola custodia y un solo préstamo activos por
+    activo (restricción en BD, §88).
+  - Casos de uso asignar, devolver, prestar y devolver préstamo; empleado validado en
+    RRHH (`HrEmployeeLookup` sobre `EmployeeQueryService`, sin duplicar el padrón).
+  - Pantallas `assets.custody` y `assets.loans` sobre el presentador.
+- Pruebas: `tests/integration/test_assets_custody_use_cases.py` (11) y
+  `tests/unit/assets/test_assets_custody_page.py` (5).
+
+## SDLC-ASSET-015 — transferencias entre sucursales
+
+- Seguía vigente: la entidad existía sin persistencia ni flujo.
+- Hecho:
+  - Migración 497: `asset_transfers`; una sola transferencia abierta por activo (índice
+    único parcial sobre los estados abiertos).
+  - Casos de uso solicitar, aprobar, preparar, enviar, recibir, rechazar y cancelar. El
+    activo cambia de sucursal sólo al recibir. Un rechazo en tránsito lo regresa al
+    origen.
+  - Segregación de funciones en el dominio: quien solicita no aprueba, no recibe ni
+    rechaza al recibir.
+  - Custodia y préstamo bloqueados mientras haya una transferencia abierta. Un activo
+    asignado o prestado no se transfiere.
+  - Pantalla `assets.transfers`.
+- Pruebas: `tests/integration/test_assets_transfer_use_cases.py` (12) y
+  `tests/unit/assets/test_assets_transfers_page.py` (4).
+
+## SDLC-ASSET-016 — planes y órdenes de trabajo
+
+- Seguía vigente: plan y OT sólo como entidades; folio por el llamador; sin ejecución,
+  tareas ni recursos; `SupplierLookupPort` sin adaptador.
+- Hecho:
+  - Migración 498, cinco tablas: `maintenance_plans`, `maintenance_work_orders`,
+    `maintenance_work_order_tasks`, `maintenance_work_order_executions` (tramos de
+    trabajo) y `maintenance_work_order_resources`.
+  - Costos como texto Decimal no negativo (CHECK). Una OT por plan y vencimiento.
+  - Folio `OT-<código de sucursal>-000001` desde `document_number_sequences`, espacio de
+    nombres `ACTIVOS:OT:`; se reserva en la transacción de la orden.
+  - Casos de uso de §66: crear y editar plan, generar OT desde plan, OT correctiva,
+    aprobar, asignar (programa si está aprobada), iniciar, pausar o esperar, completar,
+    cerrar y cancelar (exige motivo). Más tareas (agregar, hacer u omitir con motivo) y
+    recursos.
+  - Concurrencia optimista por `version`.
+  - La prioridad nunca queda por debajo de la criticidad del activo.
+  - Técnico validado en RRHH. Proveedor externo validado en el maestro de Compras
+    (`ProcurementSupplierLookup`); debe ser comprable.
+  - Capturar un costo exige además `ACTIVOS.mantenimiento.costo.editar`. Sin costo
+    capturado, el costo real es la suma de los recursos.
+  - `work_orders` conectado a `MaintenanceWorkOrderQueryService`. No se emite
+    `MAINTENANCE_COST_CONFIRMED` (eso es SDLC-ASSET-019).
+- Prueba: `tests/integration/test_assets_maintenance_use_cases.py` (16).
+
+## SDLC-ASSET-017 — generación automática, medidores y avisos
+
+- Seguía vigente: `list_due` sin implementación; `meter_trigger` era texto libre;
+  medidores sólo en dominio; `ASSET_METER_READING_RECORDED` sin productor; la bandeja no
+  conocía Activos.
+- Hecho:
+  - Migración 499: `asset_meters` y `asset_meter_readings` (Decimal en texto; la lectura
+    nunca baja).
+  - `maintenance_plans` gana `meter_id`, `meter_interval` y `meter_next_due` (ALTER con
+    revisión previa de columnas).
+  - Casos de uso registrar medidor y capturar lectura.
+  - `MaintenanceScheduler` corre como servicio de fondo `assets.maintenance` cada 15 min.
+    Genera la OT de cada plan vencido (por calendario o por umbral) con el mismo caso de
+    uso de la pantalla y, en la misma transacción, avanza el plan. Es idempotente por la
+    clave plan + vencimiento. Los periodos atrasados no se acumulan.
+  - Avisos de «próximo» (7 días) y «vencido» (OT sin empezar después de su vencimiento)
+    en `notification_inbox`, con `dedupe_key`, para quien tenga
+    `ACTIVOS.mantenimiento.orden.asignar` sobre la sucursal del activo.
+- Prueba: `tests/integration/test_assets_maintenance_schedule.py` (10). Además,
+  `assets.maintenance` se añadió a la prueba de servicios de fondo del shell.
+
+## SDLC-ASSET-018 — tablero, agenda y formulario de OT
+
+- Seguía vigente: Kanban estático «de solo lectura», agenda como lista plana, sin
+  formulario.
+- Hecho:
+  - El tablero tiene tres vistas: Tablero, Tabla y Calendario.
+  - Arrastrar una tarjeta a otra columna o usar su menú de acciones llama al caso de uso
+    por el presentador. Si el backend rechaza el paso, la tarjeta no se mueve y se
+    explica el motivo.
+  - Formulario de OT con las secciones de §98 que tienen respaldo: activo, tipo,
+    problema, prioridad, tareas, costo estimado (sólo con permiso de costo) y notas.
+  - La asignación captura fecha, técnico de RRHH o proveedor de Compras, y si es
+    garantía.
+  - Al completar se marcan las tareas hechas; las demás se omiten con motivo.
+  - Captura de lectura de medidor desde el tablero.
+  - La agenda tiene vista de día, semana y mes, con los indicadores de §96 (vencido, hoy,
+    próximo, bloqueado, esperando proveedor). Los calcula `AssetMaintenanceQueryService`,
+    no la UI.
+- Pruebas:
+  - `tests/integration/test_assets_maintenance_board_queries.py` (4).
+  - `tests/unit/assets/test_assets_maintenance_ui.py` (12), reescrita. Fijaba el
+    contrato anterior («solo lectura»), que el intent pide reemplazar; se conservaron las
+    pruebas de `presenter.work_orders()`.
+
+## SDLC-ASSET-019 — BLOQUEADO
+
+Pregunta para el responsable: **¿Qué cuenta de gasto (código del catálogo contable) usa
+el mantenimiento interno, es decir, mano de obra propia y recursos sin factura de
+proveedor, cuando se confirma el costo de una OT completada?**
+
+Lo externo ya está decidido: va como CxP en Compras (decisión del 2026-11-02).
+
+Además, el ítem es T0. Exige un spec aprobado por escrito y una revisión independiente
+obligatoria, y no hay `spec.md`. Lo que ya existe para retomarlo:
+
+- `CompleteMaintenanceWorkOrderUseCase` deja el costo real en Decimal.
+- `maintenance_work_order_resources` guarda el desglose de mano de obra, herramienta y
+  servicio, con empleado o proveedor.
+- El outbox y el dispatcher de Activos ya entregan eventos después del commit.
+
+## Allowlists de arquitectura tocadas
+
+Sólo `SCHEMA_CHANGES_OUTSIDE_MIGRATIONS_ALLOWLIST['…/assets_schema.py']`, de 5 a 19. Cada
+`CREATE TABLE` nuevo es DDL canónico del contexto, ejecutado sólo por su migración, igual
+que la 450. No se relajó ninguna guardia:
+
+| Ítem | Migración | + | Tablas |
+|---|---|---|---|
+| 011 | 495 | 4 | `asset_audit_log`, `asset_outbox`, `asset_processed_operations`, `asset_processed_events` |
+| 014 | 496 | 2 | `asset_assignments`, `asset_loans` |
+| 015 | 497 | 1 | `asset_transfers` |
+| 016 | 498 | 5 | `maintenance_plans`, `maintenance_work_orders`, `maintenance_work_order_tasks`, `maintenance_work_order_executions`, `maintenance_work_order_resources` |
+| 017 | 499 | 2 | `asset_meters`, `asset_meter_readings` |
+
+El `ALTER TABLE` de la 499 vive en el archivo de la migración, no en `assets_schema.py`.
+
+## Supuestos (para revisión del responsable)
+
+1. Campos sensibles del activo (exigen `ACTIVOS.editar.sensible`): los define este lote;
+   el documento no los lista.
+2. Una transferencia no cambia el estado del activo. Transferir exige que esté
+   AVAILABLE u OUT_OF_SERVICE.
+3. Alcance por paso de la transferencia:
+   - solicitar y aprobar: las dos sucursales;
+   - preparar, enviar y cancelar: el origen;
+   - recibir y rechazar en tránsito: el destino;
+   - rechazar antes del envío: las dos.
+4. Al prestar sin `authorized_by`, el autorizador es el mismo usuario.
+5. `REQUIRES_CONSUMER` del outbox está vacío. Ningún evento de Activos tiene todavía un
+   consumidor obligatorio.
+6. Iniciar o completar una OT no cambia el estado del activo (no pasa a IN_MAINTENANCE).
+   Cambiarlo chocaría con la custodia. Hay que decidirlo antes de que el KPI «en
+   mantenimiento» signifique algo.
+7. Completar una OT exige cerrar sus tareas (hechas u omitidas con motivo).
+8. Capturar una lectura de medidor usa `ACTIVOS.mantenimiento.orden.iniciar`. Registrar
+   un medidor usa `ACTIVOS.mantenimiento.plan.crear`. §75 no trae permiso de medidores, y
+   crear uno exigiría sembrarlo en roles.
+9. Aviso de «próximo» con 7 días fijos (lo vuelve configurable SDLC-ASSET-031).
+   Destinatarios: quien puede asignar OT en la sucursal.
+10. El actor del ciclo de fondo es `system:activos.mantenimiento`. Sólo puede crear OT;
+    por segregación de funciones nunca aprueba las suyas.
+
+## Pendientes fuera de alcance (no se agregaron al backlog: lo edita el responsable)
+
+- **UI faltante:**
+  - pantalla de planes preventivos (`assets.maintenance.plan`); los casos de uso existen;
+  - registro de medidores;
+  - captura de recursos de la OT.
+- **Varias estaciones:** el ciclo de fondo corre en cada estación sobre su base local.
+  Si los planes de Activos llegaran a replicarse, dos estaciones generarían la misma OT
+  en bases distintas. La clave plan + vencimiento sólo la deduplica dentro de una base.
+  Revisar al llevar Activos a la sincronización.
+
+## Pruebas finales
+
+PENDIENTE
+
+## Fallos preexistentes (no causados por este lote)
+
+PENDIENTE
