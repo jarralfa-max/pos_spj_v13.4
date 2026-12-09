@@ -46,7 +46,7 @@ Registro SQLite final (desde 485): 485, 486, 490, 495–500, 505–507, 525–52
 
 `p009` sólo se registra: sin `SPJ_TEST_PG_DSN` no se corrió (queda para el job `central-postgres`).
 
-## Pruebas de cierre (HEAD de la rama, en curso)
+## Pruebas de cierre (HEAD de la rama)
 
 Comparación de fallos: punta del lote sospechoso en un `git worktree` temporal (`spj-wt/tmp-r4`, se retira al terminar) y árbol de `db98a3f0` extraído con `git archive`.
 
@@ -62,3 +62,40 @@ Comparación de fallos: punta del lote sospechoso en un `git worktree` temporal 
 | Núcleo / configuración | `tests/integration/configuracion`, `tests/unit/configuracion`, `tests/integration/bootstrap`, `tests/unit/bootstrap`, `tests/integration/migrations`, `tests/test_migration_audit.py`, `tests/integration/integrations`, `tests/integration/settings`, `tests/unit/settings` | **1219 passed** (8191 s: incluye las 2 h de suspensión del equipo) | — |
 | Sync / central / seguridad / logística | `tests/unit/security`, `tests/integration/security`, `tests/unit/central_sync`, `tests/integration/central_sync`, `tests/integration/central_pg` (saltadas sin PG), `tests/integration/sync`, `tests/integration/offline`, `tests/unit/offline`, `tests/unit/logistics`, `tests/integration/logistics` | **795 passed, 2 failed, 8 skipped** | Preexistentes, ninguno de la integración: (1) `test_logistics_qr_secret_store.py::test_dead_configuration_keys_are_retired_and_nothing_reads_them` falla igual en `db98a3f0` (el mismo de las rondas anteriores). (2) `test_container_labels_qr_20261017.py::test_preview_decodes_with_the_same_reader_the_phone_uses` (`TIMEOUT` del lector en el navegador): intermitente y dependiente de la carga del equipo; en `db98a3f0` pasó 2 de 3 veces y falló 1 con el mismo `TIMEOUT`; en HEAD falló en la corrida del área y en su repetición |
 | Inventario | `tests/unit/inventory`, `tests/integration/inventory` | **869 passed** | — |
+
+### `tests/architecture` archivo por archivo
+
+Los 279 archivos `test_*.py`, cada uno en su propio proceso con tope de 600 s, en dos procesos en paralelo. **Ninguno pasó del tope** (el más lento: `test_clean_birth_guardrails.py`, 268 s; `test_uuidv7_cutover_protection.py` y `test_no_schema_changes_outside_migrations.py` corrieron dentro de pytest: 10 s y 8 s). Suma: **984 passed, 18 xfailed, 1 xpassed, 4 failed**. Los 18 xfailed son los de `known_failures.txt`; el xpassed es `test_whatsapp_runtime_imports::test_import_is_independent_of_desktop…` (el mismo de la ronda 3: su línea de `known_failures.txt` puede retirarse). `test_known_failures_only_shrink` y `test_standalone_migrations_registered` pasan.
+
+Los 4 fallos **no los causa la integración**: cada uno pasa en `db98a3f0` (árbol extraído) y falla igual en la punta del lote que lo introduce (worktree temporal):
+
+| Guardia | Lote | Detalle |
+|---|---|---|
+| `test_no_schema_changes_outside_migrations.py::test_no_create_or_alter_table_outside_migrations` | 25 (`74ba95e2`) | `pricing_schema.py`: 10 `CREATE TABLE`, permitido 9 — la tabla nueva `product_price_revision` (SDLC-PRICE-001, migración 525) no subió su conteo en `tests/architecture/allowlists.py` (el lote 27 sí lo hizo para Activos) |
+| `test_sales_single_completion_path.py::test_use_cases_load_sales_only_through_the_branch_scoped_loader` | 25 (`74ba95e2`) | `backend/application/sales/use_cases/suspension_sweep_use_cases.py` (SDLC-SALES-004) carga ventas con `uow.sales.get(` en vez del cargador con alcance de sucursal de `_base.py` |
+| `test_no_monetary_real_schema.py::test_legacy_migration_baseline_is_not_stale` | 29 (`23033ec6`) | trinquete desactualizado por avance: real 340, base 369 (SDLC-CORE-004 borró migraciones legacy con columnas `REAL`); pide bajar `_MIGRATIONS_LEGACY_BASELINE` a 340 |
+| `test_no_monetary_float.py::test_baseline_has_no_stale_entries` | 29 (`23033ec6`) | trinquete desactualizado por avance: `backend` real 5, base 16 (SDLC-CORE-006); pide bajar la base a 5 |
+
+Los lotes 25 y 29 no completaron `tests/architecture` en su máquina (sus reportes lo dicen), por eso no los vieron.
+
+## Commits de arreglo de la integración
+
+Ninguno: ningún fallo de las pruebas de cierre lo causa la integración (todos fallan igual en `db98a3f0` o en la punta del lote que los introduce). No se tocó la lógica de ningún lote.
+
+## Limpieza
+
+- Worktree temporal `spj-wt/tmp-r4` retirado (`git worktree remove` + `prune`).
+- Proceso temporal anti-suspensión detenido.
+- Bases temporales, árbol extraído de `db98a3f0` y bitácoras de pytest: sólo en el directorio temporal de la sesión.
+- `BACKLOG.md` sin cambios (ningún lote lo tocó).
+
+## Preguntas abiertas (para el responsable)
+
+1. **Fallos introducidos por lotes (no por la integración), sin arreglar aquí:**
+   - Lote 25: (a) subir a 10 el conteo de `pricing_schema.py` en `tests/architecture/allowlists.py` (la tabla es DDL canónico de Precios creado por la 525); (b) `suspension_sweep_use_cases.py` debe cargar la venta por el cargador con alcance de sucursal (o justificarse en la guardia: el barrido corre en nombre de quien suspendió).
+   - Lote 29: (c) bajar los trinquetes `_MIGRATIONS_LEGACY_BASELINE` (369→340) y la base de `backend` en `test_no_monetary_float` (16→5); (d) `test_sales_ticket_snapshot.py::test_the_reprint_is_the_original_ticket_marked`: con CORE-006 el payload impreso lleva `Decimal` y el de la reimpresión (snapshot JSON) texto; hay que decidir si el snapshot se compara normalizado o si el payload se serializa igual en ambos caminos; (e) `test_sales_checkout_settles_everything.py::test_con_autorizacion_y_motivo_se_cobra_y_queda_negativo_y_auditado` salió de `known_failures.txt` pero ahora falla por el permiso `POS.venta.sin_existencia` del autorizador; y (f) siguen 2 de `test_pricing_channels_validity_minimum.py` (permiso `POS.descuento.sobrescribir`), que ya fallaban en `db98a3f0`.
+   ¿Se arreglan en un commit de seguimiento sobre esta rama de integración o vuelven a sus lotes?
+2. **Lote 29, pregunta 7 (versión de esquema de estación):** con la numeración de lotes fusionada, el target queda en **527** y una base migrada desde `db98a3f0` corre 486–527 de una vez (verificado arriba); el máximo numérico es el que compara el actualizador. Sin efecto observado en esta integración, pero la decisión sigue abierta.
+3. **`test_whatsapp_runtime_imports` (xpassed):** su entrada de `known_failures.txt` puede retirarse (igual que en la ronda 3).
+4. `p009` no se corrió contra PostgreSQL (sin `SPJ_TEST_PG_DSN`): queda para el job `central-postgres`.
+5. Las preguntas de cada lote (25: PRICE-002; 26: WA-019/036; 27: ASSET-019 y supuestos; 28; 29: 1–7; 31: UI-017; 32) siguen en sus reportes `docs/sdlc/lotes/lote-N.md`; la integración no las resuelve.
