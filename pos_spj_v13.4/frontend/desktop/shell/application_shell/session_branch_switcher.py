@@ -5,6 +5,9 @@ Une la acción de la barra superior, el diálogo y el caso de uso de backend
 backend acepta, el contexto nuevo se aplica igual que al re-anclar la estación
 (`InstallationBranchFollower.apply`): sesión compartida, router, barras y menú
 se recalculan con los permisos de la sucursal destino. El anclaje no se toca.
+
+Sólo se ofrece donde el backend lo permite (decisión 2026-12-08): estaciones
+LOGISTICS, BACK_OFFICE o ADMIN. En una estación POS la acción no aparece.
 """
 from __future__ import annotations
 
@@ -28,6 +31,14 @@ class SessionBranchSwitcher:
 
     def _context(self):
         return self._window.router.current_context
+
+    def offered(self) -> bool:
+        """¿La estación ofrece «Cambiar sucursal»? Lo decide el backend."""
+        try:
+            return bool(self._use_case.switch_offered())
+        except Exception:  # noqa: BLE001 - sin respuesta legible no se ofrece
+            logger.exception("No se pudo saber si esta estación ofrece cambiar sucursal.")
+            return False
 
     def options(self):
         try:
@@ -59,6 +70,10 @@ class SessionBranchSwitcher:
         return True, message
 
     def open_dialog(self) -> None:
+        if not self.offered():
+            MessageDialog.information(self._window, "Cambiar sucursal",
+                                      "En esta estación no se puede cambiar de sucursal.")
+            return
         context = self._context()
         options = [(o.id, o.name) for o in self.options()]
         if not options:

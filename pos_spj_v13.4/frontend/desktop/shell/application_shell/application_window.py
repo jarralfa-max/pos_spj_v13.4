@@ -214,9 +214,13 @@ class ApplicationWindow(StandardWindow):
         self.refresh_branch_switch_action()
 
     def refresh_branch_switch_action(self) -> None:
+        # Decisión 2026-12-08: sólo en estaciones LOGISTICS/BACK_OFFICE/ADMIN; en
+        # POS la acción no aparece ni en Archivo ni en el menú de usuario.
         switcher = self.branch_switcher
-        self.top_bar.switch_branch_action.setEnabled(
-            switcher is not None and switcher.has_options())
+        offered = switcher is not None and switcher.offered()
+        action = self.top_bar.switch_branch_action
+        action.setVisible(offered)
+        action.setEnabled(offered and switcher.has_options())
 
     def _switch_branch(self) -> None:
         if self.branch_switcher is not None:

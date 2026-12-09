@@ -115,6 +115,18 @@ def branchless_session_allowed(workstation_type: str | None, *, transversal: boo
         normalize_workstation_type(workstation_type) in BRANCHLESS_WORKSTATION_TYPES
 
 
+def session_branch_switch_allowed(workstation_type: str | None) -> bool:
+    """«Cambiar sucursal» de la sesión abierta (SDLC-UI-016).
+
+    Decisión del responsable (2026-12-08): se acepta sin
+    ``APPLICATION_CONTEXT_SWITCH`` con la condición de esta regla: sólo se ofrece
+    en estaciones LOGISTICS, BACK_OFFICE o ADMIN (mismo vocabulario y
+    equivalencias que la sesión sin sucursal). Una estación POS sigue anclada a su
+    sucursal; un tipo desconocido o vacío también se rechaza (falla cerrado).
+    """
+    return normalize_workstation_type(workstation_type) in BRANCHLESS_WORKSTATION_TYPES
+
+
 def module_allowed_without_branch(module_id: str, *, is_admin: bool) -> bool:
     modulo = str(module_id or "")
     if not modulo:          # inicio/ayuda del shell: no son módulos operativos
@@ -140,4 +152,5 @@ __all__ = [
     "NEVER_BRANCHLESS_MODULES", "SessionBranchChoice", "SessionBranchOption",
     "branchless_session_allowed", "is_transversal", "module_allowed_without_branch",
     "normalize_workstation_type", "require_explicit_branch", "session_branch_choice",
+    "session_branch_switch_allowed",
 ]

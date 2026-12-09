@@ -284,6 +284,9 @@ class ApplicationContextBuilder:
             site_access_checker=resolver.covers if resolver.supports_scopes else None,
             roles_loader=query.roles_for,
             site_capabilities_loader=self._site_capabilities,
+            # «Cambiar sucursal» sólo en LOGISTICS/BACK_OFFICE/ADMIN (SDLC-UI-016,
+            # decisión 2026-12-08): el tipo se lee en vivo de `workstations`.
+            station_type_loader=self._station_type,
         )
 
     def switch_session_branch_use_case(self, *, user_id: str):

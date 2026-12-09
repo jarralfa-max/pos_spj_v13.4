@@ -11,6 +11,11 @@ Decisiones del responsable (BACKLOG, 2026-11-02):
 - se permite con un turno de caja abierto, pero no abre otro: este caso de uso
   no toca la caja.
 
+Decisión del responsable (2026-12-08): se acepta sin `APPLICATION_CONTEXT_SWITCH`
+con la condición de SDLC-ARQ-SCOPE-001: sólo en estaciones LOGISTICS, BACK_OFFICE
+o ADMIN. En una estación POS (o de tipo desconocido o sin tipo) no se ofrece y se
+rechaza antes de pedir la contraseña (`STATION_NOT_ALLOWED`, también auditado).
+
 La autorización vive aquí, no en el shell: el diálogo sólo recoge la sucursal y
 la contraseña. Cada intento queda en `audit_logs` (`sesion.cambiar_sucursal`),
 aplicado o rechazado con su motivo. Si la anotación del cambio falla, el cambio
@@ -26,6 +31,7 @@ from backend.bootstrap.application_context import ApplicationContext
 from backend.bootstrap.application_context_errors import (
     BranchNotFoundError,
     ContextSwitchNotAllowedError,
+    WorkstationSwitchNotAllowedError,
 )
 from backend.shared.ids import new_uuid
 
@@ -39,6 +45,7 @@ REJECTED = "RECHAZADO"
 WRONG_PASSWORD = "WRONG_PASSWORD"
 NOT_ALLOWED = "NOT_ALLOWED"
 BRANCH_NOT_FOUND = "BRANCH_NOT_FOUND"
+STATION_NOT_ALLOWED = "STATION_NOT_ALLOWED"
 
 _WRONG_PASSWORD_MESSAGE = "Contraseña incorrecta."
 
@@ -71,8 +78,15 @@ class SwitchSessionBranchUseCase:
         self._commit = commit
         self._reachable = reachable_branches
 
+    def switch_offered(self) -> bool:
+        """¿Esta estación ofrece «Cambiar sucursal»? (LOGISTICS/BACK_OFFICE/ADMIN)."""
+        return bool(self._service.session_branch_switch_allowed())
+
     def available_branches(self, context: ApplicationContext) -> tuple[BranchOption, ...]:
-        """Sucursales a las que el usuario podría pasar (sin la actual)."""
+        """Sucursales a las que el usuario podría pasar (sin la actual). Vacío en
+        una estación que no ofrece el cambio."""
+        if not self.switch_offered():
+            return ()
         return tuple(BranchOption(str(bid), str(name or ""))
                      for bid, name in self._reachable(context.user_id)
                      if str(bid) != str(context.branch_id))
@@ -80,6 +94,11 @@ class SwitchSessionBranchUseCase:
     def execute(self, context: ApplicationContext, *, branch_id: str, password: str,
                 workstation_id: str = "") -> SwitchSessionBranchResult:
         target = str(branch_id or "").strip()
+        if not self.switch_offered():
+            # Antes de la contraseña: en POS no se intenta ni cuenta para el bloqueo.
+            self._record(context, target, REJECTED, STATION_NOT_ALLOWED, workstation_id)
+            return SwitchSessionBranchResult(False, None,
+                                             str(WorkstationSwitchNotAllowedError()))
         if not target:
             return SwitchSessionBranchResult(False, None, "Elija una sucursal.")
         if target == str(context.branch_id):
@@ -92,6 +111,9 @@ class SwitchSessionBranchUseCase:
 
         try:
             new_context = self._service.switch_session_branch(context, branch_id=target)
+        except WorkstationSwitchNotAllowedError as exc:
+            self._record(context, target, REJECTED, STATION_NOT_ALLOWED, workstation_id)
+            return SwitchSessionBranchResult(False, None, str(exc))
         except ContextSwitchNotAllowedError as exc:
             self._record(context, target, REJECTED, NOT_ALLOWED, workstation_id)
             return SwitchSessionBranchResult(False, None, str(exc))
@@ -138,5 +160,6 @@ class SwitchSessionBranchUseCase:
 
 
 __all__ = [
-    "AUDIT_ACTION", "BranchOption", "SwitchSessionBranchResult", "SwitchSessionBranchUseCase",
+    "AUDIT_ACTION", "STATION_NOT_ALLOWED", "BranchOption", "SwitchSessionBranchResult",
+    "SwitchSessionBranchUseCase",
 ]

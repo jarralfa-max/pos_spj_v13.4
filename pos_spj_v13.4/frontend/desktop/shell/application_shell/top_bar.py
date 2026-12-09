@@ -67,6 +67,9 @@ class TopBar(QWidget):
         # habilita sólo si el usuario alcanza otra sucursal (lo decide backend).
         self.switch_branch_action = QAction("Cambiar sucursal", self)
         IconProvider.bind(self.switch_branch_action, Icons.BRANCH)
+        # Oculta hasta que el backend diga que esta estación lo ofrece (sólo
+        # LOGISTICS/BACK_OFFICE/ADMIN, decisión 2026-12-08; nunca en POS).
+        self.switch_branch_action.setVisible(False)
         self.switch_branch_action.setEnabled(False)
         self.switch_branch_action.triggered.connect(self.switch_branch_requested.emit)
         self.file_menu.addAction(self.switch_branch_action)

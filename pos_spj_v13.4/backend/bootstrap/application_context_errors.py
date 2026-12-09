@@ -38,3 +38,15 @@ class ContextSwitchNotAllowedError(RuntimeError):
     """The branch-switch request was rejected — either the caller lacks
     `APPLICATION_CONTEXT_SWITCH`, or there are open operations that would
     be left in an inconsistent state by switching branch mid-flight."""
+
+
+class WorkstationSwitchNotAllowedError(ContextSwitchNotAllowedError):
+    """«Cambiar sucursal» se pidió en una estación donde no se ofrece (SDLC-UI-016,
+    decisión 2026-12-08): sólo LOGISTICS, BACK_OFFICE o ADMIN. Una estación POS
+    sigue anclada a su sucursal; un tipo desconocido o vacío también se rechaza."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "En esta estación no se puede cambiar de sucursal: sólo se permite en "
+            "estaciones de logística, oficina o administración. Una estación de punto "
+            "de venta opera siempre la sucursal a la que está anclada.")
