@@ -156,6 +156,30 @@ def test_without_a_purchase_warehouse_the_login_is_refused(tmp_path):
     assert r.status_code == 401
 
 
+def test_revoked_user_loses_the_mobile_session_without_waiting_for_expiry(tmp_path):
+    """SDLC-ARQ-OFF-002: el token móvil llevaba la fotografía de permisos 15 min
+    sin verificar revocaciones. Dar de baja al usuario sube la versión de
+    concesiones (como en el escritorio) y la siguiente petición responde 401."""
+    from backend.infrastructure.db.repositories.security.grant_version_repository import (
+        SqliteGrantVersionRepository,
+    )
+    conn = _db()
+    importlib.import_module(
+        "migrations.standalone.347_permissions_audit_968e0bc")._grant_versions(conn)
+    conn.commit()
+    api = TestClient(service_host.build_app(conn, secret_store=_Secrets(), photos_dir=tmp_path))
+    login = api.post("/api/mobile/session",
+                     json={"username": "duena", "password": PASSWORD, "deviceId": "tel-1"})
+    assert login.status_code == 200, login.text
+    auth = {"Authorization": f"Bearer {login.json()['accessToken']}"}
+    assert api.get("/api/mobile/session/me", headers=auth).status_code == 200
+    # Baja del usuario, como `UserSettingsService.set_user_active` (sube la versión).
+    conn.execute("UPDATE usuarios SET activo=0 WHERE usuario='duena'")
+    SqliteGrantVersionRepository(conn).bump()
+    conn.commit()
+    assert api.get("/api/mobile/session/me", headers=auth).status_code == 401
+
+
 def test_default_bind_is_loopback_and_env_file_is_read(tmp_path, monkeypatch):
     for key in ("SPJ_API_BIND_HOST", "SPJ_API_PORT", "SPJ_API_SSL_CERTFILE",
                 "SPJ_API_SSL_KEYFILE"):

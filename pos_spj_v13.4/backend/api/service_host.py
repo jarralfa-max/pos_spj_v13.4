@@ -154,8 +154,11 @@ def build_app(connection=None, *, secret_store=None, photos_dir: Path | None = N
         async with one_at_a_time:
             return await call_next(request)
 
+    # SDLC-ARQ-OFF-002: el mismo verificador revalida el token cuando cambia la
+    # versión de concesiones (bajas y permisos retirados surten efecto al instante).
+    credentials = DatabaseMobileCredentialVerifier(connection)
     app.state.mobile_session_service = MobileSessionTokenService(
-        session_secret(secret_store), DatabaseMobileCredentialVerifier(connection))
+        session_secret(secret_store), credentials, grants=credentials)
     app.state.origin_purchase_workflow = MobileOriginPurchaseWorkflow(
         connection, logistics, qr,
         FilePhotoGateway(photos_dir or (_paths().user_data_dir / "logistics_photos")))

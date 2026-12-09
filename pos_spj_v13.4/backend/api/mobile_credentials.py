@@ -47,6 +47,30 @@ class DatabaseMobileCredentialVerifier:
             branch_name=branch_name, warehouse_id=warehouse_id, warehouse_name=warehouse_name,
             device_id=device_id, permissions=self._permissions(user_id, branch_id))
 
+    # SDLC-ARQ-OFF-002: `GrantRevalidator` para `MobileSessionTokenService`.
+    def grant_version(self) -> int:
+        """La versión de concesiones del escritorio (PER-08): sube con cada
+        cambio de rol, permiso o baja de usuario."""
+        from backend.infrastructure.db.repositories.security.grant_version_repository import (
+            SqliteGrantVersionRepository,
+        )
+        return SqliteGrantVersionRepository(self._conn).current()
+
+    def revalidate(self, identity: MobileIdentity) -> MobileIdentity | None:
+        """La identidad del token con las concesiones de HOY, o `None` si la
+        cuenta ya no puede tener sesión móvil (baja o sin el permiso base). Las
+        mismas reglas que `authenticate_mobile`, sin volver a pedir la clave."""
+        from dataclasses import replace
+
+        from backend.application.security.authorizer_permission_checker import (
+            AuthorizerPermissionChecker,
+        )
+        checker = AuthorizerPermissionChecker(self._conn, branch_id=identity.branch_id or None)
+        if not checker.has_permission(identity.user_id, MOBILE_REQUIRED_PERMISSION):
+            return None
+        return replace(identity,
+                       permissions=self._permissions(identity.user_id, identity.branch_id))
+
     def _name(self, user_id: str) -> str:
         try:
             fila = self._conn.execute(
