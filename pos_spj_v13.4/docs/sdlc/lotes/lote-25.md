@@ -106,3 +106,40 @@ Confirmadas sobre el worktree base `sdlc/sdlc-sync-006` (`e70ae22a`), sin cambio
 - **Fuera de alcance, para el backlog:** el catálogo de WhatsApp no aplica revisiones de precio; no hay pantalla de salud del outbox de ventas.
 
 Commit SALES-004 de seguimiento: `7fc7517c`.
+
+## Ajustes por decisiones del 2026-12-08
+
+Sólo SDLC-SALES-004. Sin migraciones (528 y 529 siguen libres): todo cabe en columnas que ya existían (`inventory_audit_log.after_json`, `inventory_audit_log.source_module`) y en los sobres de los eventos.
+
+### 1. La auditoría de la liberación registra quién liberó y quién suspendió
+
+Lo que había (HEAD `7acc220f`): la expiración llamaba `release(..., reason="expirada")` (`suspension_sweep_use_cases.py:132`) y la fila RELEASED de `inventory_audit_log` (`reservation_use_cases.py:191`) guardaba sólo `user_id` = quien suspendió, `source_module` = `inventory` y el motivo. El SALE_CANCELLED llevaba `user_id` = quien suspendió y `expired=True`. Ningún registro decía qué proceso soltó la reserva ni quién cerró la caja. Ninguna cancelación de venta escribe en `audit_logs` (tampoco la manual), y aquí no se agregó (ver supuestos).
+
+Cambio (`e607248f`):
+
+- `ReleaseReservationUseCase.execute(..., release_audit=None)`: si llega, va a `after_json` de la fila RELEASED, su `source_module` a la columna, y el evento `INVENTORY_RESERVATION_RELEASED` lo lleva como `release_audit`. Sin él, la fila queda como antes. `SalesInventoryClient.release` lo pasa.
+- La expiración manda `{"source_module": "sales_suspension_expiry", "released_by": {"process", "trigger", "user_id", "shift_id"}, "suspended_by_user_id", "on_behalf_of_user_id", "sale_id"}`. `trigger` es `PERIODIC_SWEEP` (con `max_age_hours` y `user_id` null) o `CASH_SHIFT_CLOSED` (con `user_id` = quien operó el Corte Z, que es el `user_id` del sobre de Caja, y el turno). El SALE_CANCELLED lleva `released_by` y `suspended_by_user_id`.
+- Prueba: `tests/unit/test_sales004_release_audit.py` (3: barrido periódico; cierre de caja con un supervisor distinto del cajero; liberación sin proceso, igual que antes).
+
+### 2. La concesión nueva no se asigna a ningún rol
+
+Revisión: `SALES_SUSPENSION_EXPIRY_GRANT` (`backend/application/inventory/integration_grants.py`) es una `IntegrationGrant` que Inventario declara en código para el módulo origen `sales_suspension_expiry`, con sólo `INVENTARIO.reserva.liberar`. No es un código de permiso nuevo: ese código ya existía y la migración 268 lo sembraba a los roles del POS desde antes de este lote. La concesión no aparece en `permission_catalog.py`, en `migrations/`, `migrations/standalone/`, `backend/infrastructure/db/migrations/`, en las semillas de `backend/infrastructure/db/schema/`, en `principals.py` (`ADMIN_ROLE_NAMES`, `FULL_ACCESS_ROLE_NAMES`, dueño) ni en `application_context.py` (`_ADMIN_ROLES`). **No había asignación automática que retirar.**
+
+Cómo queda autorizado el proceso de fondo sin un rol humano: `DelegatedIntegrationPermissionChecker` concede sólo si quien pide es el operador delegado (quien suspendió la venta) y si el código está en la concesión. No consulta `rol_permisos` ni roles. Sin operador no concede nada. No hizo falta decidir nada nuevo.
+
+Prueba (`9d76a81c`): `tests/unit/test_sales004_expiry_grant_not_role_assigned.py` (3). Comprueba que la concesión sólo libera y sólo para el delegado (se construye sin conexión). Comprueba que ninguna fuente que siembra o cataloga permisos la nombra (más de 300 archivos de migraciones y esquema). Y comprueba que sólo la nombran `integration_grants.py` y `suspension_sweep_use_cases.py`.
+
+### Pruebas (desde `pos_spj_v13.4/`, `QT_QPA_PLATFORM=offscreen`, `-p no:cacheprovider`)
+
+| Corrida | Resultado |
+|---|---|
+| `tests/unit`: `test_sales004_release_audit.py`, `test_sales004_expiry_grant_not_role_assigned.py`, `test_sales004_suspension_sweep.py`, `test_sales_suspension.py`, `test_sales_inventory_reservation.py`, `test_core012_sale_*.py`, `sales_pos/`, `test_sales*.py` | **572 passed, 1 failed, 1 xpassed**. La falla es `test_sales_payment.py::TestRecordSalePaymentUseCase::test_credit_approved_records_payment_and_registers_cxc`, que ya fallaba en la base `e70ae22a` (ver «Fallas preexistentes») |
+| `tests/integration`: `inventory/`, `sales/`, `loyalty/test_loyalty_live_wiring.py`, `loyalty/test_sdlc_loy_001_coupon_expiry.py`, `test_reverse_reconstruction_from_cutting_scheme.py`, `test_sales_pos_reverse_reconstruction.py`, `test_sales_checkout_settles_everything.py` | **860 passed, 2 xfailed** (corrida `-v`). Una primera corrida del mismo conjunto murió hacia el 83 % con `Windows fatal exception: access violation` dentro de `random.getrandbits`, sin ninguna prueba fallida. La repetición pasó completa: el fallo no se reprodujo y no se identificó la prueba |
+| `py_compile` de los 4 archivos tocados | ok |
+
+`tests/architecture` no se corrió (ver «Resultados finales»: en este equipo no termina).
+
+### Supuestos
+
+- «Quién liberó» en el cierre de caja es quien operó el Corte Z (`user_id` del sobre `CASH_SHIFT_CLOSED`), que puede ser distinto del cajero dueño del turno.
+- La auditoría va en el rastro de Inventario (`inventory_audit_log`) y en los eventos, no en `audit_logs`. Hoy ninguna cancelación de venta escribe en `audit_logs`, y agregarlo cambiaría lo que muestra la pantalla de Auditoría. Si el responsable quiere esa fila, es un cambio aparte.
