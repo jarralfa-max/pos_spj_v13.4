@@ -76,7 +76,9 @@ def _monetary_float_columns() -> list[str]:
 #
 # 379 → 369 (2026-11-27): SDLC-ASSET-004 (lote 17) retiró de `m000` las tablas
 # legacy de Activos y con ellas 10 columnas REAL.
-_MIGRATIONS_LEGACY_BASELINE = 369
+# 369 → 340 (integración ronda 4): SDLC-CORE-004 (lote 29) borró migraciones
+# standalone sin registrar (030, 032, 048, 066, 076, 077, 093-095) con 29 columnas REAL.
+_MIGRATIONS_LEGACY_BASELINE = 340
 
 
 def test_no_monetary_real_columns_in_canonical_schema() -> None:
