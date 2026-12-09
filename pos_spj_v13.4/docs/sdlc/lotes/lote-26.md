@@ -7,7 +7,7 @@ Base: `sdlc/sdlc-sync-006` @ `e70ae22a`. Corrección directa de intents aprobado
 
 - SDLC-WA-048 · LISTO · `607ca793`
 - SDLC-WA-010 · LISTO · `e3e284d2` (migración 490)
-- SDLC-WA-011 · LISTO · `a8261610` + `197314e1`
+- SDLC-WA-011 · LISTO · `a8261610` + `197314e1`; ajustes 2026-12-08: `fa44089d`
 - SDLC-WA-019 · BLOQUEADO (decisión de diseño; ver pregunta)
 - SDLC-WA-036 · ESPERA (depende de WA-019)
 - SDLC-WA-009 · no se tocó (fuera del lote por instrucción)
@@ -175,3 +175,126 @@ Depende de SDLC-WA-019 (BLOQUEADO).
 - Esquema falso en `test_adjustment_approval_phase7.py` y `test_pos_notifier_dedupe.py`.
 - `test_wa008…test_no_production_code_reads_plaintext_channel_tokens` tarda unos 311 s
   en Windows.
+
+## Ajustes por decisiones del 2026-12-08
+
+Decisiones del responsable sobre SDLC-WA-011 (responden las dos preguntas de arriba
+sobre `wa_event_log` y `whatsapp_webhook_deliveries`):
+
+1. El texto de los mensajes se conserva 90 días por omisión, configurable (inválido o
+   ausente → 90).
+2. `wa_event_log` y `whatsapp_webhook_deliveries` se purgan por retención de 90 días
+   (configurable, mismo criterio), sin borrar todo y sin eliminar las tablas
+   (eso es SDLC-WA-021).
+
+### Cambios
+
+- `MessageRetentionPolicy` (`whatsapp_service/domain/whatsapp/value_objects/message_retention_policy.py`):
+  tres valores por omisión separados:
+  - `message_days` = 90 (`message_log`, `ai_intent_log`);
+  - `log_days` = 90 (`wa_event_log`, `whatsapp_webhook_deliveries`), campo nuevo;
+  - `media_days` = 7, sin cambio. Antes compartía la constante `DEFAULT_RETENTION_DAYS`
+    con los mensajes: subirla a 90 habría cambiado también la media, así que se separó
+    en `DEFAULT_MEDIA_RETENTION_DAYS`. La media todavía no se guarda (WA-027).
+- `MessageRetentionService` (`whatsapp_service/application/message_retention_service.py`):
+  - purga las cuatro tablas, cada una sólo lo anterior a su corte;
+  - por lotes de 500 filas por transacción, hasta que no queda nada vencido; repetir
+    la purga borra 0 (idempotente);
+  - el corte se compara con `julianday()`, porque las tablas mezclan tres formatos:
+    `datetime('now')` UTC, ISO con zona (`received_at` del registro de entregas) e ISO
+    sin zona en hora local (`WAEventEmitter`). Comparar texto contra texto daba cortes
+    erróneos entre formatos. La hora local sin zona se toma como UTC: con 90 días el
+    desfase de unas horas no importa. Una fecha nula o ilegible no se borra;
+  - el evento `WA_MESSAGE_RETENTION_PURGED` lleva los cuatro conteos, `cutoff`,
+    `log_cutoff`, `message_days`, `media_days` y `log_days`. Se escribe después de purgar
+    `wa_event_log`, así que no se borra a sí mismo.
+- `config/settings.py`, `get_message_retention_policy()`: lee cada valor en cada
+  llamada, primero de la instancia WHATSAPP y luego del entorno.
+- `backend/infrastructure/integrations/whatsapp_credential_resolver.py`: `CONFIG_KEYS`
+  agrega `message_retention_days`, `media_retention_days` y `log_retention_days` a los
+  valores no secretos que se leen de `config_json`.
+
+### Dónde se configura
+
+Ya existe un lugar persistente administrado por el ERP, así que no se construyó
+ninguna pantalla:
+
+- **Configuración → Integraciones → instancia WHATSAPP → Editar**, campo
+  «Configuración» (pares `clave=valor` separados por comas). Se guarda en
+  `integration_instances.config_json`, por medio de `UpdateIntegrationInstanceUseCase`.
+- Respaldo: variables de entorno del servicio (`whatsapp.env` instalado o `.env`).
+
+| Qué | Clave en la instancia | Variable de entorno | Por omisión |
+|---|---|---|---|
+| Texto de mensajes | `message_retention_days` | `WA_MESSAGE_RETENTION_DAYS` | 90 |
+| Bitácoras del canal | `log_retention_days` | `WA_LOG_RETENTION_DAYS` | 90 |
+| Media | `media_retention_days` | `WA_MEDIA_RETENTION_DAYS` | 7 |
+
+Precedencia:
+
+- La instancia manda sobre el entorno.
+- Si la instancia no trae la clave, o está inactiva, se usa el entorno.
+- Un valor que no es entero positivo cae al valor por omisión y deja un aviso en el
+  log que nombra la clave.
+- Si la base del ERP no se puede leer, la purga de ese ciclo falla y se registra
+  (`ChannelWorkers`). No purga con un valor supuesto.
+
+### Commits
+
+- `fa44089d` fix(whatsapp): retención de 90 días para mensajes y bitácoras del canal,
+  configurable desde Integraciones [SDLC-WA-011]
+
+### Pruebas
+
+- `whatsapp_service/tests/test_wa011_retention_90_days.py` (nueva, 16 casos):
+  - valores por omisión: 90 / 90 / 7;
+  - días del entorno respetados;
+  - inválido o en blanco → 90, con 6 valores: `cero`, `0`, `-5`, `1.5`, blanco y
+    `90 días`;
+  - instancia WHATSAPP real en una base temporal, creada y editada con los casos de
+    uso de Integraciones: manda sobre el entorno; sin la clave cae al entorno y luego
+    a 90; un valor inválido → 90 con aviso;
+  - purga, cada tabla sólo lo vencido: `message_log` y `ai_intent_log` (89 días se
+    quedan, 91 se van); `wa_event_log` en los tres formatos de fecha, con la fecha
+    nula conservada; `whatsapp_webhook_deliveries` con las tablas intactas;
+    `log_days` configurado respetado;
+  - lotes de 2 filas: 7 y 7 borradas, la segunda corrida borra 0, y el evento trae los
+    conteos y los cortes.
+  - Sobre la base `932e2f92` los 16 fallan (16 failed); con el cambio, 16 passed.
+- `test_wa011_retention_and_redaction.py`:
+  - se retiró la prueba de 7 días por omisión, que contradice la decisión;
+  - la prueba de purga ahora espera los cuatro conteos;
+  - archivo junto con el nuevo: 24 passed.
+- `whatsapp_service/tests` completo (con `PYTHONPATH` en las rutas `C:/…` del worktree):
+  - base `932e2f92`: **1062 passed**, 0 failed (419.63 s);
+  - con el cambio: **1077 passed**, 0 failed (230.61 s). La diferencia es +16 nuevas
+    y −1 retirada.
+- Integración ERP del canal: `test_wa003`, `wa029`, `wa034`, `wa035`, `wa038`,
+  `whatsapp_startup_regression` y `migration_411`: **32 passed**.
+- `tests/architecture`: `test_whatsapp_runtime_imports`, `test_no_raw_sqlite_connect`,
+  `test_no_legacy_imports`, `test_derived_operation_ids_are_uuids`,
+  `test_configuracion_scope` y `test_no_monetary_real_schema`, más
+  `tests/integration/configuracion/test_whatsapp_credentials_regression.py` y
+  `tests/integration/integrations/`: **58 passed, 1 xpassed, 3 failed**. Las 3 fallas
+  son de `test_mercadopago_credential_resolver.py::TestMercadoPagoServiceGetTokenCutover`
+  (`ModuleNotFoundError: No module named 'services'`). En la base `932e2f92` fallan
+  igual (3 failed, 4 passed): son preexistentes y ajenas al cambio.
+- `python -m compileall -q .` (desde `pos_spj_v13.4/`): exit 0.
+- `tests/architecture` completo no se volvió a correr. El cambio no toca nada fuera de
+  `whatsapp_service/` y del resolver de credenciales de WhatsApp.
+
+### Migraciones
+
+Ninguna: no cambió el esquema. Las migraciones 491 y 492 siguen libres; la última
+registrada en `engine.py` es la 490.
+
+### Notas para el responsable
+
+- Al purgar `whatsapp_webhook_deliveries`, un cuerpo de webhook de hace más de 90 días
+  ya no se reconoce como repetición. Si alguien lo reenvía, se procesa otra vez, salvo
+  que lo frene el dedupe por `message_id`, que también vence a los 90 días con
+  `message_log`. Meta reintenta durante días, no meses, así que el riesgo es un reenvío
+  malicioso de un cuerpo firmado y muy viejo.
+- Supuesto: las bitácoras usan su propio valor (`log_retention_days`), con el mismo
+  criterio (90 por omisión, inválido → 90), y no el mismo número que los mensajes.
+  Las dos opciones dan 90 hoy. ¿Debe ser un solo valor para todo?
