@@ -133,8 +133,9 @@ from frontend.desktop.shell.sidebar.navigation_item_registry import NavigationIt
 #   4. Inventarios y Producción — Inventario, Productos, Precios, Producción, Merma.
 #   5. Administración       — Activos, Finanzas, RRHH, BI («Reportes»).
 #   6. Sistema              — Configuración, siempre al final.
-# Caja y Fidelidad no aparecen en la lista aprobada; se colocan en «Ventas y
-# clientes» junto a POS y CRM respectivamente (pendiente de confirmar).
+# Caja y Fidelidad no aparecían en la lista aprobada. Decisión del responsable
+# (2026-12-08): el grupo «Ventas y clientes» abre con POS, Caja, Clientes (CRM),
+# Fidelidad, en ese orden; Pedidos y Reparto (Repartos) va después.
 GROUP_VENTAS = "Ventas y clientes"
 GROUP_ABASTECIMIENTO = "Abastecimiento y Distribución"
 GROUP_INVENTARIOS = "Inventarios y Producción"

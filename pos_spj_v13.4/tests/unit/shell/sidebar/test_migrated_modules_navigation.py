@@ -224,3 +224,12 @@ def test_bi_is_found_as_reportes_sdlc_ui_012():
     bi = next(i for i in MIGRATED_MODULES_NAVIGATION_ITEMS
               if i.module_id == BUSINESS_INTELLIGENCE_MODULE_ID)
     assert "Reportes" in bi.keywords
+
+
+def test_ventas_y_clientes_opens_with_pos_caja_crm_fidelidad_decision_2026_12_08():
+    """Decisión del responsable (2026-12-08): POS, Caja, Clientes (CRM), Fidelidad."""
+    registry = NavigationItemRegistry()
+    register_migrated_modules_navigation(registry)
+    ventas = [item.module_id for item in registry.all() if item.group == "Ventas y clientes"]
+    assert ventas[:4] == [SALES_POS_MODULE_ID, CASH_REGISTER_MODULE_ID,
+                          CUSTOMERS_CRM_MODULE_ID, FIDELIDAD_MODULE_ID]
