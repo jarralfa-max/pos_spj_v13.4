@@ -217,8 +217,34 @@ El `ALTER TABLE` de la 499 vive en el archivo de la migración, no en `assets_sc
 
 ## Pruebas finales
 
-PENDIENTE
+Todas las corridas se hicieron con `QT_QPA_PLATFORM=offscreen` y
+`-p no:cacheprovider` sobre `82c43b39`.
+
+| Corrida | Resultado |
+|---|---|
+| `python -m compileall -q .` | exit 0 |
+| `tests/architecture` (completa, en una sola corrida) | **975 passed, 18 xfailed, 1 xpassed** (27:47); exit 0 |
+| Suite del módulo: `tests/unit/assets`, `tests/integration/test_assets_*` y la composición del shell | 492 passed |
+| Áreas tocadas fuera de Activos: `test_event_names_integrity`, `test_loyalty_events`, `tests/integration/bootstrap`, `tests/integration/shell`, `tests/unit/shell`, `test_stock_minimum_inbox` | 478 passed (5:13) |
+| Guardias del design system | 28 passed, 2 xfailed |
+
+Ninguna prueba se colgó.
+
+Revisión de `git diff sdlc/sdlc-sync-006...HEAD`: 65 archivos, +7680 y −174.
+
+- Dinero: no hay `float(` nuevo. Todo el dinero va en Decimal y se guarda como texto
+  con CHECK de no negativo.
+- Turnos: no se toca Caja ni turnos.
+- Permisos: cada caso de uso exige su código `ACTIVOS.*`. El costo exige además el
+  permiso de costo, y el ciclo de fondo sólo puede crear OT.
+- Datos: las migraciones son idempotentes (`IF NOT EXISTS` y revisión de columnas con
+  PRAGMA).
 
 ## Fallos preexistentes (no causados por este lote)
 
-PENDIENTE
+Ninguno en las corridas de arriba. La línea base `docs/sdlc/baseline/2026-10-28.md`
+registraba 22 fallos en `tests/architecture`; en esta rama la suite completa sale en
+verde, así que no queda ningún fallo por atribuir.
+
+No se pudo crear una copia de trabajo de la rama base para correr la comparación (git
+no pudo crear el índice en la ruta temporal). Como no hubo fallos, no hizo falta.
