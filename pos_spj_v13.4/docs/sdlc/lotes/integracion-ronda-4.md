@@ -80,7 +80,7 @@ Los lotes 25 y 29 no completaron `tests/architecture` en su máquina (sus report
 
 ## Commits de arreglo de la integración
 
-Ninguno: ningún fallo de las pruebas de cierre lo causa la integración (todos fallan igual en `db98a3f0` o en la punta del lote que los introduce). No se tocó la lógica de ningún lote.
+En las pruebas de cierre ningún fallo lo causó la integración (todos fallan igual en `db98a3f0` o en la punta del lote que los introduce). Después, el orquestador pidió arreglar en esta rama los rojos de los lotes 25 y 29: ver «Fase B» al final.
 
 ## Limpieza
 
@@ -94,8 +94,34 @@ Ninguno: ningún fallo de las pruebas de cierre lo causa la integración (todos 
 1. **Fallos introducidos por lotes (no por la integración), sin arreglar aquí:**
    - Lote 25: (a) subir a 10 el conteo de `pricing_schema.py` en `tests/architecture/allowlists.py` (la tabla es DDL canónico de Precios creado por la 525); (b) `suspension_sweep_use_cases.py` debe cargar la venta por el cargador con alcance de sucursal (o justificarse en la guardia: el barrido corre en nombre de quien suspendió).
    - Lote 29: (c) bajar los trinquetes `_MIGRATIONS_LEGACY_BASELINE` (369→340) y la base de `backend` en `test_no_monetary_float` (16→5); (d) `test_sales_ticket_snapshot.py::test_the_reprint_is_the_original_ticket_marked`: con CORE-006 el payload impreso lleva `Decimal` y el de la reimpresión (snapshot JSON) texto; hay que decidir si el snapshot se compara normalizado o si el payload se serializa igual en ambos caminos; (e) `test_sales_checkout_settles_everything.py::test_con_autorizacion_y_motivo_se_cobra_y_queda_negativo_y_auditado` salió de `known_failures.txt` pero ahora falla por el permiso `POS.venta.sin_existencia` del autorizador; y (f) siguen 2 de `test_pricing_channels_validity_minimum.py` (permiso `POS.descuento.sobrescribir`), que ya fallaban en `db98a3f0`.
-   ¿Se arreglan en un commit de seguimiento sobre esta rama de integración o vuelven a sus lotes?
+   ¿Se arreglan en un commit de seguimiento sobre esta rama de integración o vuelven a sus lotes? → **Respuesta del orquestador (2026-12-09): en esta rama.** Hecho en la Fase B, salvo (f), que se deja anotada.
 2. **Lote 29, pregunta 7 (versión de esquema de estación):** con la numeración de lotes fusionada, el target queda en **527** y una base migrada desde `db98a3f0` corre 486–527 de una vez (verificado arriba); el máximo numérico es el que compara el actualizador. Sin efecto observado en esta integración, pero la decisión sigue abierta.
-3. **`test_whatsapp_runtime_imports` (xpassed):** su entrada de `known_failures.txt` puede retirarse (igual que en la ronda 3).
+3. **`test_whatsapp_runtime_imports` (xpassed):** su entrada de `known_failures.txt` puede retirarse (igual que en la ronda 3). → Retirada en la Fase B (SDLC-CORE-013, decisión del 2026-12-02).
 4. `p009` no se corrió contra PostgreSQL (sin `SPJ_TEST_PG_DSN`): queda para el job `central-postgres`.
 5. Las preguntas de cada lote (25: PRICE-002; 26: WA-019/036; 27: ASSET-019 y supuestos; 28; 29: 1–7; 31: UI-017; 32) siguen en sus reportes `docs/sdlc/lotes/lote-N.md`; la integración no las resuelve.
+
+## Fase B — arreglos en esta rama (orden del orquestador, 2026-12-09)
+
+Un commit por arreglo, `fix(<área>): … [integración ronda 4]`. Las ramas `fix/lote-N` no se tocaron.
+
+| # | Commit | Qué | Antes | Después |
+|---|---|---|---|---|
+| 1 | `d3e65a8c` | `tests/architecture/allowlists.py`: `pricing_schema.py` 9 → 10 por `product_price_revision`. Verificado: `create_pricing_schema` sólo lo llaman las migraciones registradas 149, 150, 259 y 525 | `test_no_schema_changes_outside_migrations`: 1 failed (10 violaciones, permitido 9) | 1 passed |
+| 2 | `046331b8` | Barrido de suspendidas (SDLC-SALES-004). **Se eligió la excepción nombrada en lugar de `_load_sale`.** `_load_sale` exige usuario y verificador de sesión, y el barrido no tiene ninguno: `ExpireSuspendedSalesUseCase()` en el ciclo periódico y en `CASH_SHIFT_CLOSED`, y así también en sus 4 pruebas. Usar como actor a quien suspendió, con `AuthorizerPermissionChecker`, dejaría sin expirar —y con su reserva— las ventas de un usuario dado de baja o cambiado de sucursal, contra la decisión del 2026-11-02. La guardia tiene ahora `NAMED_EXCEPTIONS`: archivo → número exacto de `uow.sales.get(` tolerados + motivo; una llamada más vuelve a fallar. Otra prueba fija la comparación de sucursal: el barrido compara la venta recargada con la sucursal a la que se acotó (cierre de caja). Prueba nueva `test_la_venta_recargada_de_otra_sucursal_no_se_expira`: sin la comparación, 1 failed; con ella, 1 passed | `test_sales_single_completion_path`: 1 failed, 2 passed | 4 passed; SALES-004 + suspensión + cableado de lealtad: 36 passed |
+| 3 | `489de28b` | Trinquetes: `_MIGRATIONS_LEGACY_BASELINE` 369 → 340; `backend` en `test_no_monetary_float` 16 → 5 (sólo encogen) | 2 failed («Baseline desactualizado») | 9 passed |
+| 4 | `1823ab9d` | Foto del ticket (`receipt_snapshot_repository.py`): cada `Decimal` se guarda etiquetado (`{"$decimal": "100.00"}`) y se lee como el mismo `Decimal`; fotos anteriores (float, sin etiqueta) se leen igual. Sólo el repositorio lee `sale_receipt_snapshots`. La prueba no se tocó. Prueba nueva `tests/unit/test_receipt_snapshot_decimal_roundtrip.py` (3) | `test_the_reprint_is_the_original_ticket_marked`: 1 failed (`'1'` vs `Decimal('1')`) | 2 passed (el archivo); `tests/integration/sales` + nuevas: 211 passed |
+| 5 | `c0b7be9c` | **Causa:** el lote 29 agregó `usuarios.sucursal_id` al fixture pero seguía insertando al gerente sin sucursal. Con la columna se activa el alcance por roles (`AccessScopeResolver`, SDLC-ARQ-SCOPE-001) y el rol principal sólo vale en la sucursal propia. El gerente no tenía rol en la sucursal de la venta y `AuthorizerPermissionChecker` negaba `POS.venta.sin_existencia`. Es defecto del fixture, no del producto: un usuario real tiene su sucursal. Ahora el autorizador nace con la sucursal de la venta. La prueba no volvió a `known_failures.txt` | `test_con_autorizacion_y_motivo_se_cobra_y_queda_negativo_y_auditado`: failed («no tiene el permiso POS.venta.sin_existencia») | passed; el archivo: 19 passed (el caso `sin_permiso` ahora se niega por permiso, no por alcance) |
+| 7 | `814156d2` | Sale de `known_failures.txt` `test_whatsapp_runtime_imports::test_import_is_independent_of_desktop…` (decisión del 2026-12-02, SDLC-CORE-013) | XPASS | PASSED; `test_known_failures_only_shrink`: 2 passed |
+
+Punto 6 (sin cambios, anotados): las 2 de `test_pricing_channels_validity_minimum.py` (preexistentes: 3 en `db98a3f0`), el `TIMEOUT` intermitente de `test_container_labels_qr_20261017.py::test_preview_decodes…` y `test_logistics_qr_secret_store.py::test_dead_configuration_keys…`. Observación sin verificar: `test_pricing_channels_validity_minimum.py:222` inserta al gerente sin `sucursal_id` aunque la columna existe, el mismo patrón que el punto 5.
+
+### Corridas tras la Fase B (HEAD `814156d2`)
+
+| Corrida | Resultado |
+|---|---|
+| `compileall` | rc=0 |
+| Ventas/POS (mismas rutas que el cierre) | **1101 passed, 3 failed, 1 xpassed** (antes 1098/5/1). Quedan `test_sales_payment.py::…credit_approved…` (preexistente en `db98a3f0`) y las 2 de `test_pricing_channels_validity_minimum.py` (preexistentes). El xpassed es `test_sales_pos_visual_validation.py::…checkout_width…` (SDLC-UI-031, en `known_failures.txt`, depende de la geometría del monitor) |
+| Inventario | 869 passed |
+| Arquitectura afectada (`test_no_schema_changes_outside_migrations`, `test_sales_single_completion_path`, `test_no_monetary_real_schema`, `test_no_monetary_float`, `test_known_failures_only_shrink`, `test_whatsapp_runtime_imports`, `test_standalone_migrations_registered`, `test_derived_operation_ids_are_uuids`, `test_uuid_identity_guard`) | **31 passed** |
+| SALES-004 / suspensión / cableado (`test_sales004_*`, `test_sales_suspension`, `test_sdlc_loy_001_coupon_expiry`, `test_loyalty_live_wiring`, guardia) | 36 passed |
+| F821 en los 9 `.py` de la Fase B | 0 |
