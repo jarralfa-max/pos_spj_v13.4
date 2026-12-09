@@ -75,7 +75,10 @@ SCHEMA_CHANGES_OUTSIDE_MIGRATIONS_ALLOWLIST = {
     # +2 (SDLC-ORD-007, lote 19): delivery_driver_locations y orders_delivery_settings,
     # ejecutados sólo por la migración 422. Integración ronda 2.
     'pos_spj_v13.4/backend/infrastructure/db/schema/orders_delivery_schema.py': 17,
-    'pos_spj_v13.4/backend/infrastructure/db/schema/pricing_schema.py': 9,
+    # +1 SDLC-PRICE-001 (lote 25): product_price_revision, ejecutado sólo por la
+    # migración 525 (create_pricing_schema sólo lo llaman 149, 150, 259 y 525).
+    # Integración ronda 4.
+    'pos_spj_v13.4/backend/infrastructure/db/schema/pricing_schema.py': 10,
     'pos_spj_v13.4/backend/infrastructure/db/schema/procurement_schema.py': 39,
     'pos_spj_v13.4/backend/infrastructure/db/schema/products_schema.py': 54,
     'pos_spj_v13.4/backend/infrastructure/db/schema/quality_schema.py': 2,
