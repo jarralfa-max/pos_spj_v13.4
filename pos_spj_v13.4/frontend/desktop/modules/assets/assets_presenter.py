@@ -13,13 +13,12 @@ in. Every read method degrades to an empty/zeroed result rather than raising
 when unwired — a page must always have something safe to render.
 
 ASSET-17 adds ``dashboard()``. ASSET-18 adds ``directory()``/``detail()``.
-ASSET-19 adds ``work_orders()`` — still read-only, backing a maintenance
-board/agenda preview with no drag/drop or state-changing action, because no
-`MaintenanceWorkOrder` use case (start/pause/complete/...) exists to call
-yet. No write methods exist anywhere in this presenter — ASSET-16 through
-ASSET-19 build the read side only, matching that no
-`backend/application/assets/use_cases/` exists yet (see the "Siguiente
-fase" note in ``docs/refactor/ASSET-15_integraciones.md``).
+ASSET-19 adds ``work_orders()``. Writes go through ``run_command()``
+(SDLC-ASSET-011+), which calls the use cases in
+``backend/application/assets/use_cases/`` with a fresh ``operation_id``:
+custody/loans (014), transfers (015), work orders and plans (016), meters
+(017). SDLC-ASSET-018 adds ``maintenance_board()``/``maintenance_agenda()``
+and the work-order form options; the board's moves call those use cases.
 """
 
 from __future__ import annotations
@@ -211,6 +210,57 @@ class AssetsPresenter:
         current = self.current_branch_id()
         return [(b, n) for b, n in service.destination_branches(
             scope=self.scope(AssetPermissions.TRANSFER_REQUEST)) if b != current]
+
+    # ── mantenimiento (SDLC-ASSET-018) ───────────────────────────────────────
+    def maintenance_board(self) -> list:
+        service = self.query_service("maintenance")
+        if service is None:
+            return []
+        return service.board(scope=self.scope(AssetPermissions.WORK_ORDER_VIEW),
+                             branch_id=self.current_branch_id() or None)
+
+    def maintenance_agenda(self, view: str, anchor) -> list:
+        service = self.query_service("maintenance")
+        if service is None:
+            return []
+        return service.agenda(scope=self.scope(AssetPermissions.WORK_ORDER_VIEW), view=view,
+                              anchor=anchor)
+
+    def work_order_assets(self) -> list[tuple[str, str]]:
+        service = self.query_service("maintenance")
+        if service is None:
+            return []
+        return service.work_order_assets(scope=self.scope(AssetPermissions.WORK_ORDER_CREATE))
+
+    def maintenance_technicians(self, text: str = "") -> list[tuple[str, str]]:
+        service = self.query_service("maintenance")
+        if service is None:
+            return []
+        try:
+            return service.technicians(text, branch_id=self.current_branch_id() or None)
+        except Exception:
+            return []
+
+    def maintenance_suppliers(self, text: str = "") -> list[tuple[str, str]]:
+        service = self.query_service("maintenance")
+        if service is None:
+            return []
+        try:
+            return service.suppliers(text)
+        except Exception:
+            return []
+
+    def asset_meters(self) -> list[tuple[str, str]]:
+        service = self.query_service("maintenance")
+        if service is None:
+            return []
+        return service.meters(scope=self.scope(AssetPermissions.WORK_ORDER_START))
+
+    def work_order_pending_tasks(self, work_order_id: str) -> list[tuple[str, str]]:
+        service = self.query_service("maintenance")
+        if service is None:
+            return []
+        return service.pending_tasks(work_order_id)
 
     @staticmethod
     def _filtered(items: list[AssetSummaryDTO], *, search: str, status: str | None = None,

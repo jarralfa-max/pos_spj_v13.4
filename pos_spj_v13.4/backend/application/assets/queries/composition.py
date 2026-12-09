@@ -20,8 +20,14 @@ from backend.application.assets.queries.asset_read_services import (
 
 def build_asset_query_services(connection) -> dict[str, object]:
     from backend.application.assets.integrations.hr_employee_lookup import HrEmployeeLookup
+    from backend.application.assets.integrations.procurement_supplier_lookup import (
+        ProcurementSupplierLookup,
+    )
     from backend.application.assets.queries.custody_query_service import (
         AssetCustodyQueryService,
+    )
+    from backend.application.assets.queries.maintenance_query_service import (
+        AssetMaintenanceQueryService,
     )
     from backend.application.assets.queries.transfer_query_service import (
         AssetTransferQueryService,
@@ -31,9 +37,11 @@ def build_asset_query_services(connection) -> dict[str, object]:
         SqliteAssetCategoryRepository,
         SqliteAssetLoanRepository,
         SqliteAssetLocationRepository,
+        SqliteAssetMeterRepository,
         SqliteAssetRepository,
         SqliteAssetTagRepository,
         SqliteAssetTransferRepository,
+        SqliteMaintenanceTaskRepository,
         SqliteMaintenanceWorkOrderRepository,
     )
     from backend.infrastructure.db.repositories.assets.display_names import (
@@ -46,6 +54,8 @@ def build_asset_query_services(connection) -> dict[str, object]:
     tags = SqliteAssetTagRepository(connection)
     names = SqliteAssetDisplayNames(connection)
     assignments = SqliteAssetAssignmentRepository(connection)
+    work_orders = SqliteMaintenanceWorkOrderRepository(connection)
+    employees = HrEmployeeLookup(connection)
     return {
         "dashboard": AssetDashboardQueryService(assets),
         "directory": AssetDirectoryQueryService(assets, categories, locations,
@@ -55,11 +65,15 @@ def build_asset_query_services(connection) -> dict[str, object]:
                                           tags=tags, names=names),
         "custody": AssetCustodyQueryService(
             assets, assignments, SqliteAssetLoanRepository(connection), names=names,
-            employees=HrEmployeeLookup(connection)),
+            employees=employees),
         # SDLC-ASSET-015
         "transfers": AssetTransferQueryService(
             assets, SqliteAssetTransferRepository(connection), names=names),
         # SDLC-ASSET-016: el tablero y la agenda leen órdenes reales.
-        "work_orders": MaintenanceWorkOrderQueryService(
-            SqliteMaintenanceWorkOrderRepository(connection), assets=assets),
+        "work_orders": MaintenanceWorkOrderQueryService(work_orders, assets=assets),
+        # SDLC-ASSET-018: tablero, agenda con indicadores y opciones de los formularios.
+        "maintenance": AssetMaintenanceQueryService(
+            assets, work_orders, tasks=SqliteMaintenanceTaskRepository(connection),
+            meters=SqliteAssetMeterRepository(connection), names=names,
+            employees=employees, suppliers=ProcurementSupplierLookup(connection)),
     }
