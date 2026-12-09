@@ -33,8 +33,6 @@ tests/architecture/test_refactor_orchestrator.py::test_refactor_orchestrator_tim
 tests/architecture/test_refactor_state_json_is_valid.py::test_done_modules_are_complete  # SDLC-CORE-009 — estado de refactor incompleto
 tests/architecture/test_refactor_paths_inside_package.py::test_refactor_directories_are_inside_real_package  # SDLC-CORE-009 — directorios de refactor fuera del paquete
 
-# --- Arquitectura, sólo en CI (Linux): ya fallaba en 1d0ea1c6, antes de la ronda 1. En Windows pasa.
-tests/architecture/test_whatsapp_runtime_imports.py::test_import_is_independent_of_desktop_and_does_not_change_python_path  # SDLC-WA-016 — whatsapp_service/config/settings.py importa backend.* sin depender de sys.path
 
 # --- Ventas/POS
 tests/unit/test_sales_pos_visual_validation.py::TestResolutionValidation::test_checkout_width_is_identical_at_both_resolutions  # SDLC-UI-031 — geometría dependiente del monitor (mismo tipo que UI-031)
