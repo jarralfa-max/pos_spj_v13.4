@@ -174,17 +174,23 @@ class POSNotifier:
         el LOG_LEVEL=INFO por defecto. Corregido en ambos frentes; reusa
         `_new_event_id()` de `erp.events` para no inventar una tercera fuente
         de UUIDs.
+
+        SDLC-WA-011 (decisión 2026-12-09): la bitácora recibe el payload por
+        `redact_event_payload` (sin nombre del cliente, dirección ni nombres de
+        los productos). La bandeja del ERP (`notification_inbox`) sigue
+        recibiendo el payload completo, porque el cajero lo necesita.
         """
         try:
             # SDLC-WA-007: la tabla es de la migración 050 del ERP; aquí no hay DDL.
             from whatsapp_service.erp.events import _new_event_id
+            from whatsapp_service.infrastructure.security.redaction import redact_event_payload
             self.db.execute("""
                 INSERT INTO wa_event_log (id, event_type, data_json, sucursal_id, prioridad, timestamp)
                 VALUES (?, ?, ?, ?, ?, datetime('now'))
             """, (
                 _new_event_id(),
                 event_type,
-                dumps_decimal(payload, ensure_ascii=False, default=str),
+                dumps_decimal(redact_event_payload(payload), ensure_ascii=False, default=str),
                 sucursal_id,
                 prioridad,
             ))

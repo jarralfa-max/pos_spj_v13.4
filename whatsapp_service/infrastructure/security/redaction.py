@@ -54,3 +54,60 @@ def redact_sensitive_text(text: str) -> str:
     if not text:
         return text or ""
     return _DIGIT_RUN_RE.sub(_mask_digit_run, _EMAIL_RE.sub("***@***", text))
+
+
+# SDLC-WA-011 (decisión del responsable del 2026-12-09): las bitácoras del canal
+# (`wa_event_log`, `whatsapp_webhook_deliveries`) se conservan 90 días con la
+# CONDICIÓN de no guardar contenido de mensajes ni datos personales: sólo
+# identificadores, estados, tipos de evento y errores. `redact_event_payload`
+# es el único filtro por el que pasa el `data_json` de `wa_event_log`.
+
+#: Llaves cuyo valor es contenido o dato personal: se omiten del registro.
+#: Nombres (del cliente o del producto: el id ya identifica), direcciones,
+#: textos libres (mensaje, notas) y correos.
+_EVENT_LOG_DROPPED_KEYS = frozenset({
+    "nombre", "name", "cliente", "customer", "cliente_nombre", "customer_name",
+    "contact_name", "full_name", "razon_social", "rfc",
+    "direccion", "address", "domicilio", "delivery_address", "direccion_entrega",
+    "mensaje", "message", "text", "texto", "body", "content", "caption",
+    "message_preview", "notas", "nota", "notes", "comentario", "comentarios",
+    "observaciones", "instrucciones",
+    "email", "correo",
+})
+
+
+def _is_phone_key(key: str) -> bool:
+    return ("phone" in key or "telefono" in key or key in ("tel", "from_number")
+            or key.endswith("_tel"))
+
+
+def redact_event_payload(data):
+    """Copia de `data` apta para una bitácora del canal.
+
+    - Llaves de contenido o dato personal (`_EVENT_LOG_DROPPED_KEYS`): se omiten.
+    - Teléfonos (llaves `*phone*`, `*telefono*`, `*_tel`): `redact_phone`, también
+      dentro de listas (`phones`).
+    - Diccionarios y listas anidados (p. ej. `items`) reciben el mismo trato.
+    - Todo lo demás (ids, folios, importes, estados, tipos, conteos) se conserva.
+
+    No muta `data`: el mismo payload puede alimentar la bandeja del ERP.
+    """
+    if isinstance(data, dict):
+        clean = {}
+        for key, value in data.items():
+            low = str(key).lower()
+            if low in _EVENT_LOG_DROPPED_KEYS:
+                continue
+            if _is_phone_key(low):
+                if isinstance(value, (list, tuple, set)):
+                    clean[key] = [redact_phone(str(v)) for v in value if v]
+                elif value in (None, ""):
+                    clean[key] = value
+                else:
+                    clean[key] = redact_phone(str(value))
+                continue
+            clean[key] = redact_event_payload(value)
+        return clean
+    if isinstance(data, (list, tuple)):
+        return [redact_event_payload(item) for item in data]
+    return data
