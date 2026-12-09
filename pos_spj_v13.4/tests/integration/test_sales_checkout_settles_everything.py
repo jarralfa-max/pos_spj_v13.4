@@ -211,7 +211,11 @@ def test_sin_turno_abierto_no_se_cobra_ni_se_mueve_nada(conn, bus):
 
 
 # ── sin existencia: autorización en caliente ────────────────────────────────
-def _autorizador(conn, *, permisos=(("POS", "venta.sin_existencia"),)) -> str:
+def _autorizador(conn, branch_id, *, permisos=(("POS", "venta.sin_existencia"),)) -> str:
+    """Gerente de la sucursal de la venta. Como en la base real, su rol principal
+    vale en su sucursal propia (`usuarios.sucursal_id`); sin ella el alcance por
+    roles (SDLC-ARQ-SCOPE-001) no le concede nada en la sucursal de la venta.
+    Integración ronda 4: el lote 29 agregó la columna pero no la llenaba."""
     conn.executescript(
         """
         CREATE TABLE IF NOT EXISTS usuarios (id TEXT PRIMARY KEY, rol TEXT, sucursal_id TEXT);
@@ -220,7 +224,8 @@ def _autorizador(conn, *, permisos=(("POS", "venta.sin_existencia"),)) -> str:
             rol_id TEXT, modulo TEXT, accion TEXT, permitido INTEGER);
         """)
     gerente, rol = new_uuid(), new_uuid()
-    conn.execute("INSERT INTO usuarios (id, rol) VALUES (?,?)", (gerente, "gerente"))
+    conn.execute("INSERT INTO usuarios (id, rol, sucursal_id) VALUES (?,?,?)",
+                 (gerente, "gerente", branch_id))
     conn.execute("INSERT INTO roles (id, nombre) VALUES (?,?)", (rol, "gerente"))
     conn.executemany("INSERT INTO rol_permisos (rol_id, modulo, accion, permitido)"
                      " VALUES (?,?,?,1)", [(rol, m, a) for m, a in permisos])
@@ -243,8 +248,8 @@ def test_sin_existencia_pide_autorizacion_y_no_deja_nada_retenido(conn, mostrado
 
 
 def test_con_autorizacion_y_motivo_se_cobra_y_queda_negativo_y_auditado(conn, mostrador):
-    presenter, pollo, wh, _ = mostrador
-    gerente = _autorizador(conn)
+    presenter, pollo, wh, branch = mostrador
+    gerente = _autorizador(conn, branch)
     sid = _venta_pagada(presenter, pollo, "20")
 
     r = presenter.checkout_sale(sale_id=sid, authorizer_user_id=gerente,
@@ -263,9 +268,9 @@ def test_con_autorizacion_y_motivo_se_cobra_y_queda_negativo_y_auditado(conn, mo
 
 @pytest.mark.parametrize("caso", ["sin_motivo", "sin_permiso", "el_mismo_cajero"])
 def test_la_autorizacion_sin_existencia_se_valida(conn, mostrador, caso):
-    presenter, pollo, wh, _ = mostrador
-    autoriza = {"sin_motivo": lambda: _autorizador(conn),
-                "sin_permiso": lambda: _autorizador(conn, permisos=(("POS", "ver"),)),
+    presenter, pollo, wh, branch = mostrador
+    autoriza = {"sin_motivo": lambda: _autorizador(conn, branch),
+                "sin_permiso": lambda: _autorizador(conn, branch, permisos=(("POS", "ver"),)),
                 "el_mismo_cajero": presenter.current_user_id}[caso]()
     sid = _venta_pagada(presenter, pollo, "20")
 
