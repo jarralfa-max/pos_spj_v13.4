@@ -191,6 +191,27 @@ class AssetsPresenter:
         except Exception:
             return []
 
+    # ── transferencias (SDLC-ASSET-015) ───────────────────────────────────────
+    def transfer_rows(self) -> list:
+        service = self.query_service("transfers")
+        if service is None:
+            return []
+        return service.list_recent(scope=self.scope(AssetPermissions.TRANSFER_VIEW))
+
+    def transferable_assets(self) -> list[tuple[str, str]]:
+        service = self.query_service("transfers")
+        if service is None:
+            return []
+        return service.transferable_assets(scope=self.scope(AssetPermissions.TRANSFER_REQUEST))
+
+    def transfer_destinations(self) -> list[tuple[str, str]]:
+        service = self.query_service("transfers")
+        if service is None:
+            return []
+        current = self.current_branch_id()
+        return [(b, n) for b, n in service.destination_branches(
+            scope=self.scope(AssetPermissions.TRANSFER_REQUEST)) if b != current]
+
     @staticmethod
     def _filtered(items: list[AssetSummaryDTO], *, search: str, status: str | None = None,
                   condition: str | None = None, criticality: str | None = None,

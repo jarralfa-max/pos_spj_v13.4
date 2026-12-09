@@ -20,6 +20,9 @@ from backend.infrastructure.db.repositories.assets.operations_repositories impor
     SqliteAssetProcessedOperations,
 )
 from backend.infrastructure.db.repositories.assets.tag_repository import SqliteAssetTagRepository
+from backend.infrastructure.db.repositories.assets.transfer_repository import (
+    SqliteAssetTransferRepository,
+)
 from backend.infrastructure.db.repositories.assets.unit_of_work import AssetsUnitOfWork
 
 __all__ = [
@@ -36,4 +39,5 @@ __all__ = [
     "SqliteAssetNumberSettingsRepository",
     "SqliteAssetRepository",
     "SqliteAssetTagRepository",
+    "SqliteAssetTransferRepository",
 ]

@@ -19,6 +19,15 @@ from backend.application.assets.use_cases.custody_use_cases import (
     ReturnAssetUseCase,
     ReturnLoanedAssetUseCase,
 )
+from backend.application.assets.use_cases.transfer_use_cases import (
+    ApproveAssetTransferUseCase,
+    CancelAssetTransferUseCase,
+    PrepareAssetTransferUseCase,
+    ReceiveTransferredAssetUseCase,
+    RejectAssetTransferUseCase,
+    RequestAssetTransferUseCase,
+    ShipAssetTransferUseCase,
+)
 from backend.application.assets.use_cases.registry_use_cases import (
     ChangeAssetConditionUseCase,
     CommissionAssetUseCase,
@@ -42,6 +51,14 @@ REGISTRY_USE_CASES: dict[str, type] = {
     "return_asset": ReturnAssetUseCase,
     "loan_asset": LoanAssetUseCase,
     "return_loaned_asset": ReturnLoanedAssetUseCase,
+    # SDLC-ASSET-015: transferencias entre sucursales (§20, §65).
+    "request_transfer": RequestAssetTransferUseCase,
+    "approve_transfer": ApproveAssetTransferUseCase,
+    "prepare_transfer": PrepareAssetTransferUseCase,
+    "ship_transfer": ShipAssetTransferUseCase,
+    "receive_transfer": ReceiveTransferredAssetUseCase,
+    "reject_transfer": RejectAssetTransferUseCase,
+    "cancel_transfer": CancelAssetTransferUseCase,
 }
 
 

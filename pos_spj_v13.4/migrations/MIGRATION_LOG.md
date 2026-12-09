@@ -6202,3 +6202,15 @@ Se agrega `backend/domain/payments` con `PaymentIntent`, catálogos de canal/mé
 - Probada sobre bases temporales en memoria (cadena completa) en
   `tests/integration/test_assets_custody_use_cases.py`; no sobre una copia de la base real.
 - Reversa: borrar las dos tablas y la versión 496 de `schema_migrations`.
+
+### 497 — transferencias de activos entre sucursales (2026-12-08, SDLC-ASSET-015)
+
+- `create_assets_transfer_schema` (en `assets_schema.py`, sólo la llama la 497): `asset_transfers` con
+  el ciclo de §20 (solicitada, aprobada, preparada, en tránsito, recibida, rechazada, cancelada),
+  quién solicitó/aprobó/envió/recibió/rechazó y `returns_to_source` (rechazo al recibir, decisión
+  2026-11-02). Origen ≠ destino (CHECK).
+- Una sola transferencia abierta por activo: índice único parcial sobre los estados abiertos (§88).
+- UUIDv7 TEXT con CHECK, sin REAL. Sólo agrega; idempotente.
+- Probada sobre bases temporales en memoria (cadena completa) en
+  `tests/integration/test_assets_transfer_use_cases.py`; no sobre una copia de la base real.
+- Reversa: borrar la tabla y la versión 497 de `schema_migrations`.

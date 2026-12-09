@@ -21,6 +21,9 @@ def build_asset_query_services(connection) -> dict[str, object]:
     from backend.application.assets.queries.custody_query_service import (
         AssetCustodyQueryService,
     )
+    from backend.application.assets.queries.transfer_query_service import (
+        AssetTransferQueryService,
+    )
     from backend.infrastructure.db.repositories.assets import (
         SqliteAssetAssignmentRepository,
         SqliteAssetCategoryRepository,
@@ -28,6 +31,7 @@ def build_asset_query_services(connection) -> dict[str, object]:
         SqliteAssetLocationRepository,
         SqliteAssetRepository,
         SqliteAssetTagRepository,
+        SqliteAssetTransferRepository,
     )
     from backend.infrastructure.db.repositories.assets.display_names import (
         SqliteAssetDisplayNames,
@@ -49,4 +53,7 @@ def build_asset_query_services(connection) -> dict[str, object]:
         "custody": AssetCustodyQueryService(
             assets, assignments, SqliteAssetLoanRepository(connection), names=names,
             employees=HrEmployeeLookup(connection)),
+        # SDLC-ASSET-015
+        "transfers": AssetTransferQueryService(
+            assets, SqliteAssetTransferRepository(connection), names=names),
     }

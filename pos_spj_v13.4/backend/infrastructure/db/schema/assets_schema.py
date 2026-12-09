@@ -28,6 +28,7 @@ from backend.domain.assets.enums import (
     AssetStatus,
     AssetTagStatus,
     AssetTagType,
+    AssetTransferStatus,
     AssetWarrantyStatus,
 )
 from backend.shared.ids import new_uuid
@@ -352,4 +353,57 @@ def create_assets_custody_schema(conn) -> None:
     for statement in _CUSTODY_DDL:
         conn.execute(statement)
     for index in _CUSTODY_INDEXES:
+        conn.execute(index)
+
+
+# ── SDLC-ASSET-015 (migración 497): transferencias entre sucursales ──────────
+ASSET_TRANSFER_TABLES: tuple[str, ...] = ("asset_transfers",)
+
+_TRANSFER_DDL = (
+    # §20: el activo sólo cambia de sucursal al recibir una transferencia.
+    f"""
+    CREATE TABLE IF NOT EXISTS asset_transfers (
+        id                       TEXT NOT NULL PRIMARY KEY CHECK({_uuid('id')}),
+        asset_id                 TEXT NOT NULL REFERENCES asset_registry(id),
+        source_branch_id         TEXT NOT NULL CHECK(trim(source_branch_id)<>''),
+        destination_branch_id    TEXT NOT NULL CHECK(trim(destination_branch_id)<>''),
+        source_location_id       TEXT REFERENCES asset_locations(id),
+        destination_location_id  TEXT REFERENCES asset_locations(id),
+        requested_by             TEXT NOT NULL CHECK(trim(requested_by)<>''),
+        operation_id             TEXT NOT NULL UNIQUE CHECK(trim(operation_id)<>''),
+        approved_by              TEXT,
+        shipped_by               TEXT,
+        received_by              TEXT,
+        condition_out            TEXT,
+        condition_in             TEXT,
+        notes                    TEXT NOT NULL DEFAULT '',
+        status                   TEXT NOT NULL CHECK({_in('status', AssetTransferStatus)}),
+        requested_at             TEXT NOT NULL,
+        approved_at              TEXT,
+        shipped_at               TEXT,
+        received_at              TEXT,
+        rejected_by              TEXT,
+        rejected_at              TEXT,
+        returns_to_source        INTEGER NOT NULL DEFAULT 0 CHECK(returns_to_source IN (0,1)),
+        CHECK(source_branch_id <> destination_branch_id)
+    )
+    """,
+)
+
+_TRANSFER_INDEXES = (
+    # §88 «doble transferencia»: una sola transferencia abierta por activo.
+    "CREATE UNIQUE INDEX IF NOT EXISTS ux_asset_transfers_open ON asset_transfers(asset_id)"
+    " WHERE status IN ('REQUESTED','APPROVED','PREPARED','IN_TRANSIT')",
+    "CREATE INDEX IF NOT EXISTS ix_asset_transfers_source"
+    " ON asset_transfers(source_branch_id, status)",
+    "CREATE INDEX IF NOT EXISTS ix_asset_transfers_destination"
+    " ON asset_transfers(destination_branch_id, status)",
+)
+
+
+def create_assets_transfer_schema(conn) -> None:
+    """Idempotente. La llama la migración 497 (SDLC-ASSET-015)."""
+    for statement in _TRANSFER_DDL:
+        conn.execute(statement)
+    for index in _TRANSFER_INDEXES:
         conn.execute(index)

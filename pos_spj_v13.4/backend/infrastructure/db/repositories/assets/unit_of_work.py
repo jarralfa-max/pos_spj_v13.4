@@ -29,6 +29,9 @@ from backend.infrastructure.db.repositories.assets.operations_repositories impor
     SqliteAssetProcessedOperations,
 )
 from backend.infrastructure.db.repositories.assets.tag_repository import SqliteAssetTagRepository
+from backend.infrastructure.db.repositories.assets.transfer_repository import (
+    SqliteAssetTransferRepository,
+)
 from backend.infrastructure.db.transaction import TransactionalUnitOfWork
 
 
@@ -49,4 +52,6 @@ class AssetsUnitOfWork(TransactionalUnitOfWork):
         # SDLC-ASSET-014: custodia y préstamos.
         self.assignments = SqliteAssetAssignmentRepository(connection)
         self.loans = SqliteAssetLoanRepository(connection)
+        # SDLC-ASSET-015: transferencias entre sucursales.
+        self.transfers = SqliteAssetTransferRepository(connection)
         self._completed = False

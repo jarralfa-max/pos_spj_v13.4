@@ -58,6 +58,13 @@ def _condition(value) -> AssetCondition | None:
         raise AssetDomainError(f"Condición inválida: {value!r}") from exc
 
 
+def _require_no_open_transfer(uow, asset) -> None:
+    """SDLC-ASSET-015: un activo con transferencia abierta no se asigna ni se presta."""
+    transfers = getattr(uow, "transfers", None)
+    if transfers is not None and transfers.get_open_for_asset(asset.id) is not None:
+        raise AssetDomainError("El activo tiene una transferencia abierta")
+
+
 class AssignAssetUseCase(_CustodyUseCase):
     operation_type = "ASSET_ASSIGN"
 
@@ -72,6 +79,7 @@ class AssignAssetUseCase(_CustodyUseCase):
             asset = _load(uow, asset_id)
             self._require_asset_scope(ctx, AssetPermissions.ASSIGN, asset)
             self._require_employee(employee_id)
+            _require_no_open_transfer(uow, asset)
             before = asset_snapshot(asset)
             if location_id and location_id != asset.current_location_id:
                 location = uow.locations.get(location_id)
@@ -145,6 +153,7 @@ class LoanAssetUseCase(_CustodyUseCase):
             asset = _load(uow, asset_id)
             self._require_asset_scope(ctx, AssetPermissions.LOAN_CREATE, asset)
             self._require_employee(borrower_employee_id)
+            _require_no_open_transfer(uow, asset)
             before = asset_snapshot(asset)
             out = _condition(condition_out) or asset.condition
             asset.lend()
