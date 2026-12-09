@@ -25,5 +25,30 @@ class SqliteAssetDisplayNames(AssetsRepositoryBase):
         return (self._scalar("SELECT name FROM branch_profiles WHERE branch_id=?", (branch_id,))
                 or self._scalar("SELECT nombre FROM sucursales WHERE id=?", (branch_id,)))
 
+    def branches(self) -> list[tuple[str, str]]:
+        """Sucursales activas (id, nombre) para elegir destino (SDLC-ASSET-015)."""
+        try:
+            rows = self._conn.execute(
+                "SELECT s.id, COALESCE(p.name, s.nombre) FROM sucursales s"
+                " LEFT JOIN branch_profiles p ON p.branch_id = s.id"
+                " WHERE COALESCE(s.activa, 1) = 1 ORDER BY 2").fetchall()
+        except sqlite3.OperationalError:
+            try:
+                rows = self._conn.execute(
+                    "SELECT id, nombre FROM sucursales ORDER BY nombre").fetchall()
+            except sqlite3.OperationalError:
+                return []
+        return [(str(r[0]), str(r[1] or "—")) for r in rows]
+
     def user_name(self, user_id: str) -> str | None:
         return self._scalar("SELECT nombre FROM usuarios WHERE id=?", (user_id,))
+
+    def active_user_ids(self) -> list[str]:
+        """Usuarios activos (destinatarios posibles de avisos, SDLC-ASSET-017)."""
+        try:
+            rows = self._conn.execute(
+                "SELECT id FROM usuarios WHERE COALESCE(activo, 1)=1 AND id IS NOT NULL"
+                " ORDER BY id").fetchall()
+        except sqlite3.OperationalError:
+            return []
+        return [str(r[0]) for r in rows if r[0]]

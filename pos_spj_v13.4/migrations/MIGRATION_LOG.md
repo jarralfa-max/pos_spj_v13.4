@@ -6197,6 +6197,88 @@ Se agrega `backend/domain/payments` con `PaymentIntent`, catálogos de canal/mé
   no se probó sobre una copia de la base real (fuera del worktree del lote).
 - Reversa: borrar las cinco tablas, las filas `ACTIVOS:*` de `document_number_sequences` y la versión 450.
 
+### 495 — auditoría, outbox e idempotencia de Activos (2026-12-08, SDLC-ASSET-011)
+
+- `create_assets_operations_schema` en `backend/infrastructure/db/schema/assets_schema.py` (sólo la llama
+  la 495): `asset_audit_log` (campos de §86: usuario, autorizador, operación, activo, entidad, acción,
+  antes/después, motivo, sucursal, ubicación, estación, correlación, cuándo), `asset_outbox` (PENDING →
+  DISPATCHED / FAILED → DEAD_LETTER tras 10 intentos, con último error), `asset_processed_operations`
+  (PK `operation_id`: una operación se aplica una vez, §88) y `asset_processed_events`.
+- UUIDv7 TEXT con CHECK en `id`/`event_id`; sin REAL. Sólo agrega; idempotente (`IF NOT EXISTS`).
+- Probada sobre bases temporales en memoria (cadena completa m000 + motor) en
+  `tests/integration/test_assets_registry_use_cases.py`; no sobre una copia de la base real.
+- Reversa: borrar las cuatro tablas y la versión 495 de `schema_migrations`.
+
+### 496 — custodia y préstamos de activos (2026-12-08, SDLC-ASSET-014)
+
+- `create_assets_custody_schema` (en `assets_schema.py`, sólo la llama la 496): `asset_assignments`
+  (historial de custodia §19: devolver cierra la fila con `returned_at`/`returned_by`, nunca la
+  sobrescribe; empleado o usuario obligatorio) y `asset_loans` (§21: prestatario empleado/usuario,
+  fecha de regreso, autorizador, condición de salida y regreso).
+- Una sola custodia activa y un solo préstamo activo por activo: índices únicos parciales
+  `WHERE returned_at IS NULL` (restricción en BD, §88). `UNIQUE(operation_id)` en ambas.
+- UUIDv7 TEXT con CHECK, sin REAL. Sólo agrega; idempotente.
+- Probada sobre bases temporales en memoria (cadena completa) en
+  `tests/integration/test_assets_custody_use_cases.py`; no sobre una copia de la base real.
+- Reversa: borrar las dos tablas y la versión 496 de `schema_migrations`.
+
+### 497 — transferencias de activos entre sucursales (2026-12-08, SDLC-ASSET-015)
+
+- `create_assets_transfer_schema` (en `assets_schema.py`, sólo la llama la 497): `asset_transfers` con
+  el ciclo de §20 (solicitada, aprobada, preparada, en tránsito, recibida, rechazada, cancelada),
+  quién solicitó/aprobó/envió/recibió/rechazó y `returns_to_source` (rechazo al recibir, decisión
+  2026-11-02). Origen ≠ destino (CHECK).
+- Una sola transferencia abierta por activo: índice único parcial sobre los estados abiertos (§88).
+- UUIDv7 TEXT con CHECK, sin REAL. Sólo agrega; idempotente.
+- Probada sobre bases temporales en memoria (cadena completa) en
+  `tests/integration/test_assets_transfer_use_cases.py`; no sobre una copia de la base real.
+- Reversa: borrar la tabla y la versión 497 de `schema_migrations`.
+
+### 498 — planes y órdenes de trabajo de mantenimiento (2026-12-08, SDLC-ASSET-016)
+
+- `create_assets_maintenance_schema` (en `assets_schema.py`, sólo la llama la 498):
+  `maintenance_plans` (§23), `maintenance_work_orders` (§24-25, folio `OT-<sucursal>-000001` único,
+  sucursal del activo al abrir, proveedor interno/externo/garantía), y la ejecución de §22:
+  `maintenance_work_order_tasks`, `maintenance_work_order_executions` (tramos de trabajo) y
+  `maintenance_work_order_resources` (mano de obra, herramienta, servicio; sin refacciones, ASSET-020).
+- Costos como texto Decimal no negativo (CHECK), nunca REAL. Nada se asienta desde Activos (ASSET-019).
+- Una sola OT por plan y vencimiento (`ux_maintenance_wo_plan_due`, base de la generación de
+  ASSET-017) y un solo tramo de trabajo abierto por orden. UUIDv7 TEXT con CHECK. Idempotente.
+- Probada sobre bases temporales en memoria (cadena completa) en
+  `tests/integration/test_assets_maintenance_use_cases.py`; no sobre una copia de la base real.
+- Reversa: borrar las cinco tablas y la versión 498 de `schema_migrations`.
+
+### 499 — medidores de activos y disparo de mantenimiento por umbral (2026-12-08, SDLC-ASSET-017)
+
+- `create_assets_meter_schema` (en `assets_schema.py`, sólo la llama la 499): `asset_meters`
+  (lectura acumulada en texto Decimal, nunca negativa; una por activo/tipo/unidad) y
+  `asset_meter_readings` (historial, `UNIQUE(operation_id)`).
+- La 499 agrega a `maintenance_plans` (ALTER con revisión previa de columnas) `meter_id`,
+  `meter_interval` y `meter_next_due`: el disparo por medidor deja de ser texto libre.
+- El ciclo de fondo `assets.maintenance` genera la OT de cada vencimiento con la clave única
+  plan + vencimiento de la 498 (`AAAA-MM-DD` o `METER:<lectura>`); no agrega tablas para eso.
+- UUIDv7 TEXT con CHECK, sin REAL. Idempotente.
+- Probada sobre bases temporales en memoria (cadena completa) en
+  `tests/integration/test_assets_maintenance_schedule.py`; no sobre una copia de la base real.
+- Reversa: borrar las dos tablas, reconstruir `maintenance_plans` sin las tres columnas y borrar
+  la versión 499 de `schema_migrations`.
+
+### 500 — la OT guarda el estado del activo antes de mantenimiento (2026-12-08, SDLC-ASSET-016)
+
+- Decisión del responsable (2026-12-08): al INICIAR una OT el activo pasa a `IN_MAINTENANCE` por su
+  máquina de estados (`Asset.enter_maintenance`) y al completarla o cancelarla regresa al estado
+  previo (`Asset.leave_maintenance`). El estado previo se guarda en la OT.
+- La 500 agrega a `maintenance_work_orders` (ALTER con revisión previa de columnas)
+  `asset_status_before_maintenance` (TEXT con CHECK sobre `AssetStatus`, NULL si la OT nunca se
+  inició). La definición vive en `MAINTENANCE_WORK_ORDER_HOLD_COLUMNS` de `assets_schema.py`;
+  ningún `CREATE TABLE` nuevo, así que la allowlist de `assets_schema.py` no cambia.
+- No rellena filas previas: una OT iniciada antes de la 500 queda con NULL, no retiene al activo y
+  no impide que regrese cuando termina otra OT.
+- Sólo agrega; idempotente. Probada sobre bases temporales en memoria (cadena completa) en
+  `tests/integration/test_assets_maintenance_asset_status.py`; no sobre una copia de la base real.
+- Reversa: reconstruir `maintenance_work_orders` sin la columna y quitar la versión 500 de
+  `schema_migrations`.
+
 ### 525 — revisiones de una línea de precio (2026-12-07, SDLC-PRICE-001)
 
 - Tabla `product_price_revision` en `backend/infrastructure/db/schema/pricing_schema.py`; la 525

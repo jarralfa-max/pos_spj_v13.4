@@ -13,25 +13,27 @@ in. Every read method degrades to an empty/zeroed result rather than raising
 when unwired — a page must always have something safe to render.
 
 ASSET-17 adds ``dashboard()``. ASSET-18 adds ``directory()``/``detail()``.
-ASSET-19 adds ``work_orders()`` — still read-only, backing a maintenance
-board/agenda preview with no drag/drop or state-changing action, because no
-`MaintenanceWorkOrder` use case (start/pause/complete/...) exists to call
-yet. No write methods exist anywhere in this presenter — ASSET-16 through
-ASSET-19 build the read side only, matching that no
-`backend/application/assets/use_cases/` exists yet (see the "Siguiente
-fase" note in ``docs/refactor/ASSET-15_integraciones.md``).
+ASSET-19 adds ``work_orders()``. Writes go through ``run_command()``
+(SDLC-ASSET-011+), which calls the use cases in
+``backend/application/assets/use_cases/`` with a fresh ``operation_id``:
+custody/loans (014), transfers (015), work orders and plans (016), meters
+(017). SDLC-ASSET-018 adds ``maintenance_board()``/``maintenance_agenda()``
+and the work-order form options; the board's moves call those use cases.
 """
 
 from __future__ import annotations
 
 from backend.application.assets.permissions import AssetPermissions
+from backend.application.assets.result import AssetResult
 from backend.application.assets.scopes import NO_ASSET_SCOPE, AssetDataScope
+from backend.application.assets.use_cases.base import AssetCommandContext
 from backend.application.assets.queries.dto import (
     AssetDashboardKPIsDTO,
     AssetDetailDTO,
     AssetSummaryDTO,
     MaintenanceWorkOrderSummaryDTO,
 )
+from backend.shared.ids import new_uuid
 from frontend.desktop.modules.assets.capability_resolver import resolve_assets_capabilities
 from frontend.desktop.modules.assets.view_models import AssetsCapabilities
 
@@ -41,9 +43,12 @@ ALL_BRANCHES = "*"
 
 class AssetsPresenter:
     def __init__(self, *, session_context, query_services: dict[str, object] | None = None,
-                 scope_resolver=None) -> None:
+                 scope_resolver=None, commands=None) -> None:
         self._session = session_context
         self._query_services = dict(query_services or {})
+        # SDLC-ASSET-011/014: fachada de casos de uso (escritura). Sin ella, toda
+        # acción falla con un mensaje; nada cambia sólo en la pantalla.
+        self._commands = commands
         # SDLC-ASSET-007: alcance de datos por permiso. Sin resolvedor, alcance
         # vacío: ningún servicio devuelve filas (fallo cerrado).
         self._scope_resolver = scope_resolver
@@ -133,6 +138,129 @@ class AssetsPresenter:
             return []
         return service.list_all_open(branch_id=branch_id or self.current_branch_id() or None,
                                      scope=self.scope(AssetPermissions.WORK_ORDER_VIEW))
+
+    # ── escritura (SDLC-ASSET-011+) ─────────────────────────────────────────
+    def run_command(self, name: str, *args, reason: str = "", authorized_by: str | None = None,
+                    **kwargs) -> AssetResult:
+        """Ejecuta un caso de uso con un ``operation_id`` nuevo por acción del usuario."""
+        if self._commands is None:
+            return AssetResult.fail("Las acciones de Activos no están disponibles", "UNAVAILABLE")
+        context = AssetCommandContext(
+            user_id=self.current_user_id(), operation_id=new_uuid(),
+            branch_id=self.current_branch_id() or None,
+            workstation_id=str(getattr(self._session, "terminal_id", "")
+                               or getattr(self._session, "workstation_id", "") or "") or None,
+            reason=reason, authorized_by=authorized_by)
+        try:
+            return self._commands.use_case(name).execute(context, *args, **kwargs)
+        except Exception as exc:  # la pantalla siempre recibe un resultado
+            return AssetResult.fail(str(exc), "INVALID")
+
+    # ── custodia y préstamos (SDLC-ASSET-014) ────────────────────────────────
+    def custody_rows(self) -> list:
+        service = self.query_service("custody")
+        if service is None:
+            return []
+        return service.active_custody(scope=self.scope(AssetPermissions.CUSTODY_VIEW))
+
+    def loan_rows(self) -> list:
+        service = self.query_service("custody")
+        if service is None:
+            return []
+        return service.active_loans(scope=self.scope(AssetPermissions.CUSTODY_VIEW))
+
+    def custody_history(self, asset_id: str) -> list:
+        service = self.query_service("custody")
+        if service is None:
+            return []
+        return service.history(asset_id, scope=self.scope(AssetPermissions.CUSTODY_HISTORY_VIEW))
+
+    def available_assets(self) -> list[tuple[str, str]]:
+        service = self.query_service("custody")
+        if service is None:
+            return []
+        return service.available_assets(scope=self.scope(AssetPermissions.ASSIGN))
+
+    def search_employees(self, text: str) -> list[tuple[str, str]]:
+        service = self.query_service("custody")
+        if service is None:
+            return []
+        try:
+            return service.search_employees(text, branch_id=self.current_branch_id() or None)
+        except Exception:
+            return []
+
+    # ── transferencias (SDLC-ASSET-015) ───────────────────────────────────────
+    def transfer_rows(self) -> list:
+        service = self.query_service("transfers")
+        if service is None:
+            return []
+        return service.list_recent(scope=self.scope(AssetPermissions.TRANSFER_VIEW))
+
+    def transferable_assets(self) -> list[tuple[str, str]]:
+        service = self.query_service("transfers")
+        if service is None:
+            return []
+        return service.transferable_assets(scope=self.scope(AssetPermissions.TRANSFER_REQUEST))
+
+    def transfer_destinations(self) -> list[tuple[str, str]]:
+        service = self.query_service("transfers")
+        if service is None:
+            return []
+        current = self.current_branch_id()
+        return [(b, n) for b, n in service.destination_branches(
+            scope=self.scope(AssetPermissions.TRANSFER_REQUEST)) if b != current]
+
+    # ── mantenimiento (SDLC-ASSET-018) ───────────────────────────────────────
+    def maintenance_board(self) -> list:
+        service = self.query_service("maintenance")
+        if service is None:
+            return []
+        return service.board(scope=self.scope(AssetPermissions.WORK_ORDER_VIEW),
+                             branch_id=self.current_branch_id() or None)
+
+    def maintenance_agenda(self, view: str, anchor) -> list:
+        service = self.query_service("maintenance")
+        if service is None:
+            return []
+        return service.agenda(scope=self.scope(AssetPermissions.WORK_ORDER_VIEW), view=view,
+                              anchor=anchor)
+
+    def work_order_assets(self) -> list[tuple[str, str]]:
+        service = self.query_service("maintenance")
+        if service is None:
+            return []
+        return service.work_order_assets(scope=self.scope(AssetPermissions.WORK_ORDER_CREATE))
+
+    def maintenance_technicians(self, text: str = "") -> list[tuple[str, str]]:
+        service = self.query_service("maintenance")
+        if service is None:
+            return []
+        try:
+            return service.technicians(text, branch_id=self.current_branch_id() or None)
+        except Exception:
+            return []
+
+    def maintenance_suppliers(self, text: str = "") -> list[tuple[str, str]]:
+        service = self.query_service("maintenance")
+        if service is None:
+            return []
+        try:
+            return service.suppliers(text)
+        except Exception:
+            return []
+
+    def asset_meters(self) -> list[tuple[str, str]]:
+        service = self.query_service("maintenance")
+        if service is None:
+            return []
+        return service.meters(scope=self.scope(AssetPermissions.WORK_ORDER_START))
+
+    def work_order_pending_tasks(self, work_order_id: str) -> list[tuple[str, str]]:
+        service = self.query_service("maintenance")
+        if service is None:
+            return []
+        return service.pending_tasks(work_order_id)
 
     @staticmethod
     def _filtered(items: list[AssetSummaryDTO], *, search: str, status: str | None = None,

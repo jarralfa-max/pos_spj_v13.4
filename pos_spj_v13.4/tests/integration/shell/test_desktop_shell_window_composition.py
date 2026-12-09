@@ -156,7 +156,7 @@ def test_background_services_are_wired_and_running(app, conn):
     supervisor = window.service_supervisor
     assert supervisor is not None
     for service_id in ("crm.background_cycle", "notifications.inbox",
-                       "products.whatsapp_outbox"):
+                       "products.whatsapp_outbox", "assets.maintenance"):
         assert supervisor.state_of(service_id) is BackgroundServiceState.RUNNING
     app.processEvents()
     supervisor.stop_all()

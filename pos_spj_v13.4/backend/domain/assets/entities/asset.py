@@ -41,6 +41,15 @@ _SUSPENDABLE_STATUSES = frozenset({
     AssetStatus.AVAILABLE, AssetStatus.ASSIGNED, AssetStatus.IN_USE, AssetStatus.LOANED,
 })
 
+#: Estados desde los que una OT iniciada lleva el activo a IN_MAINTENANCE y a los
+#: que regresa al terminarla (decisión del responsable, 2026-12-08). Un préstamo se
+#: devuelve antes de repararlo; borrador, extraviado, baja pendiente y terminales no
+#: entran a mantenimiento.
+_MAINTAINABLE_STATUSES = frozenset({
+    AssetStatus.AVAILABLE, AssetStatus.ASSIGNED, AssetStatus.IN_USE,
+    AssetStatus.OUT_OF_SERVICE,
+})
+
 
 def _utcnow() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -185,3 +194,72 @@ class Asset:
 
     def is_available_for_assignment(self) -> bool:
         return self.status is AssetStatus.AVAILABLE
+
+    # ── mantenimiento (§25, decisión del 2026-12-08) ────────────────────────
+    def enter_maintenance(self) -> AssetStatus:
+        """Estado previo → IN_MAINTENANCE al iniciar una orden de trabajo.
+
+        Devuelve el estado previo para que la orden lo guarde y el activo regrese
+        a él al terminarla (``leave_maintenance``). El custodio se conserva.
+        """
+        if self.status not in _MAINTAINABLE_STATUSES:
+            hint = (" (devuelve primero el préstamo)" if self.status is AssetStatus.LOANED
+                    else "")
+            raise AssetStateInvalidError(
+                f"El activo {self.asset_number} no puede entrar a mantenimiento en estado"
+                f" {self.status.value}{hint}")
+        previous = self.status
+        self.status = AssetStatus.IN_MAINTENANCE
+        self._touch()
+        return previous
+
+    def leave_maintenance(self, restore_to: AssetStatus) -> None:
+        """IN_MAINTENANCE → el estado que tenía antes de la primera orden abierta."""
+        if self.status is not AssetStatus.IN_MAINTENANCE:
+            raise AssetStateInvalidError(
+                f"El activo no está en mantenimiento (estado actual: {self.status.value})")
+        if restore_to not in _MAINTAINABLE_STATUSES:
+            raise AssetStateInvalidError(
+                f"Un activo no regresa de mantenimiento a {getattr(restore_to, 'value', restore_to)}")
+        self.status = restore_to
+        self._touch()
+
+    # ── custodia y préstamos (§19, §21, SDLC-ASSET-014) ─────────────────────
+    def assign_custody(self, *, user_id: str | None, employee_id: str | None) -> None:
+        """AVAILABLE → ASSIGNED; el activo guarda a su custodio vigente."""
+        self._assert_not_terminal()
+        if self.status is not AssetStatus.AVAILABLE:
+            raise AssetStateInvalidError(
+                f"Sólo un activo disponible se asigna (estado actual: {self.status.value})")
+        if not user_id and not employee_id:
+            raise AssetDomainError("La custodia requiere un usuario o un empleado")
+        self.custodian_user_id = user_id
+        self.responsible_employee_id = employee_id
+        self.status = AssetStatus.ASSIGNED
+        self._touch()
+
+    def release_custody(self) -> None:
+        """ASSIGNED → AVAILABLE al devolver; se limpia el custodio."""
+        if self.status is not AssetStatus.ASSIGNED:
+            raise AssetStateInvalidError(
+                f"El activo no está asignado (estado actual: {self.status.value})")
+        self.custodian_user_id = None
+        self.responsible_employee_id = None
+        self.status = AssetStatus.AVAILABLE
+        self._touch()
+
+    def lend(self) -> None:
+        """AVAILABLE → LOANED (préstamo temporal, §21)."""
+        self._assert_not_terminal()
+        if self.status is not AssetStatus.AVAILABLE:
+            raise AssetStateInvalidError(
+                f"Sólo un activo disponible se presta (estado actual: {self.status.value})")
+        self.status = AssetStatus.LOANED
+        self._touch()
+
+    def receive_from_loan(self) -> None:
+        if self.status is not AssetStatus.LOANED:
+            raise AssetStateInvalidError(
+                f"El activo no está prestado (estado actual: {self.status.value})")
+        self.status = AssetStatus.AVAILABLE
+        self._touch()

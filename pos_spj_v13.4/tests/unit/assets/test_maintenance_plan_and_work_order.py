@@ -162,3 +162,34 @@ class TestMaintenanceWorkOrderLifecycle:
             assert "asiento" not in name.lower()
             assert "treasury" not in name.lower()
             assert "posting" not in name.lower()
+
+
+class TestWorkOrderHoldsAsset:
+    """Decisión 2026-12-08: la OT retiene al activo desde que inicia hasta que se
+    completa o se cancela; la pausa y las esperas no lo liberan."""
+
+    def test_holds_only_between_start_and_complete(self):
+        wo = _wo()
+        wo.submit()
+        wo.approve("approver-1")
+        wo.schedule("2026-09-10T10:00:00")
+        wo.assign(employee_id="tech-1")
+        assert not wo.holds_asset_in_maintenance
+        wo.start()
+        assert wo.holds_asset_in_maintenance
+        wo.pause()
+        assert wo.holds_asset_in_maintenance
+        wo.start()
+        wo.wait_for_parts()
+        assert wo.holds_asset_in_maintenance
+        wo.resume_from_wait()
+        wo.complete(_money("0"), "Listo")
+        assert not wo.holds_asset_in_maintenance
+        wo.close()
+        assert not wo.holds_asset_in_maintenance
+
+    def test_cancelled_order_does_not_hold(self):
+        wo = _wo()
+        wo.submit()
+        wo.cancel("duplicada")
+        assert not wo.holds_asset_in_maintenance

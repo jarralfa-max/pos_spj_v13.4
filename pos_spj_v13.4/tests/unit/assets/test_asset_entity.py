@@ -84,3 +84,59 @@ class TestAssetLifecycle:
         assert a.is_available_for_assignment() is False
         a.commission()
         assert a.is_available_for_assignment() is True
+
+
+class TestAssetMaintenanceStatus:
+    """Decisión del responsable 2026-12-08: una OT iniciada lleva el activo a
+    IN_MAINTENANCE por la máquina de estados y al terminar regresa al previo."""
+
+    @pytest.mark.parametrize("start", [AssetStatus.AVAILABLE, AssetStatus.ASSIGNED,
+                                       AssetStatus.IN_USE, AssetStatus.OUT_OF_SERVICE])
+    def test_enter_returns_previous_and_leave_restores_it(self, start):
+        a = _asset()
+        a.status = start
+        version = a.version
+        previous = a.enter_maintenance()
+        assert previous is start and a.status is AssetStatus.IN_MAINTENANCE
+        assert a.version == version + 1
+        a.leave_maintenance(previous)
+        assert a.status is start and a.version == version + 2
+
+    @pytest.mark.parametrize("start", [AssetStatus.DRAFT, AssetStatus.LOANED,
+                                       AssetStatus.MISSING, AssetStatus.DISPOSAL_PENDING,
+                                       AssetStatus.DISPOSED, AssetStatus.SOLD,
+                                       AssetStatus.IN_MAINTENANCE])
+    def test_enter_rejected_from_non_maintainable_status(self, start):
+        a = _asset()
+        a.status = start
+        with pytest.raises(AssetStateInvalidError, match="no puede entrar a mantenimiento"):
+            a.enter_maintenance()
+        assert a.status is start
+
+    def test_loaned_asset_hints_to_return_the_loan(self):
+        a = _asset()
+        a.status = AssetStatus.LOANED
+        with pytest.raises(AssetStateInvalidError, match="devuelve primero el préstamo"):
+            a.enter_maintenance()
+
+    def test_leave_requires_in_maintenance(self):
+        a = _asset()
+        a.commission()
+        with pytest.raises(AssetStateInvalidError, match="no está en mantenimiento"):
+            a.leave_maintenance(AssetStatus.AVAILABLE)
+
+    def test_leave_never_restores_to_a_non_maintainable_status(self):
+        a = _asset()
+        a.commission()
+        a.enter_maintenance()
+        with pytest.raises(AssetStateInvalidError):
+            a.leave_maintenance(AssetStatus.DISPOSED)
+        assert a.status is AssetStatus.IN_MAINTENANCE
+
+    def test_custodian_is_kept_through_maintenance(self):
+        a = _asset()
+        a.commission()
+        a.assign_custody(user_id="u-9", employee_id=None)
+        previous = a.enter_maintenance()
+        a.leave_maintenance(previous)
+        assert a.status is AssetStatus.ASSIGNED and a.custodian_user_id == "u-9"

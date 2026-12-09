@@ -1,7 +1,9 @@
 """Canonical integration events for the Assets / EAM bounded context (§53, §87).
 
-These are contracts only — dispatch/outbox wiring lands with the application
-use cases in later ASSET phases. ``AssetEvents`` covers the events the finance
+SDLC-ASSET-011: ``AssetEvents`` es el ÚNICO catálogo de eventos de Activos (el
+duplicado de ``backend/shared/events/event_names.py`` se retiró). Los casos de
+uso los encolan en ``asset_outbox`` dentro de su transacción y el despachador
+los publica después del commit. ``AssetEvents`` covers the events the finance
 boundary map (`docs/refactor/assets_finance_boundary_map.md`) documents as the
 integration points with Finance/Purchases/AP: Assets never calls
 ``finance_service.registrar_asiento`` or ``treasury_service.registrar_gasto_opex``
@@ -120,7 +122,8 @@ def build_event_payload(
     event_name: str,
     *,
     operation_id: str,
-    asset_id: str,
+    asset_id: str | None,
+    entity_id: str | None = None,
     asset_number: str | None = None,
     branch_id: str | None = None,
     location_id: str | None = None,
@@ -133,18 +136,25 @@ def build_event_payload(
     **extra,
 ) -> dict:
     """Build a canonical event payload — one event_id per publish, operation_id
-    threaded through for idempotency/audit correlation (§17, §87-88)."""
+    threaded through for idempotency/audit correlation (§17, §87-88).
+
+    Sobre canónico (SDLC-ASSET-011, el mismo de Finanzas): ``event_id``,
+    ``operation_id``, ``entity_id`` (la entidad que cambió; por omisión el
+    activo) y ``occurred_at``."""
+    if event_name not in ALL_ASSET_EVENTS:
+        raise ValueError(f"Evento de Activos desconocido: {event_name}")
     payload = {
         "event_id": new_uuid(),
         "event_name": event_name,
         "operation_id": operation_id,
+        "entity_id": entity_id or asset_id or operation_id,
         "asset_id": asset_id,
         "asset_number": asset_number,
         "branch_id": branch_id,
         "location_id": location_id,
         "user_id": user_id,
         "authorized_by": authorized_by,
-        "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "occurred_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "source_module": source_module,
         "schema_version": schema_version,
         "correlation_id": correlation_id or operation_id,
