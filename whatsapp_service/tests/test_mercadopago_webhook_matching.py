@@ -172,7 +172,9 @@ def test_approved_payment_confirms_the_referenced_sale(env, action):
     received = _events(env, "PAYMENT_RECEIVED")
     assert len(received) == 1
     assert received[0]["venta_id"] == SALE_ID
-    assert received[0]["telefono"] == PHONE
+    # SDLC-WA-011 (decisión 2026-12-09): la bitácora guarda el teléfono
+    # enmascarado; el aviso al cliente (arriba) sigue usando el número real.
+    assert received[0]["telefono"] == "***" + PHONE[-4:]
     assert _tray(env) == []
 
 

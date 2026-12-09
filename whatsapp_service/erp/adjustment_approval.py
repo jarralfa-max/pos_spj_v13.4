@@ -19,6 +19,7 @@ import sqlite3
 from typing import Dict
 from backend.shared.ids import new_uuid
 from whatsapp_service.phone_number import possible_match_key
+from whatsapp_service.infrastructure.security.redaction import redact_phone
 from backend.shared.phone import same_phone
 
 logger = logging.getLogger("wa.adjustment_approval")
@@ -161,15 +162,19 @@ class AdjustmentApprovalService:
 
         event_type = "DELIVERY_ADJUSTMENT_ACCEPTED" if accepted else "DELIVERY_ADJUSTMENT_REJECTED"
         # El evento es parte del cambio: si no se registra, no se aplica nada.
+        # SDLC-WA-011 (decisión 2026-12-09): la bitácora lleva el teléfono
+        # enmascarado (`***` + últimos 4), nunca el número completo.
         self.db.execute(
             """
             INSERT INTO wa_event_log(id, event_type, data_json, sucursal_id, prioridad, timestamp)
             SELECT ?, ?,
-                   json_object('order_id', ?, 'old_total', ?, 'new_total', ?, 'folio', ?, 'cliente_tel', COALESCE(cliente_tel,'')),
+                   json_object('order_id', ?, 'old_total', ?, 'new_total', ?, 'folio', ?, 'cliente_tel', ?),
                    sucursal_id, 35, datetime('now')
             FROM delivery_orders WHERE id=?
             """,
-            (new_uuid(), DELIVERY_TOTAL_UPDATED, order_id, old_total, new_total, folio, order_id),
+            (new_uuid(), DELIVERY_TOTAL_UPDATED, order_id, old_total, new_total, folio,
+             redact_phone(data["cliente_tel"]) if data.get("cliente_tel") else "",
+             order_id),
         )
         self.db.execute(
             """

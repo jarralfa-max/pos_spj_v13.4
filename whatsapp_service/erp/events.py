@@ -72,6 +72,10 @@ class WAEventEmitter:
 
     In-memory desktop buses cannot cross a process boundary. Persistence
     failures propagate, so a caller never mistakes a dropped event for success.
+
+    SDLC-WA-011 (decisión 2026-12-09): `data_json` pasa por
+    `redact_event_payload` — sin nombres, direcciones, textos ni teléfonos
+    completos; sólo ids, folios, importes, estados y el teléfono enmascarado.
     """
     def __init__(self, db_conn=None):
         self.db = db_conn
@@ -79,10 +83,11 @@ class WAEventEmitter:
     def emit(self, event_type: str, data: Dict[str, Any],
              sucursal_id: str | None = None, prioridad: int = 5):
         from backend.shared.ids import new_uuid
+        from whatsapp_service.infrastructure.security.redaction import redact_event_payload
         if self.db is None:
             raise RuntimeError("A durable event connection is required")
         event_id = new_uuid()
-        event_data = {**data, "event_id": event_id,
+        event_data = {**redact_event_payload(data), "event_id": event_id,
                       "operation_id": data.get("operation_id") or new_uuid(),
                       "sucursal_id": sucursal_id, "prioridad": prioridad,
                       "timestamp": datetime.now().isoformat(), "canal": "whatsapp"}
