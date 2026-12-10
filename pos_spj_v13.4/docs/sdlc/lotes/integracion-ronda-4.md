@@ -125,3 +125,44 @@ Punto 6 (sin cambios, anotados): las 2 de `test_pricing_channels_validity_minimu
 | Arquitectura afectada (`test_no_schema_changes_outside_migrations`, `test_sales_single_completion_path`, `test_no_monetary_real_schema`, `test_no_monetary_float`, `test_known_failures_only_shrink`, `test_whatsapp_runtime_imports`, `test_standalone_migrations_registered`, `test_derived_operation_ids_are_uuids`, `test_uuid_identity_guard`) | **31 passed** |
 | SALES-004 / suspensión / cableado (`test_sales004_*`, `test_sales_suspension`, `test_sdlc_loy_001_coupon_expiry`, `test_loyalty_live_wiring`, guardia) | 36 passed |
 | F821 en los 9 `.py` de la Fase B | 0 |
+
+## Fase C — ajustes de los lotes del 2026-12-09 (base `25ff1dda`)
+
+### Merges (`merge(integracion): fix/lote-N [ronda 4, fase C]`)
+
+| Lote | Punta | Commit de merge | Conflictos | Notas |
+|---|---|---|---|---|
+| 25 | `9a7911b2` (`589bd9aa`: la expiración escribe en `audit_logs` con actor `sistema`, en la misma unidad de trabajo) | `39e13200` | ninguno | `suspension_sweep_use_cases.py` se fusionó solo y conserva las dos cosas: la comparación de sucursal y la excepción nombrada de la Fase B (`expected_branch_id`, líneas 152/161/172), y la fila de `audit_logs` del lote (`record_sales_audit_entry` con `SYSTEM_ACTOR`, línea 218). `uow.sales.get(` aparece **exactamente 1 vez** en el archivo (`grep -c`), igual a lo que tolera `NAMED_EXCEPTIONS`; `test_sales_single_completion_path` pasa |
+| 26 | `7c1efee8` (`d0f23393`: `redact_event_payload` en `wa_event_log`) | `561f33aa` | ninguno | — |
+| 27 | `fc55ac85` (`b9d90ee1`: OT vs activo en tránsito; sin migración) | `8e74ed9f` | ninguno | — |
+| 29 | `a439744b` (`67f591fa`: salto de la estación, respaldo previo, `published.py`, `test_migrations_above_published.py`, `scripts/release/record_published_migrations.py`) | `9d2c4f25` | `MIGRATION_LOG.md` (después de la entrada 507: bloque 525–527 contra la adenda «Se conserva» de la 507 y la sección «Estación que salta a la versión máxima») | Ambos lados: la adenda y la sección del lote 29 quedan pegadas a la 507 y antes de 525–527; cada entrada una vez. `engine.py` se fusionó solo: el registro integrado sigue igual (…485, 486, 490, 495–500, 505–507, 525–527) y pasa la guardia de orden numérico, que ahora cubre todo el carril (`test_standalone_migrations_registered`: passed) |
+
+### Detectores (tras los 4 merges)
+
+- `compileall`: rc=0. Marcadores de conflicto en HEAD: 0.
+- Líneas agregadas por cada rama (desde `e70ae22a`) ausentes en HEAD: 0 en 26, 27, 28, 29, 30, 31 y 32. En el lote 25 faltan 2, y son las dos firmas que la Fase B cambió a propósito (`046331b8`): `released_by=released_by):` → `…, expected_branch_id=branch_id):` y `released_by: dict | None = None) -> bool:` → con `expected_branch_id`. No es pérdida. Sigue ausente el archivo borrado y justificado en la fila 5 de la Fase A.
+- F821 en los 21 `.py` que cambió la Fase C: 0.
+
+### Migraciones (motor oficial, bases temporales nuevas, `foreign_keys=ON`)
+
+| Base | Resultado |
+|---|---|
+| `db98a3f0` (la misma de la Fase A) + motor de HEAD | corren 486, 490, 495–500, 505, 506, 507, 525, 526, 527 (14); 384 versiones, 1767 objetos, sha `feb744fe3d5f`; integridad ok, FK vacío; target 527 |
+| Segunda corrida | 0 migraciones, mismo sha |
+| Nueva con el motor de HEAD | 384 versiones, 1767 objetos, sha `ec82884999cf`; integridad ok, FK vacío |
+| Segunda corrida | 0 migraciones, mismo sha |
+
+Mismos sha que la Fase A: la Fase C no cambia esquema. La diferencia de texto de `sales_outbox` es la de la Fase A (sha estructural igual).
+
+### Pruebas (HEAD `9d2c4f25`)
+
+| Suite | Antes (Fase B) | Después (Fase C) | Fallos y origen |
+|---|---|---|---|
+| Ventas/POS | 1101 passed, 3 failed, 1 xpassed | **1105 passed, 3 failed, 1 xpassed** | Los 3 preexistentes de la Fase B (`test_sales_payment::…credit_approved…` y 2 de `test_pricing_channels_validity_minimum`). +4: las pruebas nuevas del lote 25 |
+| Inventario | 869 passed | **869 passed** | — |
+| `whatsapp_service/tests` | 1077 passed | **1092 passed** | — (+15 del lote 26) |
+| Activos + shell | 954 passed | **993 passed** | — (+39 del lote 27) |
+| Migraciones / bootstrap / software_distribution (`tests/integration/migrations`, `tests/integration/bootstrap`, `tests/unit/bootstrap`, `tests/unit/software_distribution`, `tests/integration/software_distribution`, `tests/test_migration_audit.py`) | — | **528 passed** | — |
+| `tests/architecture`: 41 archivos de migraciones, ventas, activos y monetarios (`test_*migration*`, `test_sales*`, `test_asset*`, `test_no_monetary*`, `test_no_schema_changes_outside_migrations`, `test_clean_birth_guardrails`, `test_uuid_cutover_migration_gated`, `test_known_failures_only_shrink`; incluye la nueva `test_migrations_above_published`) | — | **138 passed** | — |
+
+**Commits de arreglo en la Fase C: ninguno**, porque nada lo causó la integración. Durante las corridas volvió a correr el proceso anti-suspensión temporal (3 h máx.); ya está detenido.
