@@ -26,7 +26,7 @@ La revocación central de una terminal no tiene efecto en la sucursal; el regist
 - Prueba de integración contra el central en memoria.
 
 ## Alcance
-- **Incluye:** Cliente de enrolamiento, consulta de estado, migración 354 registrada o retirada.
+- **Incluye:** Cliente de enrolamiento, consulta de estado, migración 354 registrada o retirada. Al enrolar, el administrador elige el tipo de estación (POS, LOGISTICS, BACK_OFFICE, ADMIN, almacén…); POS sólo como valor por omisión si nadie elige (decisión del responsable del 2026-12-09, pregunta de SDLC-UI-016).
 - **No incluye:** Transporte de replicación periódico (SDLC-SYNC-005).
 
 ## Restricciones
